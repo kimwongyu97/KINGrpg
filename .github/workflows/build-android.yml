@@ -78,10 +78,15 @@ jobs:
           godot --version
 
       - name: Create Android debug keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           mkdir -p "$HOME/.android"
-          KEYTOOL="${JAVA_HOME}/bin/keytool"
-          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+          if [ -n "${DEBUG_KEYSTORE_BASE64}" ]; then
+            echo "${DEBUG_KEYSTORE_BASE64}" | base64 --decode > "$HOME/.android/debug.keystore"
+            echo "Restored fixed debug.keystore from secret"
+          elif [ ! -f "$HOME/.android/debug.keystore" ]; then
+            KEYTOOL="${JAVA_HOME}/bin/keytool"
             "${KEYTOOL}" -genkeypair -v \
               -keystore "$HOME/.android/debug.keystore" \
               -storepass android \
