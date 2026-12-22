@@ -8,6 +8,36 @@ const MODE_GUEST := "guest"
 const MODE_GOOGLE := "google"
 const SLOT_COUNT := 3
 const STAT_BONUS_POINTS := 10
+const NICKNAME_MAX_LENGTH := 10
+const GENDER_MALE := "male"
+const GENDER_FEMALE := "female"
+const GENDERS := [GENDER_MALE, GENDER_FEMALE]
+
+const GENDER_INFO := {
+	"male": {"label": "남", "name": "남성"},
+	"female": {"label": "여", "name": "여성"},
+}
+
+const DEFAULT_HAIR_COLOR := "black"
+const HAIR_STYLE_ORDER_MALE := ["short_cut", "buzz", "super_perm", "part"]
+const HAIR_STYLE_ORDER_FEMALE := ["bob", "straight", "ponytail", "wave"]
+const HAIR_STYLES := {
+	"short_cut": {"label": "숏컷", "gender": "male"},
+	"buzz": {"label": "빡빡이", "gender": "male"},
+	"super_perm": {"label": "왕파마", "gender": "male"},
+	"part": {"label": "가르마", "gender": "male"},
+	"bob": {"label": "단발", "gender": "female"},
+	"straight": {"label": "생머리", "gender": "female"},
+	"ponytail": {"label": "포니테일", "gender": "female"},
+	"wave": {"label": "웨이브", "gender": "female"},
+}
+
+const HAIR_COLOR_ORDER := ["black", "white", "brown"]
+const HAIR_COLORS := {
+	"black": {"label": "검은색", "color": Color(0.16, 0.17, 0.24, 1), "dark_text": false, "button": "HairBlackButton"},
+	"white": {"label": "흰색", "color": Color(0.94, 0.95, 0.98, 1), "dark_text": true, "button": "HairWhiteButton"},
+	"brown": {"label": "갈색", "color": Color(0.5, 0.32, 0.18, 1), "dark_text": false, "button": "HairBrownButton"},
+}
 
 const CLASS_INFO := {
 	"warrior": {"name": "워리어", "weapon": "검", "button": "WarriorButton"},
@@ -70,6 +100,87 @@ func class_label(class_id: String) -> String:
 	return "%s · %s" % [info["name"], info["weapon"]]
 
 
+func gender_label(gender_id: String) -> String:
+	if not GENDER_INFO.has(gender_id):
+		return ""
+	return GENDER_INFO[gender_id]["label"]
+
+
+func gender_name(gender_id: String) -> String:
+	if not GENDER_INFO.has(gender_id):
+		return ""
+	return GENDER_INFO[gender_id]["name"]
+
+
+func is_valid_gender(gender_id: String) -> bool:
+	return GENDERS.has(gender_id)
+
+
+func hair_style_label(style_id: String) -> String:
+	if not HAIR_STYLES.has(style_id):
+		return ""
+	return HAIR_STYLES[style_id]["label"]
+
+
+func hair_color_label(color_id: String) -> String:
+	if not HAIR_COLORS.has(color_id):
+		return ""
+	return HAIR_COLORS[color_id]["label"]
+
+
+func hair_color_value(color_id: String) -> Color:
+	if not HAIR_COLORS.has(color_id):
+		return HAIR_COLORS[DEFAULT_HAIR_COLOR]["color"]
+	return HAIR_COLORS[color_id]["color"]
+
+
+func hair_styles_for_gender(gender_id: String) -> Array:
+	if gender_id == GENDER_FEMALE:
+		return HAIR_STYLE_ORDER_FEMALE
+	return HAIR_STYLE_ORDER_MALE
+
+
+func default_hair_style_for(gender_id: String) -> String:
+	if gender_id == GENDER_FEMALE:
+		return HAIR_STYLE_ORDER_FEMALE[0]
+	return HAIR_STYLE_ORDER_MALE[0]
+
+
+func is_valid_hair_style(style_id: String) -> bool:
+	return HAIR_STYLES.has(style_id)
+
+
+func is_valid_hair_color(color_id: String) -> bool:
+	return HAIR_COLORS.has(color_id)
+
+
+func normalize_nickname(raw: String) -> String:
+	return raw.strip_edges()
+
+
+func nickname_error_message(raw: String) -> String:
+	var nickname: String = normalize_nickname(raw)
+	if nickname.is_empty():
+		return "닉네임을 입력해 주세요."
+	if nickname.length() > NICKNAME_MAX_LENGTH:
+		return "닉네임은 최대 %d자까지 입력할 수 있습니다." % NICKNAME_MAX_LENGTH
+	return ""
+
+
+func character_name(character: Dictionary) -> String:
+	return str(character.get("name", ""))
+
+
+func character_summary(character: Dictionary) -> String:
+	if character.is_empty():
+		return ""
+	return "%s · %s (%s)" % [
+		character_name(character),
+		class_label(str(character.get("class", ""))),
+		gender_label(str(character.get("gender", ""))),
+	]
+
+
 func stats_summary(stats: Dictionary) -> String:
 	var parts: Array[String] = []
 	for stat_key in STAT_ORDER:
@@ -88,17 +199,43 @@ func default_stats_for(class_id: String) -> Dictionary:
 	return stats
 
 
-func create_character(slot_index: int, class_id: String, stats: Dictionary) -> bool:
+func create_character(slot_index: int, nickname: String, gender: String, class_id: String, hair_style: String, hair_color: String, stats: Dictionary) -> bool:
 	if slot_index < 0 or slot_index >= SLOT_COUNT:
 		return false
 	if not CLASS_INFO.has(class_id):
+		return false
+	if not is_valid_gender(gender):
+		return false
+	if not is_valid_hair_style(hair_style):
+		return false
+	if str(HAIR_STYLES[hair_style]["gender"]) != gender:
+		return false
+	if not is_valid_hair_color(hair_color):
+		return false
+	if nickname_error_message(nickname) != "":
 		return false
 	if not character_in_slot(slot_index).is_empty():
 		return false
 	var saved_stats: Dictionary = {}
 	for stat_key in STAT_ORDER:
 		saved_stats[stat_key] = int(stats.get(stat_key, 0))
-	characters[slot_index] = {"class": class_id, "stats": saved_stats}
+	characters[slot_index] = {
+		"name": normalize_nickname(nickname),
+		"gender": gender,
+		"hair_style": hair_style,
+		"hair_color": hair_color,
+		"class": class_id,
+		"stats": saved_stats,
+	}
+	return true
+
+
+func delete_slot(slot_index: int) -> bool:
+	if slot_index < 0 or slot_index >= SLOT_COUNT:
+		return false
+	if character_in_slot(slot_index).is_empty():
+		return false
+	characters[slot_index] = {}
 	return true
 
 

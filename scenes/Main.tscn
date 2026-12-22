@@ -1,4 +1,4 @@
-[gd_scene load_steps=19 format=3]
+[gd_scene load_steps=33 format=3]
 
 [ext_resource type="Script" path="res://scripts/Main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/CharacterPreview.gd" id="2_preview"]
@@ -203,7 +203,185 @@ content_margin_top = 6.0
 content_margin_right = 6.0
 content_margin_bottom = 6.0
 
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_slot_normal"]
+bg_color = Color(0.196078, 0.243137, 0.4, 1)
+border_color = Color(0.501961, 0.560784, 0.760784, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 8.0
+content_margin_top = 8.0
+content_margin_right = 8.0
+content_margin_bottom = 8.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_slot_hover"]
+bg_color = Color(0.262745, 0.32549, 0.513726, 1)
+border_color = Color(0.711538, 0.772386, 0.923077, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 8.0
+content_margin_top = 8.0
+content_margin_right = 8.0
+content_margin_bottom = 8.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_slot_pressed"]
+bg_color = Color(0.560784, 0.419608, 0.113725, 1)
+border_color = Color(0.960784, 0.788235, 0.337255, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 8.0
+content_margin_top = 8.0
+content_margin_right = 8.0
+content_margin_bottom = 8.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_slot_focus"]
+draw_center = false
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(0.960784, 0.788235, 0.337255, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_slot_disabled"]
+bg_color = Color(0.137255, 0.160784, 0.25098, 1)
+border_color = Color(0.290196, 0.329412, 0.470588, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 8.0
+content_margin_top = 8.0
+content_margin_right = 8.0
+content_margin_bottom = 8.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_input_normal"]
+bg_color = Color(0.105882, 0.129412, 0.223529, 1)
+border_color = Color(0.501961, 0.560784, 0.760784, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 14.0
+content_margin_top = 8.0
+content_margin_right = 14.0
+content_margin_bottom = 8.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_input_focus"]
+bg_color = Color(0.105882, 0.129412, 0.223529, 1)
+border_color = Color(0.960784, 0.788235, 0.337255, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 14.0
+content_margin_top = 8.0
+content_margin_right = 14.0
+content_margin_bottom = 8.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_dialog"]
+bg_color = Color(0.105882, 0.129412, 0.223529, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(0.960784, 0.788235, 0.337255, 1)
+corner_radius_top_left = 18
+corner_radius_top_right = 18
+corner_radius_bottom_right = 18
+corner_radius_bottom_left = 18
+content_margin_left = 36.0
+content_margin_top = 32.0
+content_margin_right = 36.0
+content_margin_bottom = 32.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_delete_normal"]
+bg_color = Color(0.462745, 0.156863, 0.196078, 1)
+border_color = Color(0.92, 0.48, 0.5, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 24.0
+content_margin_top = 14.0
+content_margin_right = 24.0
+content_margin_bottom = 14.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_delete_hover"]
+bg_color = Color(0.560784, 0.211765, 0.25098, 1)
+border_color = Color(1, 0.65, 0.65, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 24.0
+content_margin_top = 14.0
+content_margin_right = 24.0
+content_margin_bottom = 14.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_delete_pressed"]
+bg_color = Color(0.368627, 0.109804, 0.141176, 1)
+border_color = Color(0.96, 0.55, 0.55, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 24.0
+content_margin_top = 14.0
+content_margin_right = 24.0
+content_margin_bottom = 14.0
+
 [sub_resource type="ButtonGroup" id="ButtonGroup_class"]
+
+[sub_resource type="ButtonGroup" id="ButtonGroup_gender"]
+
+[sub_resource type="ButtonGroup" id="ButtonGroup_hair_style"]
+
+[sub_resource type="ButtonGroup" id="ButtonGroup_hair_color"]
 
 [sub_resource type="Theme" id="Theme_main"]
 Button/colors/font_color = Color(0.933333, 0.941176, 0.976471, 1)
@@ -271,6 +449,526 @@ grow_horizontal = 2
 grow_vertical = 0
 color = Color(0.960784, 0.788235, 0.337255, 0.85)
 
+[node name="ClassScroll" type="ScrollContainer" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 16.0
+offset_top = 16.0
+offset_right = -16.0
+offset_bottom = -16.0
+grow_horizontal = 2
+grow_vertical = 2
+horizontal_scroll_mode = 0
+
+[node name="ClassCenter" type="CenterContainer" parent="ClassScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+
+[node name="ClassView" type="VBoxContainer" parent="ClassScroll/ClassCenter"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="ClassHeader" type="Label" parent="ClassScroll/ClassCenter/ClassView"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.960784, 0.788235, 0.337255, 1)
+theme_override_font_sizes/font_size = 30
+text = "캐릭터 생성 · 슬롯 1"
+horizontal_alignment = 1
+
+[node name="PreviewFrame" type="PanelContainer" parent="ClassScroll/ClassCenter/ClassView"]
+custom_minimum_size = Vector2(280, 280)
+layout_mode = 2
+size_flags_horizontal = 4
+theme_override_styles/panel = SubResource("StyleBoxFlat_preview")
+
+[node name="CharacterPreview" type="Control" parent="ClassScroll/ClassCenter/ClassView/PreviewFrame"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(260, 260)
+layout_mode = 2
+mouse_filter = 2
+script = ExtResource("2_preview")
+
+[node name="PreviewLabel" type="Label" parent="ClassScroll/ClassCenter/ClassView"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.960784, 0.788235, 0.337255, 1)
+theme_override_font_sizes/font_size = 24
+text = "직업을 선택하세요"
+horizontal_alignment = 1
+
+[node name="ClassRow" type="HBoxContainer" parent="ClassScroll/ClassCenter/ClassView"]
+layout_mode = 2
+theme_override_constants/separation = 10
+alignment = 1
+
+[node name="WarriorButton" type="Button" parent="ClassScroll/ClassCenter/ClassView/ClassRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(212, 76)
+layout_mode = 2
+toggle_mode = true
+button_group = SubResource("ButtonGroup_class")
+theme_override_font_sizes/font_size = 22
+text = "워리어 · 검"
+
+[node name="RangerButton" type="Button" parent="ClassScroll/ClassCenter/ClassView/ClassRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(212, 76)
+layout_mode = 2
+toggle_mode = true
+button_group = SubResource("ButtonGroup_class")
+theme_override_font_sizes/font_size = 22
+text = "레인저 · 활"
+
+[node name="MageButton" type="Button" parent="ClassScroll/ClassCenter/ClassView/ClassRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(212, 76)
+layout_mode = 2
+toggle_mode = true
+button_group = SubResource("ButtonGroup_class")
+theme_override_font_sizes/font_size = 22
+text = "메이지 · 지팡이"
+
+[node name="ClassHint" type="Label" parent="ClassScroll/ClassCenter/ClassView"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.654902, 0.709804, 0.847059, 1)
+theme_override_font_sizes/font_size = 18
+text = "직업 · 성별 버튼을 누르면 실루엣이 바로 바뀝니다."
+horizontal_alignment = 1
+
+[node name="NicknameRow" type="HBoxContainer" parent="ClassScroll/ClassCenter/ClassView"]
+layout_mode = 2
+size_flags_horizontal = 4
+theme_override_constants/separation = 12
+
+[node name="NicknameLabel" type="Label" parent="ClassScroll/ClassCenter/ClassView/NicknameRow"]
+custom_minimum_size = Vector2(92, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "닉네임"
+vertical_alignment = 1
+
+[node name="NicknameEdit" type="LineEdit" parent="ClassScroll/ClassCenter/ClassView/NicknameRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(420, 52)
+layout_mode = 2
+theme_override_colors/caret_color = Color(0.960784, 0.788235, 0.337255, 1)
+theme_override_colors/font_color = Color(0.933333, 0.941176, 0.976471, 1)
+theme_override_colors/font_placeholder_color = Color(0.6, 0.63, 0.72, 0.8)
+theme_override_font_sizes/font_size = 22
+theme_override_styles/focus = SubResource("StyleBoxFlat_input_focus")
+theme_override_styles/normal = SubResource("StyleBoxFlat_input_normal")
+placeholder_text = "닉네임 입력 (최대 10자)"
+max_length = 10
+
+[node name="GenderRow" type="HBoxContainer" parent="ClassScroll/ClassCenter/ClassView"]
+layout_mode = 2
+theme_override_constants/separation = 12
+alignment = 1
+
+[node name="GenderLabel" type="Label" parent="ClassScroll/ClassCenter/ClassView/GenderRow"]
+custom_minimum_size = Vector2(92, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "성별"
+vertical_alignment = 1
+
+[node name="MaleButton" type="Button" parent="ClassScroll/ClassCenter/ClassView/GenderRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(150, 52)
+layout_mode = 2
+toggle_mode = true
+button_pressed = true
+button_group = SubResource("ButtonGroup_gender")
+theme_override_font_sizes/font_size = 24
+text = "남성"
+
+[node name="FemaleButton" type="Button" parent="ClassScroll/ClassCenter/ClassView/GenderRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(150, 52)
+layout_mode = 2
+toggle_mode = true
+button_group = SubResource("ButtonGroup_gender")
+theme_override_font_sizes/font_size = 24
+text = "여성"
+
+[node name="HairStyleRow" type="HBoxContainer" parent="ClassScroll/ClassCenter/ClassView"]
+layout_mode = 2
+theme = SubResource("Theme_stat")
+theme_override_constants/separation = 8
+alignment = 1
+
+[node name="HairStyleLabel" type="Label" parent="ClassScroll/ClassCenter/ClassView/HairStyleRow"]
+custom_minimum_size = Vector2(100, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "헤어"
+vertical_alignment = 1
+
+[node name="HairStyle1Button" type="Button" parent="ClassScroll/ClassCenter/ClassView/HairStyleRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(132, 48)
+layout_mode = 2
+toggle_mode = true
+button_pressed = true
+button_group = SubResource("ButtonGroup_hair_style")
+theme_override_font_sizes/font_size = 20
+text = "숏컷"
+
+[node name="HairStyle2Button" type="Button" parent="ClassScroll/ClassCenter/ClassView/HairStyleRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(132, 48)
+layout_mode = 2
+toggle_mode = true
+button_group = SubResource("ButtonGroup_hair_style")
+theme_override_font_sizes/font_size = 20
+text = "빡빡이"
+
+[node name="HairStyle3Button" type="Button" parent="ClassScroll/ClassCenter/ClassView/HairStyleRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(132, 48)
+layout_mode = 2
+toggle_mode = true
+button_group = SubResource("ButtonGroup_hair_style")
+theme_override_font_sizes/font_size = 20
+text = "왕파마"
+
+[node name="HairStyle4Button" type="Button" parent="ClassScroll/ClassCenter/ClassView/HairStyleRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(132, 48)
+layout_mode = 2
+toggle_mode = true
+button_group = SubResource("ButtonGroup_hair_style")
+theme_override_font_sizes/font_size = 20
+text = "가르마"
+
+[node name="HairColorRow" type="HBoxContainer" parent="ClassScroll/ClassCenter/ClassView"]
+layout_mode = 2
+theme = SubResource("Theme_stat")
+theme_override_constants/separation = 8
+alignment = 1
+
+[node name="HairColorLabel" type="Label" parent="ClassScroll/ClassCenter/ClassView/HairColorRow"]
+custom_minimum_size = Vector2(100, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "머리색"
+vertical_alignment = 1
+
+[node name="HairBlackButton" type="Button" parent="ClassScroll/ClassCenter/ClassView/HairColorRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(104, 48)
+layout_mode = 2
+toggle_mode = true
+button_pressed = true
+button_group = SubResource("ButtonGroup_hair_color")
+theme_override_font_sizes/font_size = 18
+text = "검은색"
+
+[node name="HairWhiteButton" type="Button" parent="ClassScroll/ClassCenter/ClassView/HairColorRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(104, 48)
+layout_mode = 2
+toggle_mode = true
+button_group = SubResource("ButtonGroup_hair_color")
+theme_override_font_sizes/font_size = 18
+text = "흰색"
+
+[node name="HairBrownButton" type="Button" parent="ClassScroll/ClassCenter/ClassView/HairColorRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(104, 48)
+layout_mode = 2
+toggle_mode = true
+button_group = SubResource("ButtonGroup_hair_color")
+theme_override_font_sizes/font_size = 18
+text = "갈색"
+
+[node name="NicknameError" type="Label" parent="ClassScroll/ClassCenter/ClassView"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(560, 26)
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.45, 0.45, 1)
+theme_override_font_sizes/font_size = 20
+text = ""
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="StatsPanel" type="PanelContainer" parent="ClassScroll/ClassCenter/ClassView"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(640, 0)
+layout_mode = 2
+size_flags_horizontal = 4
+theme = SubResource("Theme_stat")
+theme_override_styles/panel = SubResource("StyleBoxFlat_stats")
+
+[node name="StatsContent" type="VBoxContainer" parent="ClassScroll/ClassCenter/ClassView/StatsPanel"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="StatsHeader" type="HBoxContainer" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="StatsTitle" type="Label" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsHeader"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.960784, 0.788235, 0.337255, 1)
+theme_override_font_sizes/font_size = 20
+text = "초기 스탯 (기본 7 · 자유 10pt)"
+
+[node name="HeaderSpacer" type="Control" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsHeader"]
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="RemainingPointsLabel" type="Label" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsHeader"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.580392, 0.913725, 0.694118, 1)
+theme_override_font_sizes/font_size = 18
+text = "직업을 선택하세요"
+
+[node name="ResetStatsButton" type="Button" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsHeader"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(86, 44)
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+disabled = true
+text = "초기화"
+
+[node name="StatsGrid" type="GridContainer" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent"]
+layout_mode = 2
+theme_override_constants/h_separation = 14
+theme_override_constants/v_separation = 8
+columns = 2
+
+[node name="StrRow" type="HBoxContainer" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="StrName" type="Label" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid/StrRow"]
+custom_minimum_size = Vector2(130, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "힘 (STR)"
+vertical_alignment = 1
+
+[node name="StrMinusButton" type="Button" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid/StrRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(54, 50)
+layout_mode = 2
+disabled = true
+text = "-"
+
+[node name="StrValueLabel" type="Label" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid/StrRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(38, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "0"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="StrPlusButton" type="Button" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid/StrRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(54, 50)
+layout_mode = 2
+disabled = true
+text = "+"
+
+[node name="VitRow" type="HBoxContainer" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="VitName" type="Label" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid/VitRow"]
+custom_minimum_size = Vector2(130, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "체력 (VIT)"
+vertical_alignment = 1
+
+[node name="VitMinusButton" type="Button" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid/VitRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(54, 50)
+layout_mode = 2
+disabled = true
+text = "-"
+
+[node name="VitValueLabel" type="Label" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid/VitRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(38, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "0"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="VitPlusButton" type="Button" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid/VitRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(54, 50)
+layout_mode = 2
+disabled = true
+text = "+"
+
+[node name="IntRow" type="HBoxContainer" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="IntName" type="Label" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid/IntRow"]
+custom_minimum_size = Vector2(130, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "지능 (INT)"
+vertical_alignment = 1
+
+[node name="IntMinusButton" type="Button" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid/IntRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(54, 50)
+layout_mode = 2
+disabled = true
+text = "-"
+
+[node name="IntValueLabel" type="Label" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid/IntRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(38, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "0"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="IntPlusButton" type="Button" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid/IntRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(54, 50)
+layout_mode = 2
+disabled = true
+text = "+"
+
+[node name="DexRow" type="HBoxContainer" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="DexName" type="Label" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid/DexRow"]
+custom_minimum_size = Vector2(130, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "민첩 (DEX)"
+vertical_alignment = 1
+
+[node name="DexMinusButton" type="Button" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid/DexRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(54, 50)
+layout_mode = 2
+disabled = true
+text = "-"
+
+[node name="DexValueLabel" type="Label" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid/DexRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(38, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "0"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="DexPlusButton" type="Button" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid/DexRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(54, 50)
+layout_mode = 2
+disabled = true
+text = "+"
+
+[node name="MpRow" type="HBoxContainer" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="MpName" type="Label" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid/MpRow"]
+custom_minimum_size = Vector2(130, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "마나 (WIS/MP)"
+vertical_alignment = 1
+
+[node name="MpMinusButton" type="Button" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid/MpRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(54, 50)
+layout_mode = 2
+disabled = true
+text = "-"
+
+[node name="MpValueLabel" type="Label" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid/MpRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(38, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "0"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="MpPlusButton" type="Button" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid/MpRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(54, 50)
+layout_mode = 2
+disabled = true
+text = "+"
+
+[node name="LukRow" type="HBoxContainer" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="LukName" type="Label" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid/LukRow"]
+custom_minimum_size = Vector2(130, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "행운 (LUK)"
+vertical_alignment = 1
+
+[node name="LukMinusButton" type="Button" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid/LukRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(54, 50)
+layout_mode = 2
+disabled = true
+text = "-"
+
+[node name="LukValueLabel" type="Label" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid/LukRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(38, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "0"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="LukPlusButton" type="Button" parent="ClassScroll/ClassCenter/ClassView/StatsPanel/StatsContent/StatsGrid/LukRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(54, 50)
+layout_mode = 2
+disabled = true
+text = "+"
+
+[node name="ConfirmButton" type="Button" parent="ClassScroll/ClassCenter/ClassView"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(520, 76)
+layout_mode = 2
+size_flags_horizontal = 4
+theme_override_font_sizes/font_size = 26
+disabled = true
+text = "캐릭터 생성 완료"
+
+[node name="ClassBackButton" type="Button" parent="ClassScroll/ClassCenter/ClassView"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(520, 56)
+layout_mode = 2
+size_flags_horizontal = 4
+theme_override_font_sizes/font_size = 22
+text = "슬롯으로 돌아가기"
+
 [node name="Center" type="CenterContainer" parent="."]
 layout_mode = 1
 anchors_preset = 15
@@ -311,23 +1009,38 @@ alignment = 1
 
 [node name="Slot1Button" type="Button" parent="Center/SlotView/SlotsRow"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(200, 112)
+custom_minimum_size = Vector2(220, 132)
 layout_mode = 2
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 18
+theme_override_styles/disabled = SubResource("StyleBoxFlat_slot_disabled")
+theme_override_styles/focus = SubResource("StyleBoxFlat_slot_focus")
+theme_override_styles/hover = SubResource("StyleBoxFlat_slot_hover")
+theme_override_styles/normal = SubResource("StyleBoxFlat_slot_normal")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_slot_pressed")
 text = "슬롯 1\n빈 슬롯"
 
 [node name="Slot2Button" type="Button" parent="Center/SlotView/SlotsRow"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(200, 112)
+custom_minimum_size = Vector2(220, 132)
 layout_mode = 2
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 18
+theme_override_styles/disabled = SubResource("StyleBoxFlat_slot_disabled")
+theme_override_styles/focus = SubResource("StyleBoxFlat_slot_focus")
+theme_override_styles/hover = SubResource("StyleBoxFlat_slot_hover")
+theme_override_styles/normal = SubResource("StyleBoxFlat_slot_normal")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_slot_pressed")
 text = "슬롯 2\n빈 슬롯"
 
 [node name="Slot3Button" type="Button" parent="Center/SlotView/SlotsRow"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(200, 112)
+custom_minimum_size = Vector2(220, 132)
 layout_mode = 2
-theme_override_font_sizes/font_size = 24
+theme_override_font_sizes/font_size = 18
+theme_override_styles/disabled = SubResource("StyleBoxFlat_slot_disabled")
+theme_override_styles/focus = SubResource("StyleBoxFlat_slot_focus")
+theme_override_styles/hover = SubResource("StyleBoxFlat_slot_hover")
+theme_override_styles/normal = SubResource("StyleBoxFlat_slot_normal")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_slot_pressed")
 text = "슬롯 3\n빈 슬롯"
 
 [node name="SlotInfo" type="Label" parent="Center/SlotView"]
@@ -349,6 +1062,22 @@ size_flags_horizontal = 4
 theme_override_font_sizes/font_size = 30
 disabled = true
 text = "캐릭터 생성"
+
+[node name="DeleteCharacterButton" type="Button" parent="Center/SlotView"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(520, 72)
+layout_mode = 2
+size_flags_horizontal = 4
+theme_override_colors/font_color = Color(1, 0.92, 0.92, 1)
+theme_override_colors/font_focus_color = Color(1, 1, 1, 1)
+theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
+theme_override_colors/font_pressed_color = Color(1, 0.9, 0.9, 1)
+theme_override_font_sizes/font_size = 26
+theme_override_styles/hover = SubResource("StyleBoxFlat_delete_hover")
+theme_override_styles/normal = SubResource("StyleBoxFlat_delete_normal")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_delete_pressed")
+disabled = true
+text = "캐릭터 삭제"
 
 [node name="StatusLabel" type="Label" parent="Center/SlotView"]
 unique_name_in_owner = true
@@ -376,348 +1105,6 @@ theme_override_font_sizes/font_size = 18
 text = "v0.2.0 · Godot 4.3 · Android"
 horizontal_alignment = 1
 
-[node name="ClassView" type="VBoxContainer" parent="Center"]
-unique_name_in_owner = true
-visible = false
-layout_mode = 2
-theme_override_constants/separation = 8
-
-[node name="ClassHeader" type="Label" parent="Center/ClassView"]
-unique_name_in_owner = true
-layout_mode = 2
-theme_override_colors/font_color = Color(0.960784, 0.788235, 0.337255, 1)
-theme_override_font_sizes/font_size = 30
-text = "캐릭터 생성 · 슬롯 1"
-horizontal_alignment = 1
-
-[node name="PreviewFrame" type="PanelContainer" parent="Center/ClassView"]
-custom_minimum_size = Vector2(280, 280)
-layout_mode = 2
-size_flags_horizontal = 4
-theme_override_styles/panel = SubResource("StyleBoxFlat_preview")
-
-[node name="CharacterPreview" type="Control" parent="Center/ClassView/PreviewFrame"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(260, 260)
-layout_mode = 2
-mouse_filter = 2
-script = ExtResource("2_preview")
-
-[node name="PreviewLabel" type="Label" parent="Center/ClassView"]
-unique_name_in_owner = true
-layout_mode = 2
-theme_override_colors/font_color = Color(0.960784, 0.788235, 0.337255, 1)
-theme_override_font_sizes/font_size = 24
-text = "직업을 선택하세요"
-horizontal_alignment = 1
-
-[node name="ClassRow" type="HBoxContainer" parent="Center/ClassView"]
-layout_mode = 2
-theme_override_constants/separation = 10
-alignment = 1
-
-[node name="WarriorButton" type="Button" parent="Center/ClassView/ClassRow"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(212, 76)
-layout_mode = 2
-toggle_mode = true
-button_group = SubResource("ButtonGroup_class")
-theme_override_font_sizes/font_size = 22
-text = "워리어 · 검"
-
-[node name="RangerButton" type="Button" parent="Center/ClassView/ClassRow"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(212, 76)
-layout_mode = 2
-toggle_mode = true
-button_group = SubResource("ButtonGroup_class")
-theme_override_font_sizes/font_size = 22
-text = "레인저 · 활"
-
-[node name="MageButton" type="Button" parent="Center/ClassView/ClassRow"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(212, 76)
-layout_mode = 2
-toggle_mode = true
-button_group = SubResource("ButtonGroup_class")
-theme_override_font_sizes/font_size = 22
-text = "메이지 · 지팡이"
-
-[node name="ClassHint" type="Label" parent="Center/ClassView"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.654902, 0.709804, 0.847059, 1)
-theme_override_font_sizes/font_size = 18
-text = "직업 버튼을 누르면 실루엣이 바로 바뀝니다."
-horizontal_alignment = 1
-
-[node name="StatsPanel" type="PanelContainer" parent="Center/ClassView"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(640, 0)
-layout_mode = 2
-size_flags_horizontal = 4
-theme = SubResource("Theme_stat")
-theme_override_styles/panel = SubResource("StyleBoxFlat_stats")
-
-[node name="StatsContent" type="VBoxContainer" parent="Center/ClassView/StatsPanel"]
-layout_mode = 2
-theme_override_constants/separation = 8
-
-[node name="StatsHeader" type="HBoxContainer" parent="Center/ClassView/StatsPanel/StatsContent"]
-layout_mode = 2
-theme_override_constants/separation = 10
-
-[node name="StatsTitle" type="Label" parent="Center/ClassView/StatsPanel/StatsContent/StatsHeader"]
-layout_mode = 2
-theme_override_colors/font_color = Color(0.960784, 0.788235, 0.337255, 1)
-theme_override_font_sizes/font_size = 20
-text = "초기 스탯 (기본 7 · 자유 10pt)"
-
-[node name="HeaderSpacer" type="Control" parent="Center/ClassView/StatsPanel/StatsContent/StatsHeader"]
-layout_mode = 2
-size_flags_horizontal = 3
-
-[node name="RemainingPointsLabel" type="Label" parent="Center/ClassView/StatsPanel/StatsContent/StatsHeader"]
-unique_name_in_owner = true
-layout_mode = 2
-theme_override_colors/font_color = Color(0.580392, 0.913725, 0.694118, 1)
-theme_override_font_sizes/font_size = 18
-text = "직업을 선택하세요"
-
-[node name="ResetStatsButton" type="Button" parent="Center/ClassView/StatsPanel/StatsContent/StatsHeader"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(86, 44)
-layout_mode = 2
-theme_override_font_sizes/font_size = 18
-disabled = true
-text = "초기화"
-
-[node name="StatsGrid" type="GridContainer" parent="Center/ClassView/StatsPanel/StatsContent"]
-layout_mode = 2
-theme_override_constants/h_separation = 14
-theme_override_constants/v_separation = 8
-columns = 2
-
-[node name="StrRow" type="HBoxContainer" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid"]
-layout_mode = 2
-theme_override_constants/separation = 6
-
-[node name="StrName" type="Label" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid/StrRow"]
-custom_minimum_size = Vector2(130, 0)
-layout_mode = 2
-theme_override_font_sizes/font_size = 20
-text = "힘 (STR)"
-vertical_alignment = 1
-
-[node name="StrMinusButton" type="Button" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid/StrRow"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(54, 50)
-layout_mode = 2
-disabled = true
-text = "-"
-
-[node name="StrValueLabel" type="Label" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid/StrRow"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(38, 0)
-layout_mode = 2
-theme_override_font_sizes/font_size = 24
-text = "0"
-horizontal_alignment = 1
-vertical_alignment = 1
-
-[node name="StrPlusButton" type="Button" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid/StrRow"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(54, 50)
-layout_mode = 2
-disabled = true
-text = "+"
-
-[node name="VitRow" type="HBoxContainer" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid"]
-layout_mode = 2
-theme_override_constants/separation = 6
-
-[node name="VitName" type="Label" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid/VitRow"]
-custom_minimum_size = Vector2(130, 0)
-layout_mode = 2
-theme_override_font_sizes/font_size = 20
-text = "체력 (VIT)"
-vertical_alignment = 1
-
-[node name="VitMinusButton" type="Button" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid/VitRow"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(54, 50)
-layout_mode = 2
-disabled = true
-text = "-"
-
-[node name="VitValueLabel" type="Label" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid/VitRow"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(38, 0)
-layout_mode = 2
-theme_override_font_sizes/font_size = 24
-text = "0"
-horizontal_alignment = 1
-vertical_alignment = 1
-
-[node name="VitPlusButton" type="Button" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid/VitRow"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(54, 50)
-layout_mode = 2
-disabled = true
-text = "+"
-
-[node name="IntRow" type="HBoxContainer" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid"]
-layout_mode = 2
-theme_override_constants/separation = 6
-
-[node name="IntName" type="Label" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid/IntRow"]
-custom_minimum_size = Vector2(130, 0)
-layout_mode = 2
-theme_override_font_sizes/font_size = 20
-text = "지능 (INT)"
-vertical_alignment = 1
-
-[node name="IntMinusButton" type="Button" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid/IntRow"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(54, 50)
-layout_mode = 2
-disabled = true
-text = "-"
-
-[node name="IntValueLabel" type="Label" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid/IntRow"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(38, 0)
-layout_mode = 2
-theme_override_font_sizes/font_size = 24
-text = "0"
-horizontal_alignment = 1
-vertical_alignment = 1
-
-[node name="IntPlusButton" type="Button" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid/IntRow"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(54, 50)
-layout_mode = 2
-disabled = true
-text = "+"
-
-[node name="DexRow" type="HBoxContainer" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid"]
-layout_mode = 2
-theme_override_constants/separation = 6
-
-[node name="DexName" type="Label" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid/DexRow"]
-custom_minimum_size = Vector2(130, 0)
-layout_mode = 2
-theme_override_font_sizes/font_size = 20
-text = "민첩 (DEX)"
-vertical_alignment = 1
-
-[node name="DexMinusButton" type="Button" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid/DexRow"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(54, 50)
-layout_mode = 2
-disabled = true
-text = "-"
-
-[node name="DexValueLabel" type="Label" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid/DexRow"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(38, 0)
-layout_mode = 2
-theme_override_font_sizes/font_size = 24
-text = "0"
-horizontal_alignment = 1
-vertical_alignment = 1
-
-[node name="DexPlusButton" type="Button" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid/DexRow"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(54, 50)
-layout_mode = 2
-disabled = true
-text = "+"
-
-[node name="MpRow" type="HBoxContainer" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid"]
-layout_mode = 2
-theme_override_constants/separation = 6
-
-[node name="MpName" type="Label" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid/MpRow"]
-custom_minimum_size = Vector2(130, 0)
-layout_mode = 2
-theme_override_font_sizes/font_size = 20
-text = "마나 (WIS/MP)"
-vertical_alignment = 1
-
-[node name="MpMinusButton" type="Button" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid/MpRow"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(54, 50)
-layout_mode = 2
-disabled = true
-text = "-"
-
-[node name="MpValueLabel" type="Label" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid/MpRow"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(38, 0)
-layout_mode = 2
-theme_override_font_sizes/font_size = 24
-text = "0"
-horizontal_alignment = 1
-vertical_alignment = 1
-
-[node name="MpPlusButton" type="Button" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid/MpRow"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(54, 50)
-layout_mode = 2
-disabled = true
-text = "+"
-
-[node name="LukRow" type="HBoxContainer" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid"]
-layout_mode = 2
-theme_override_constants/separation = 6
-
-[node name="LukName" type="Label" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid/LukRow"]
-custom_minimum_size = Vector2(130, 0)
-layout_mode = 2
-theme_override_font_sizes/font_size = 20
-text = "행운 (LUK)"
-vertical_alignment = 1
-
-[node name="LukMinusButton" type="Button" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid/LukRow"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(54, 50)
-layout_mode = 2
-disabled = true
-text = "-"
-
-[node name="LukValueLabel" type="Label" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid/LukRow"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(38, 0)
-layout_mode = 2
-theme_override_font_sizes/font_size = 24
-text = "0"
-horizontal_alignment = 1
-vertical_alignment = 1
-
-[node name="LukPlusButton" type="Button" parent="Center/ClassView/StatsPanel/StatsContent/StatsGrid/LukRow"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(54, 50)
-layout_mode = 2
-disabled = true
-text = "+"
-
-[node name="ConfirmButton" type="Button" parent="Center/ClassView"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(520, 76)
-layout_mode = 2
-size_flags_horizontal = 4
-theme_override_font_sizes/font_size = 26
-disabled = true
-text = "캐릭터 생성 완료"
-
-[node name="ClassBackButton" type="Button" parent="Center/ClassView"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(520, 56)
-layout_mode = 2
-size_flags_horizontal = 4
-theme_override_font_sizes/font_size = 22
-text = "슬롯으로 돌아가기"
-
 [node name="ModeBadge" type="PanelContainer" parent="."]
 unique_name_in_owner = true
 layout_mode = 1
@@ -735,3 +1122,81 @@ mouse_filter = 2
 theme_override_colors/font_color = Color(0.960784, 0.788235, 0.337255, 0.92)
 theme_override_font_sizes/font_size = 18
 text = "게스트 모드 (저장 안 됨)"
+
+[node name="DeleteConfirm" type="Control" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Dim" type="ColorRect" parent="DeleteConfirm"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0, 0, 0, 0.68)
+
+[node name="Center" type="CenterContainer" parent="DeleteConfirm"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Panel" type="PanelContainer" parent="DeleteConfirm/Center"]
+custom_minimum_size = Vector2(620, 0)
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_dialog")
+
+[node name="Content" type="VBoxContainer" parent="DeleteConfirm/Center/Panel"]
+layout_mode = 2
+theme_override_constants/separation = 26
+
+[node name="Header" type="Label" parent="DeleteConfirm/Center/Panel/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.960784, 0.788235, 0.337255, 1)
+theme_override_font_sizes/font_size = 34
+text = "캐릭터 삭제"
+horizontal_alignment = 1
+
+[node name="DeleteConfirmMessage" type="Label" parent="DeleteConfirm/Center/Panel/Content"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(540, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 26
+text = ""
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="Buttons" type="HBoxContainer" parent="DeleteConfirm/Center/Panel/Content"]
+layout_mode = 2
+theme_override_constants/separation = 20
+alignment = 1
+
+[node name="DeleteCancelButton" type="Button" parent="DeleteConfirm/Center/Panel/Content/Buttons"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(220, 76)
+layout_mode = 2
+theme_override_font_sizes/font_size = 28
+text = "취소"
+
+[node name="DeleteConfirmButton" type="Button" parent="DeleteConfirm/Center/Panel/Content/Buttons"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(220, 76)
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.93, 0.93, 1)
+theme_override_colors/font_focus_color = Color(1, 1, 1, 1)
+theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
+theme_override_colors/font_pressed_color = Color(1, 0.92, 0.92, 1)
+theme_override_font_sizes/font_size = 28
+theme_override_styles/hover = SubResource("StyleBoxFlat_delete_hover")
+theme_override_styles/normal = SubResource("StyleBoxFlat_delete_normal")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_delete_pressed")
+text = "삭제"
