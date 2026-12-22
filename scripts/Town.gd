@@ -1,0 +1,1791 @@
+extends Node2D
+
+## KINGrpg 마을 광장(Town) — 〈아이모〉 감성의 광장 · 인벤토리(9칸 장비) · 1:1 거래.
+## - 넓은 스크롤 광장(1600×1600) 위를 가상 조이스틱으로 걸어 다니는 플레이어 SD 도트 캐릭터
+## - NPC 4명(잡화상인 · 대장장이 · 거래소 관리인 · 사냥터 포탈) + 다른 모험가 4명(검성민수 · 궁수하린 · 법사도니 · 초보영수)
+## - 다른 모험가 터치 → 1:1 거래 신청 / 정보 보기
+## - 1:1 거래 모달: 골드 입력 · 아이템 올리기 · 잠금(Lock) · 거래 확정(Confirm) → GameSession 에서 실제 교환
+## - 상단 HUD(캐릭터 배지 · Lv · HP/MP · 골드 · ← 캐릭터 선택), 가방/장비 · 스탯 · 마을 안내 모달, 하단 채팅
+
+const MAIN_SCENE := "res://scenes/Main.tscn"
+const MAP_SIZE := Vector2(1600.0, 1600.0)
+const WORLD_SCALE := 1.5625  # 1024 레퍼런스 좌표 → 1600 월드 좌표
+const PLAYER_SPEED := 285.0
+const PARTNER_SPEED := 64.0
+const PLAYER_SPAWN_REF := Vector2(512.0, 690.0)
+
+## 레퍼런스(1024) 좌표 기준 — 걸어 다닐 수 있는 영역(합집합).
+const WALK_REF := [
+	[18.0, 235.0, 988.0, 525.0],   # 중앙 광장
+	[305.0, 760.0, 335.0, 100.0],  # 남쪽 광장(계단 앞)
+	[425.0, 858.0, 190.0, 80.0],   # 남쪽 계단
+	[425.0, 930.0, 180.0, 80.0],   # 남쪽 길
+]
+## 레퍼런스(1024) 좌표 기준 — 막혀 있는 장애물(분수 · 천막 · 대장간 등).
+const BLOCK_REF := [
+	[380.0, 376.0, 264.0, 258.0],  # 분수대
+	[55.0, 230.0, 295.0, 185.0],   # 북서쪽 천막 상점
+	[735.0, 185.0, 285.0, 260.0],  # 대장간
+	[55.0, 505.0, 235.0, 205.0],   # 남서쪽 천막 상점
+	[740.0, 540.0, 245.0, 175.0],  # 게시판 · 천막
+	[25.0, 725.0, 170.0, 45.0],    # 남서쪽 나무통
+]
+
+const NPC_DEFS := [
+	{
+		"kind": "shop", "title": "잡화상인", "pos_ref": Vector2(378.0, 432.0),
+		"look": {"class": "novice", "gender": "male", "hair_style": "part", "hair_color": "brown"},
+	},
+	{
+		"kind": "smith", "title": "대장장이", "pos_ref": Vector2(770.0, 455.0),
+		"look": {"class": "warrior", "gender": "male", "hair_style": "super_perm", "hair_color": "black"},
+	},
+	{
+		"kind": "exchange", "title": "거래소 관리인", "pos_ref": Vector2(720.0, 640.0),
+		"look": {"class": "mage", "gender": "female", "hair_style": "bob", "hair_color": "brown"},
+	},
+	{
+		"kind": "portal", "title": "사냥터 포탈", "pos_ref": Vector2(512.0, 252.0),
+		"look": {},
+	},
+]
+
+const PARTNER_DEFS := [
+	{"name": "검성민수", "pos_ref": Vector2(300.0, 560.0), "wander": 88.0},
+	{"name": "궁수하린", "pos_ref": Vector2(655.0, 705.0), "wander": 100.0},
+	{"name": "법사도니", "pos_ref": Vector2(665.0, 300.0), "wander": 78.0},
+	{"name": "초보영수", "pos_ref": Vector2(322.0, 716.0), "wander": 70.0},
+]
+
+const SHOP_ITEM_IDS := [
+	"potion_hp", "potion_mp",
+	"cloth_hat", "cloth_top", "leather_shoes", "iron_glove",
+	"oak_shield", "leather_quiver", "apprentice_orb",
+	"starter_sword", "starter_bow", "starter_staff",
+]
+
+const PARTNER_LINES := [
+	"좋은 장비 구하셨나요?",
+	"사냥터가 빨리 열렸으면 좋겠다!",
+	"1:1 거래 언제든 환영이에요.",
+	"광장 분수대 물이 참 맑네.",
+	"강화는 역시 대장장이에게!",
+]
+
+# --- 색상 ---
+const C_DARK_BG := Color(0.07, 0.09, 0.17, 0.97)
+const C_DARK_BORDER := Color(0.96, 0.79, 0.34, 0.95)
+const C_TEXT := Color(0.94, 0.95, 1.0, 1.0)
+const C_TEXT_DIM := Color(0.66, 0.72, 0.86, 1.0)
+const C_GOLD := Color(1.0, 0.86, 0.45, 1.0)
+const C_LIGHT_BG := Color(0.86, 0.92, 0.98, 1.0)
+const C_LIGHT_CARD := Color(0.96, 0.98, 1.0, 1.0)
+const C_LIGHT_BORDER := Color(0.34, 0.45, 0.7, 1.0)
+const C_LIGHT_TEXT := Color(0.12, 0.18, 0.34, 1.0)
+const C_LIGHT_TEXT_DIM := Color(0.36, 0.44, 0.6, 1.0)
+
+# --- 월드 ---
+var _player: TownActor = null
+var _camera: Camera2D = null
+var _npc_actors: Array = []
+var _partner_actors: Dictionary = {}
+var _actor_list: Array = []
+var _walk_rects: Array = []
+var _block_rects: Array = []
+var _rng := RandomNumberGenerator.new()
+var _press_screen_pos := Vector2.ZERO
+var _press_tracking := false
+
+# --- HUD ---
+var _hud_root: Control = null
+var _portrait: CharacterPortrait = null
+var _player_name_label: Label = null
+var _class_name_label: Label = null
+var _level_label: Label = null
+var _hp_bar: ProgressBar = null
+var _hp_label: Label = null
+var _mp_bar: ProgressBar = null
+var _mp_label: Label = null
+var _gold_label: Label = null
+var _back_button: Button = null
+var _bag_button: Button = null
+var _stats_button: Button = null
+var _guide_button: Button = null
+var _joystick: VirtualJoystick = null
+var _chat_log: RichTextLabel = null
+var _chat_edit: LineEdit = null
+var _chat_send_button: Button = null
+var _chat_history: Array = []
+
+# --- 모달 ---
+var _open_overlay: Control = null
+var _bag_modal: Control = null
+var _bag_close_button: Button = null
+var _bag_gold_label: Label = null
+var _bag_count_label: Label = null
+var _bag_stats_label: Label = null
+var _bag_hint_label: Label = null
+var _bag_portrait: CharacterPortrait = null
+var _equip_slot_buttons: Array = []
+var _bag_items_grid: GridContainer = null
+
+var _stats_modal: Control = null
+var _stats_close_button: Button = null
+var _stats_header_label: Label = null
+var _stat_value_labels: Dictionary = {}
+
+var _guide_modal: Control = null
+var _guide_close_button: Button = null
+
+var _npc_dialog: Control = null
+var _npc_dialog_title: Label = null
+var _npc_dialog_body: Label = null
+var _npc_dialog_list: VBoxContainer = null
+var _npc_dialog_status: Label = null
+var _npc_dialog_close_button: Button = null
+var _npc_dialog_kind: String = ""
+
+var _player_menu: Control = null
+var _player_menu_title: Label = null
+var _player_menu_sub: Label = null
+var _trade_request_button: Button = null
+var _info_button: Button = null
+var _player_menu_close_button: Button = null
+var _menu_partner: String = ""
+
+var _player_info_modal: Control = null
+var _player_info_title: Label = null
+var _player_info_body: Label = null
+var _player_info_close_button: Button = null
+
+var _trade_modal: Control = null
+var _trade_title: Label = null
+var _trade_cancel_button: Button = null
+var _trade_my_panel_label: Label = null
+var _trade_my_gold_label: Label = null
+var _trade_my_items_label: Label = null
+var _trade_my_hold_label: Label = null
+var _trade_partner_gold_label: Label = null
+var _trade_partner_items_label: Label = null
+var _trade_gold_edit: LineEdit = null
+var _trade_gold_button: Button = null
+var _trade_offer_button: Button = null
+var _trade_picker_panel: PanelContainer = null
+var _trade_picker_list: VBoxContainer = null
+var _trade_picker_close_button: Button = null
+var _trade_status_label: Label = null
+var _trade_lock_button: Button = null
+var _trade_confirm_button: Button = null
+
+var _trade_partner: String = ""
+var _trade_my_gold: int = 0
+var _trade_my_uids: Array = []
+var _trade_partner_gold: int = 0
+var _trade_partner_uids: Array = []
+var _trade_locked: bool = false
+var _trade_partner_locked: bool = false
+var _trade_status: String = ""
+var _last_trade_result: Dictionary = {}
+
+
+func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_rng.seed = 20261223
+	_build_collision_rects()
+
+	GameSession.ensure_active_character()
+	var character: Dictionary = GameSession.active_character()
+
+	_camera = get_node_or_null("Camera2D") as Camera2D
+	_hud_root = get_node_or_null("HUD/HudRoot") as Control
+	_player = get_node_or_null("Actors/PlayerActor") as TownActor
+
+	if _player != null:
+		_player.configure_as_player(character)
+		_player.position = _scale_pos(PLAYER_SPAWN_REF)
+		_player.z_index = 10
+
+	_spawn_npcs()
+	_spawn_partners()
+
+	if _hud_root != null:
+		_build_hud()
+
+	_refresh_hud()
+	_update_camera()
+
+	_append_chat("[시스템] 마을 광장에 오신 것을 환영합니다!")
+	_append_chat("[시스템] 왼쪽 아래를 드래그해 이동하고, NPC·다른 모험가를 터치해 보세요.")
+	_append_chat("[시스템] 다른 모험가를 터치하면 1:1 거래를 신청할 수 있습니다.")
+	if _player != null:
+		_player.say("마을 광장에 왔어!")
+
+
+# ---------------------------------------------------------------------------
+# 좌표 · 이동 · 충돌
+# ---------------------------------------------------------------------------
+func _scale_pos(ref: Vector2) -> Vector2:
+	return ref * WORLD_SCALE
+
+
+func _scale_rect(values: Array) -> Rect2:
+	return Rect2(
+		float(values[0]) * WORLD_SCALE,
+		float(values[1]) * WORLD_SCALE,
+		float(values[2]) * WORLD_SCALE,
+		float(values[3]) * WORLD_SCALE
+	)
+
+
+func _build_collision_rects() -> void:
+	_walk_rects.clear()
+	_block_rects.clear()
+	for values in WALK_REF:
+		_walk_rects.append(_scale_rect(values))
+	for values in BLOCK_REF:
+		_block_rects.append(_scale_rect(values))
+
+
+func walkable_rects() -> Array:
+	return _walk_rects
+
+
+func blocked_rects() -> Array:
+	return _block_rects
+
+
+## 발 위치(pos)가 걸어 다닐 수 있는 광장 영역인지 검사한다.
+func is_walkable(pos: Vector2) -> bool:
+	if pos.x < 0.0 or pos.y < 0.0 or pos.x > MAP_SIZE.x or pos.y > MAP_SIZE.y:
+		return false
+	var inside: bool = false
+	for rect in _walk_rects:
+		if rect.has_point(pos):
+			inside = true
+			break
+	if not inside:
+		return false
+	for blocked in _block_rects:
+		if blocked.has_point(pos):
+			return false
+	return true
+
+
+func step_player(dir: Vector2, delta: float) -> void:
+	if _player == null:
+		return
+	if dir.length() > 1.0:
+		dir = dir.normalized()
+	var moving: bool = dir.length() > 0.12
+	if moving:
+		var step: Vector2 = dir * PLAYER_SPEED * delta
+		_move_player_axis(Vector2(step.x, 0.0))
+		_move_player_axis(Vector2(0.0, step.y))
+		_player.set_facing_x(dir.x)
+	_player.set_walking(moving, delta)
+
+
+func _move_player_axis(offset: Vector2) -> void:
+	if offset == Vector2.ZERO:
+		return
+	var next_pos: Vector2 = _player.position + offset
+	if is_walkable(next_pos):
+		_player.position = next_pos
+
+
+func _update_camera() -> void:
+	if _camera == null or _player == null:
+		return
+	_camera.position = _player.position + Vector2(0.0, -40.0)
+
+
+func camera_node() -> Camera2D:
+	return _camera
+
+
+func player_actor() -> TownActor:
+	return _player
+
+
+func npc_actors() -> Array:
+	return _npc_actors
+
+
+func partner_actors() -> Dictionary:
+	return _partner_actors
+
+
+func partner_actor(partner_name: String) -> TownActor:
+	return _partner_actors.get(partner_name, null)
+
+
+func all_town_actors() -> Array:
+	return _actor_list
+
+
+# ---------------------------------------------------------------------------
+# 액터 스폰
+# ---------------------------------------------------------------------------
+func _spawn_npcs() -> void:
+	var actors_root: Node = get_node_or_null("Actors")
+	for def in NPC_DEFS:
+		var actor := TownActor.new()
+		var kind: String = str(def["kind"])
+		actor.name = "Npc_" + kind
+		actors_root.add_child(actor)
+		actor.configure_as_npc(kind, str(def["title"]), def.get("look", {}))
+		actor.position = _scale_pos(def["pos_ref"])
+		actor.z_index = 5
+		_npc_actors.append(actor)
+		_actor_list.append(actor)
+
+
+func _spawn_partners() -> void:
+	var actors_root: Node = get_node_or_null("Actors")
+	for def in PARTNER_DEFS:
+		var partner_name: String = str(def["name"])
+		var state: Dictionary = GameSession.partner_state(partner_name)
+		if state.is_empty():
+			continue
+		var actor := TownActor.new()
+		actor.name = "Partner_" + partner_name
+		actors_root.add_child(actor)
+		actor.configure_as_partner(state)
+		actor.position = _scale_pos(def["pos_ref"])
+		actor.z_index = 8
+		actor.set_meta("home", actor.position)
+		actor.set_meta("wander", float(def.get("wander", 80.0)))
+		actor.set_meta("move_dir", Vector2.ZERO)
+		actor.set_meta("move_timer", _rng.randf_range(0.5, 2.5))
+		actor.set_meta("speech_timer", _rng.randf_range(4.0, 12.0))
+		_partner_actors[partner_name] = actor
+		_actor_list.append(actor)
+
+
+func _update_partners(delta: float) -> void:
+	if _open_overlay != null and _open_overlay.visible:
+		for partner_name in _partner_actors:
+			_partner_actors[partner_name].set_walking(false)
+		return
+	for partner_name in _partner_actors:
+		var actor: TownActor = _partner_actors[partner_name]
+		var move_timer: float = float(actor.get_meta("move_timer")) - delta
+		var speech_timer: float = float(actor.get_meta("speech_timer")) - delta
+		var move_dir: Vector2 = actor.get_meta("move_dir")
+		if move_timer <= 0.0:
+			if _rng.randf() < 0.42:
+				move_dir = Vector2.ZERO
+				move_timer = _rng.randf_range(1.4, 3.6)
+			else:
+				var angle: float = _rng.randf_range(0.0, TAU)
+				move_dir = Vector2(cos(angle), sin(angle) * 0.62)
+				move_timer = _rng.randf_range(1.0, 2.6)
+			actor.set_meta("move_dir", move_dir)
+		actor.set_meta("move_timer", move_timer)
+		if speech_timer <= 0.0:
+			speech_timer = _rng.randf_range(9.0, 18.0)
+			if not actor.has_bubble():
+				var lines: Array = [str(GameSession.partner_state(partner_name).get("greeting", ""))]
+				lines.append(str(PARTNER_LINES[_rng.randi_range(0, PARTNER_LINES.size() - 1)]))
+				actor.say(str(lines[_rng.randi_range(0, lines.size() - 1)]), 4.0)
+		actor.set_meta("speech_timer", speech_timer)
+
+		if move_dir != Vector2.ZERO:
+			var home: Vector2 = actor.get_meta("home")
+			var radius: float = float(actor.get_meta("wander"))
+			var next_pos: Vector2 = actor.position + move_dir * PARTNER_SPEED * delta
+			if next_pos.distance_to(home) <= radius and is_walkable(next_pos):
+				actor.position = next_pos
+				actor.set_walking(true, delta)
+				actor.set_facing_x(move_dir.x)
+			else:
+				move_dir = -move_dir
+				actor.set_meta("move_dir", move_dir)
+				actor.set_walking(false)
+		else:
+			actor.set_walking(false)
+
+
+func _process(delta: float) -> void:
+	if _player != null:
+		var dir: Vector2 = Vector2.ZERO
+		if _joystick != null and not _is_modal_open():
+			dir = _joystick.direction
+		step_player(dir, delta)
+	_update_partners(delta)
+	_update_camera()
+
+
+func _is_modal_open() -> bool:
+	return _open_overlay != null and _open_overlay.visible
+
+
+# ---------------------------------------------------------------------------
+# 입력 — 월드 터치로 NPC · 다른 모험가 선택
+# ---------------------------------------------------------------------------
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			_press_screen_pos = event.position
+			_press_tracking = true
+		elif _press_tracking:
+			_press_tracking = false
+			if event.position.distance_to(_press_screen_pos) <= 32.0:
+				handle_tap_screen(event.position)
+	elif event.is_action_pressed("ui_cancel") and _is_modal_open():
+		_close_all_modals()
+		get_viewport().set_input_as_handled()
+
+
+func handle_tap_screen(screen_pos: Vector2) -> void:
+	var world_pos: Vector2 = get_viewport().get_canvas_transform().affine_inverse() * screen_pos
+	handle_tap_world(world_pos)
+
+
+func handle_tap_world(world_pos: Vector2) -> void:
+	var best_actor: TownActor = null
+	var best_dist: float = 99999.0
+	for actor in _actor_list:
+		var d: float = world_pos.distance_to(actor.hit_center())
+		if d <= actor.hit_radius() and d < best_dist:
+			best_dist = d
+			best_actor = actor
+	if best_actor == null:
+		return
+	if best_actor.is_npc:
+		_open_npc_dialog(best_actor.npc_kind)
+	else:
+		_open_player_menu(best_actor.actor_name)
+
+
+# ---------------------------------------------------------------------------
+# HUD 구축
+# ---------------------------------------------------------------------------
+func _stylebox(bg: Color, border: Color, border_w: int = 2, radius: int = 12, pad_h: float = 10.0, pad_v: float = 8.0) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = bg
+	box.border_color = border
+	box.set_border_width_all(border_w)
+	box.set_corner_radius_all(radius)
+	box.content_margin_left = pad_h
+	box.content_margin_right = pad_h
+	box.content_margin_top = pad_v
+	box.content_margin_bottom = pad_v
+	return box
+
+
+func _make_label(text: String, font_size: int, color: Color) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	return label
+
+
+func _style_dark_button(button: Button, font_size: int, base: Color = Color(0.2, 0.26, 0.42, 1.0), border: Color = Color(0.52, 0.6, 0.8, 1.0)) -> void:
+	var radius: int = 12
+	button.add_theme_stylebox_override("normal", _stylebox(base, border, 2, radius, 14.0, 8.0))
+	button.add_theme_stylebox_override("hover", _stylebox(base.lightened(0.14), border.lightened(0.18), 2, radius, 14.0, 8.0))
+	button.add_theme_stylebox_override("pressed", _stylebox(base.darkened(0.14), Color(0.96, 0.79, 0.34), 3, radius, 14.0, 8.0))
+	button.add_theme_stylebox_override("disabled", _stylebox(base.darkened(0.45), border.darkened(0.45), 2, radius, 14.0, 8.0))
+	var focus := _stylebox(Color(0, 0, 0, 0), Color(0.96, 0.79, 0.34), 3, radius, 14.0, 8.0)
+	focus.draw_center = false
+	button.add_theme_stylebox_override("focus", focus)
+	button.add_theme_font_size_override("font_size", font_size)
+	button.add_theme_color_override("font_color", C_TEXT)
+	button.add_theme_color_override("font_hover_color", Color(1, 1, 1, 1))
+	button.add_theme_color_override("font_pressed_color", Color(1, 0.95, 0.82, 1))
+	button.add_theme_color_override("font_focus_color", C_TEXT)
+	button.add_theme_color_override("font_disabled_color", Color(0.55, 0.6, 0.7, 0.6))
+
+
+func _style_light_button(button: Button, font_size: int, base: Color = Color(0.97, 0.98, 1.0, 1.0), border: Color = Color(0.6, 0.68, 0.84, 1.0)) -> void:
+	var radius: int = 10
+	button.add_theme_stylebox_override("normal", _stylebox(base, border, 2, radius, 8.0, 6.0))
+	button.add_theme_stylebox_override("hover", _stylebox(Color(1.0, 0.97, 0.86, 1.0), Color(0.9, 0.7, 0.25, 1.0), 2, radius, 8.0, 6.0))
+	button.add_theme_stylebox_override("pressed", _stylebox(Color(1.0, 0.93, 0.72, 1.0), Color(0.9, 0.66, 0.2, 1.0), 3, radius, 8.0, 6.0))
+	button.add_theme_stylebox_override("disabled", _stylebox(Color(0.86, 0.89, 0.94, 1.0), Color(0.74, 0.78, 0.86, 1.0), 2, radius, 8.0, 6.0))
+	var focus := _stylebox(Color(0, 0, 0, 0), Color(0.9, 0.66, 0.2, 1.0), 3, radius, 8.0, 6.0)
+	focus.draw_center = false
+	button.add_theme_stylebox_override("focus", focus)
+	button.add_theme_font_size_override("font_size", font_size)
+	button.add_theme_color_override("font_color", C_LIGHT_TEXT)
+	button.add_theme_color_override("font_hover_color", Color(0.1, 0.12, 0.22, 1.0))
+	button.add_theme_color_override("font_pressed_color", Color(0.1, 0.12, 0.22, 1.0))
+	button.add_theme_color_override("font_focus_color", C_LIGHT_TEXT)
+	button.add_theme_color_override("font_disabled_color", Color(0.5, 0.55, 0.65, 0.8))
+
+
+func _make_dark_button(node_name: String, text: String, font_size: int, min_size: Vector2) -> Button:
+	var button := Button.new()
+	button.name = node_name
+	button.text = text
+	button.custom_minimum_size = min_size
+	button.focus_mode = Control.FOCUS_NONE
+	_style_dark_button(button, font_size)
+	return button
+
+
+func _make_light_button(node_name: String, text: String, font_size: int, min_size: Vector2) -> Button:
+	var button := Button.new()
+	button.name = node_name
+	button.text = text
+	button.custom_minimum_size = min_size
+	button.focus_mode = Control.FOCUS_NONE
+	_style_light_button(button, font_size)
+	return button
+
+
+func _make_bar(bar_name: String, fill_color: Color, track_color: Color, width: float, height: float = 16.0) -> ProgressBar:
+	var bar := ProgressBar.new()
+	bar.name = bar_name
+	bar.custom_minimum_size = Vector2(width, height)
+	bar.show_percentage = false
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_theme_stylebox_override("background", _stylebox(track_color, Color(0.2, 0.25, 0.4, 1.0), 1, 6, 0.0, 0.0))
+	bar.add_theme_stylebox_override("fill", _stylebox(fill_color, Color(0, 0, 0, 0), 0, 6, 0.0, 0.0))
+	return bar
+
+
+func _build_hud() -> void:
+	# --- 상단 왼쪽: 캐릭터 배지 (초상화 · 닉네임 · Lv · HP/MP · 골드 · ← 캐릭터 선택) ---
+	var badge := PanelContainer.new()
+	badge.name = "CharacterBadge"
+	badge.position = Vector2(12.0, 12.0)
+	badge.custom_minimum_size = Vector2(478.0, 190.0)
+	badge.size = Vector2(478.0, 190.0)
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.add_theme_stylebox_override("panel", _stylebox(Color(0.07, 0.09, 0.18, 0.9), Color(0.96, 0.79, 0.34, 0.75), 2, 16, 10.0, 8.0))
+	_hud_root.add_child(badge)
+
+	var badge_box := VBoxContainer.new()
+	badge_box.add_theme_constant_override("separation", 4)
+	badge_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.add_child(badge_box)
+
+	var top_row := HBoxContainer.new()
+	top_row.add_theme_constant_override("separation", 10)
+	top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge_box.add_child(top_row)
+
+	var portrait_frame := PanelContainer.new()
+	portrait_frame.custom_minimum_size = Vector2(68.0, 68.0)
+	portrait_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	portrait_frame.add_theme_stylebox_override("panel", _stylebox(Color(0.1, 0.13, 0.25, 1.0), Color(0.96, 0.79, 0.34, 0.85), 2, 12, 2.0, 2.0))
+	top_row.add_child(portrait_frame)
+
+	_portrait = CharacterPortrait.new()
+	_portrait.name = "HudPortrait"
+	_portrait.custom_minimum_size = Vector2(64.0, 64.0)
+	_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	portrait_frame.add_child(_portrait)
+
+	var info_box := VBoxContainer.new()
+	info_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info_box.add_theme_constant_override("separation", 2)
+	info_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_row.add_child(info_box)
+
+	var name_row := HBoxContainer.new()
+	name_row.add_theme_constant_override("separation", 8)
+	name_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info_box.add_child(name_row)
+
+	_player_name_label = _make_label("모험가", 22, C_GOLD)
+	_player_name_label.name = "PlayerNameLabel"
+	name_row.add_child(_player_name_label)
+
+	_class_name_label = _make_label("[워리어]", 18, Color(0.75, 0.83, 1.0, 1.0))
+	_class_name_label.name = "ClassNameLabel"
+	name_row.add_child(_class_name_label)
+
+	_level_label = _make_label("Lv.1", 18, C_TEXT)
+	_level_label.name = "LevelLabel"
+	name_row.add_child(_level_label)
+
+	var hp_row := HBoxContainer.new()
+	hp_row.add_theme_constant_override("separation", 6)
+	hp_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info_box.add_child(hp_row)
+	hp_row.add_child(_make_label("HP", 15, Color(1.0, 0.62, 0.62, 1.0)))
+	_hp_bar = _make_bar("HPBar", Color(0.9, 0.26, 0.32, 1.0), Color(0.14, 0.12, 0.2, 1.0), 190.0, 16.0)
+	hp_row.add_child(_hp_bar)
+	_hp_label = _make_label("100/100", 15, C_TEXT)
+	_hp_label.name = "HPLabel"
+	hp_row.add_child(_hp_label)
+
+	var mp_row := HBoxContainer.new()
+	mp_row.add_theme_constant_override("separation", 6)
+	mp_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info_box.add_child(mp_row)
+	mp_row.add_child(_make_label("MP", 15, Color(0.62, 0.78, 1.0, 1.0)))
+	_mp_bar = _make_bar("MPBar", Color(0.24, 0.5, 0.95, 1.0), Color(0.12, 0.14, 0.24, 1.0), 190.0, 16.0)
+	mp_row.add_child(_mp_bar)
+	_mp_label = _make_label("75/75", 15, C_TEXT)
+	_mp_label.name = "MPLabel"
+	mp_row.add_child(_mp_label)
+
+	var bottom_row := HBoxContainer.new()
+	bottom_row.add_theme_constant_override("separation", 8)
+	bottom_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge_box.add_child(bottom_row)
+
+	_gold_label = _make_label("🪙 5,000 G", 21, C_GOLD)
+	_gold_label.name = "GoldLabel"
+	_gold_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bottom_row.add_child(_gold_label)
+
+	_back_button = _make_dark_button("BackButton", "← 캐릭터 선택", 18, Vector2(196.0, 48.0))
+	_back_button.pressed.connect(_on_back_pressed)
+	bottom_row.add_child(_back_button)
+
+	# --- 오른쪽 위: 가방/장비 · 스탯 · 마을 안내 버튼 ---
+	var menu_box := VBoxContainer.new()
+	menu_box.name = "MenuButtons"
+	menu_box.anchor_left = 1.0
+	menu_box.anchor_right = 1.0
+	menu_box.anchor_top = 0.0
+	menu_box.anchor_bottom = 0.0
+	menu_box.offset_left = -198.0
+	menu_box.offset_top = 214.0
+	menu_box.offset_right = -12.0
+	menu_box.offset_bottom = 446.0
+	menu_box.add_theme_constant_override("separation", 8)
+	menu_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(menu_box)
+
+	_bag_button = _make_dark_button("BagButton", "🎒 가방/장비", 20, Vector2(186.0, 68.0))
+	_bag_button.pressed.connect(_on_bag_pressed)
+	menu_box.add_child(_bag_button)
+
+	_stats_button = _make_dark_button("StatsButton", "📊 스탯", 20, Vector2(186.0, 68.0))
+	_stats_button.pressed.connect(_on_stats_pressed)
+	menu_box.add_child(_stats_button)
+
+	_guide_button = _make_dark_button("GuideButton", "🗺️ 마을 안내", 20, Vector2(186.0, 68.0))
+	_guide_button.pressed.connect(_on_guide_pressed)
+	menu_box.add_child(_guide_button)
+
+	# --- 왼쪽 아래: 가상 조이스틱 (왼쪽 아래 사분면 아무 곳이나 터치) ---
+	_joystick = VirtualJoystick.new()
+	_joystick.name = "Joystick"
+	_joystick.anchor_left = 0.0
+	_joystick.anchor_right = 0.5
+	_joystick.anchor_top = 0.5
+	_joystick.anchor_bottom = 1.0
+	_joystick.offset_left = 0.0
+	_joystick.offset_top = 0.0
+	_joystick.offset_right = 0.0
+	_joystick.offset_bottom = -182.0
+	_hud_root.add_child(_joystick)
+
+	# --- 하단 채팅 바 ---
+	var chat_panel := PanelContainer.new()
+	chat_panel.name = "ChatPanel"
+	chat_panel.anchor_left = 0.0
+	chat_panel.anchor_right = 1.0
+	chat_panel.anchor_top = 1.0
+	chat_panel.anchor_bottom = 1.0
+	chat_panel.offset_left = 10.0
+	chat_panel.offset_top = -174.0
+	chat_panel.offset_right = -10.0
+	chat_panel.offset_bottom = -8.0
+	chat_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	chat_panel.add_theme_stylebox_override("panel", _stylebox(Color(0.05, 0.06, 0.13, 0.82), Color(0.5, 0.58, 0.8, 0.55), 2, 14, 10.0, 8.0))
+	_hud_root.add_child(chat_panel)
+
+	var chat_box := VBoxContainer.new()
+	chat_box.add_theme_constant_override("separation", 6)
+	chat_panel.add_child(chat_box)
+
+	_chat_log = RichTextLabel.new()
+	_chat_log.name = "ChatLog"
+	_chat_log.custom_minimum_size = Vector2(0.0, 92.0)
+	_chat_log.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_chat_log.scroll_active = false
+	_chat_log.selection_enabled = false
+	_chat_log.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_chat_log.add_theme_font_size_override("normal_font_size", 16)
+	_chat_log.add_theme_color_override("default_color", Color(0.9, 0.94, 1.0, 1.0))
+	chat_box.add_child(_chat_log)
+
+	var chat_row := HBoxContainer.new()
+	chat_row.add_theme_constant_override("separation", 8)
+	chat_box.add_child(chat_row)
+
+	_chat_edit = LineEdit.new()
+	_chat_edit.name = "ChatEdit"
+	_chat_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_chat_edit.custom_minimum_size = Vector2(0.0, 52.0)
+	_chat_edit.max_length = 60
+	_chat_edit.placeholder_text = "채팅 입력 — 마을 사람들과 대화하기"
+	_chat_edit.add_theme_font_size_override("font_size", 20)
+	_chat_edit.add_theme_color_override("font_color", C_TEXT)
+	_chat_edit.add_theme_color_override("font_placeholder_color", Color(0.6, 0.66, 0.8, 0.75))
+	_chat_edit.add_theme_color_override("caret_color", C_GOLD)
+	_chat_edit.add_theme_stylebox_override("normal", _stylebox(Color(0.1, 0.12, 0.24, 1.0), Color(0.5, 0.58, 0.8, 0.85), 2, 10, 12.0, 6.0))
+	_chat_edit.add_theme_stylebox_override("focus", _stylebox(Color(0.1, 0.12, 0.24, 1.0), Color(0.96, 0.79, 0.34, 1.0), 2, 10, 12.0, 6.0))
+	_chat_edit.text_submitted.connect(_on_chat_submitted)
+	chat_row.add_child(_chat_edit)
+
+	_chat_send_button = _make_dark_button("ChatSendButton", "전송", 22, Vector2(104.0, 52.0))
+	_chat_send_button.pressed.connect(_on_chat_send_pressed)
+	chat_row.add_child(_chat_send_button)
+
+	_build_bag_modal()
+	_build_stats_modal()
+	_build_guide_modal()
+	_build_npc_dialog()
+	_build_player_menu()
+	_build_player_info_modal()
+	_build_trade_modal()
+
+
+# ---------------------------------------------------------------------------
+# HUD 갱신 · 채팅
+# ---------------------------------------------------------------------------
+func _format_gold(amount: int) -> String:
+	var text: String = str(max(amount, 0))
+	var out: String = ""
+	while text.length() > 3:
+		out = "," + text.substr(text.length() - 3) + out
+		text = text.substr(0, text.length() - 3)
+	return text + out
+
+
+func _refresh_hud() -> void:
+	var character: Dictionary = GameSession.active_character()
+	if character.is_empty() or _player_name_label == null:
+		return
+	_player_name_label.text = GameSession.character_name(character)
+	var class_id: String = str(character.get("class", ""))
+	var class_name_text: String = ""
+	if GameSession.CLASS_INFO.has(class_id):
+		class_name_text = "[%s]" % str(GameSession.CLASS_INFO[class_id]["name"])
+	_class_name_label.text = class_name_text
+	_level_label.text = "Lv.%d" % int(character.get("level", 1))
+	var max_hp: int = int(character.get("max_hp", 100))
+	var hp: int = int(character.get("hp", max_hp))
+	_hp_bar.max_value = float(max_hp)
+	_hp_bar.value = float(hp)
+	_hp_label.text = "%d/%d" % [hp, max_hp]
+	var max_mana: int = int(character.get("max_mana", 50))
+	var mana: int = int(character.get("mana", max_mana))
+	_mp_bar.max_value = float(max_mana)
+	_mp_bar.value = float(mana)
+	_mp_label.text = "%d/%d" % [mana, max_mana]
+	_gold_label.text = "🪙 %s G" % _format_gold(GameSession.active_gold())
+	if _portrait != null:
+		_portrait.set_character_data(character)
+
+
+func _append_chat(line: String) -> void:
+	_chat_history.append(line)
+	while _chat_history.size() > 40:
+		_chat_history.pop_front()
+	_refresh_chat_log()
+
+
+func _refresh_chat_log() -> void:
+	if _chat_log == null:
+		return
+	var start: int = maxi(0, _chat_history.size() - 5)
+	var lines: Array = _chat_history.slice(start)
+	_chat_log.text = "\n".join(lines)
+
+
+func chat_history() -> Array:
+	return _chat_history
+
+
+func _on_chat_send_pressed() -> void:
+	send_chat(_chat_edit.text)
+
+
+func _on_chat_submitted(_text: String) -> void:
+	send_chat(_chat_edit.text)
+
+
+func send_chat(text: String) -> void:
+	var message: String = text.strip_edges()
+	if message == "":
+		return
+	var character: Dictionary = GameSession.active_character()
+	var nickname: String = GameSession.character_name(character)
+	_append_chat("[%s]: %s" % [nickname, message])
+	_chat_edit.text = ""
+	if _player != null:
+		_player.say(message, 4.5)
+
+
+func _on_back_pressed() -> void:
+	_close_all_modals()
+	get_tree().call_deferred("change_scene_to_file", MAIN_SCENE)
+
+
+# ---------------------------------------------------------------------------
+# 공용 모달 뼈대
+# ---------------------------------------------------------------------------
+func _create_overlay(node_name: String, panel_bg: Color, panel_border: Color, panel_width: float) -> Dictionary:
+	var overlay := Control.new()
+	overlay.name = node_name
+	overlay.visible = false
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.z_index = 100
+	_hud_root.add_child(overlay)
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var dim := ColorRect.new()
+	dim.name = "Dim"
+	dim.color = Color(0.02, 0.03, 0.08, 0.66)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.add_child(dim)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var center := CenterContainer.new()
+	center.name = "Center"
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var panel := PanelContainer.new()
+	panel.name = "Panel"
+	panel.custom_minimum_size = Vector2(panel_width, 0.0)
+	panel.add_theme_stylebox_override("panel", _stylebox(panel_bg, panel_border, 3, 18, 16.0, 14.0))
+	center.add_child(panel)
+
+	var content := VBoxContainer.new()
+	content.name = "Content"
+	content.add_theme_constant_override("separation", 8)
+	panel.add_child(content)
+
+	return {"overlay": overlay, "panel": panel, "content": content, "center": center}
+
+
+func _make_header_row(content: VBoxContainer, title: String, title_color: Color, close_name: String, light: bool = false) -> Dictionary:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	content.add_child(row)
+	var title_label := _make_label(title, 27, title_color)
+	title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(title_label)
+	var close_button: Button
+	if light:
+		close_button = _make_light_button(close_name, "✕", 22, Vector2(48.0, 48.0))
+		close_button.add_theme_color_override("font_color", Color(0.85, 0.25, 0.3, 1.0))
+	else:
+		close_button = _make_dark_button(close_name, "✕", 22, Vector2(48.0, 48.0))
+	row.add_child(close_button)
+	return {"row": row, "title": title_label, "close": close_button}
+
+
+func _show_overlay(overlay: Control) -> void:
+	_close_all_modals()
+	_open_overlay = overlay
+	overlay.visible = true
+
+
+func _close_all_modals() -> void:
+	for overlay in [_bag_modal, _stats_modal, _guide_modal, _npc_dialog, _player_menu, _player_info_modal, _trade_modal]:
+		if overlay != null:
+			overlay.visible = false
+	_open_overlay = null
+	if _joystick != null:
+		_joystick.set_direction(Vector2.ZERO)
+
+
+func active_overlay() -> Control:
+	return _open_overlay
+
+
+# ---------------------------------------------------------------------------
+# 가방 / 장비 모달 (〈아이모〉 스타일 9칸 장비 + 가방)
+# ---------------------------------------------------------------------------
+func _build_bag_modal() -> void:
+	var built: Dictionary = _create_overlay("BagModal", C_LIGHT_BG, C_LIGHT_BORDER, 664.0)
+	_bag_modal = built["overlay"]
+	var content: VBoxContainer = built["content"]
+
+	var header: Dictionary = _make_header_row(content, "인벤토리", Color(0.14, 0.24, 0.48, 1.0), "BagCloseButton", true)
+	_bag_close_button = header["close"]
+	_bag_close_button.pressed.connect(_close_all_modals)
+
+	var gold_row := HBoxContainer.new()
+	gold_row.add_theme_constant_override("separation", 8)
+	content.add_child(gold_row)
+	_bag_gold_label = _make_label("🪙 5,000 G", 21, Color(0.25, 0.2, 0.05, 1.0))
+	_bag_gold_label.name = "BagGoldLabel"
+	_bag_gold_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	gold_row.add_child(_bag_gold_label)
+	_bag_count_label = _make_label("가방 0/24", 18, C_LIGHT_TEXT_DIM)
+	gold_row.add_child(_bag_count_label)
+
+	var equip_row := HBoxContainer.new()
+	equip_row.name = "EquipRow"
+	equip_row.add_theme_constant_override("separation", 12)
+	content.add_child(equip_row)
+
+	# 〈아이모〉 스타일 — 캐릭터 SD 초상화를 가운데 두고 좌우로 9칸 장비를 배치한다.
+	var equip_block := HBoxContainer.new()
+	equip_block.name = "EquipBlock"
+	equip_block.add_theme_constant_override("separation", 10)
+	equip_row.add_child(equip_block)
+
+	var left_col := VBoxContainer.new()
+	left_col.name = "EquipLeft"
+	left_col.add_theme_constant_override("separation", 6)
+	equip_block.add_child(left_col)
+
+	var center_col := VBoxContainer.new()
+	center_col.name = "EquipCenter"
+	center_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	center_col.add_theme_constant_override("separation", 8)
+	equip_block.add_child(center_col)
+
+	var right_col := VBoxContainer.new()
+	right_col.name = "EquipRight"
+	right_col.add_theme_constant_override("separation", 6)
+	equip_block.add_child(right_col)
+
+	_equip_slot_buttons.clear()
+	_equip_slot_buttons.resize(GameSession.EQUIP_SLOTS.size())
+	for i in range(8):
+		var slot_button: Button = _make_equip_slot_button(i, Vector2(134.0, 76.0))
+		if i < 4:
+			left_col.add_child(slot_button)
+		else:
+			right_col.add_child(slot_button)
+		_equip_slot_buttons[i] = slot_button
+
+	var portrait_frame := PanelContainer.new()
+	portrait_frame.custom_minimum_size = Vector2(156.0, 156.0)
+	portrait_frame.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	portrait_frame.add_theme_stylebox_override("panel", _stylebox(C_LIGHT_CARD, Color(0.55, 0.65, 0.85, 1.0), 2, 14, 4.0, 4.0))
+	center_col.add_child(portrait_frame)
+
+	_bag_portrait = CharacterPortrait.new()
+	_bag_portrait.name = "BagPortrait"
+	_bag_portrait.custom_minimum_size = Vector2(146.0, 146.0)
+	_bag_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	portrait_frame.add_child(_bag_portrait)
+
+	var cape_button: Button = _make_equip_slot_button(8, Vector2(156.0, 76.0))
+	center_col.add_child(cape_button)
+	_equip_slot_buttons[8] = cape_button
+
+	var info_col := VBoxContainer.new()
+	info_col.name = "BagInfo"
+	info_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info_col.add_theme_constant_override("separation", 6)
+	equip_row.add_child(info_col)
+
+	var stats_title := _make_label("능력치", 18, Color(0.14, 0.24, 0.48, 1.0))
+	info_col.add_child(stats_title)
+
+	_bag_stats_label = _make_label("", 15, C_LIGHT_TEXT)
+	_bag_stats_label.name = "BagStatsLabel"
+	_bag_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info_col.add_child(_bag_stats_label)
+
+	_bag_hint_label = _make_label("장비를 누르면 장착/해제됩니다.", 14, C_LIGHT_TEXT_DIM)
+	_bag_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info_col.add_child(_bag_hint_label)
+
+	var bag_title := _make_label("🎒 가방 아이템", 20, Color(0.14, 0.24, 0.48, 1.0))
+	content.add_child(bag_title)
+
+	var scroll := ScrollContainer.new()
+	scroll.name = "BagScroll"
+	scroll.custom_minimum_size = Vector2(0.0, 330.0)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	content.add_child(scroll)
+
+	_bag_items_grid = GridContainer.new()
+	_bag_items_grid.name = "BagItemsGrid"
+	_bag_items_grid.columns = 2
+	_bag_items_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_bag_items_grid.add_theme_constant_override("h_separation", 8)
+	_bag_items_grid.add_theme_constant_override("v_separation", 8)
+	scroll.add_child(_bag_items_grid)
+
+
+func _make_equip_slot_button(index: int, min_size: Vector2) -> Button:
+	var slot_key: String = str(GameSession.EQUIP_SLOTS[index])
+	var slot_label: String = str(GameSession.EQUIP_SLOT_LABELS[slot_key])
+	var slot_button: Button = _make_light_button("EquipSlot" + str(index), "%s\n—" % slot_label, 14, min_size)
+	slot_button.set_meta("slot_key", slot_key)
+	slot_button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	slot_button.pressed.connect(_on_equip_slot_pressed.bind(slot_key))
+	return slot_button
+
+
+func _on_bag_pressed() -> void:
+	_refresh_bag_modal()
+	_show_overlay(_bag_modal)
+
+
+func _clear_container(container: Node) -> void:
+	# 지금 누른 버튼이 시그널 처리 중일 수 있으므로 즉시 분리하지 않고 프레임 끝에 정리한다.
+	for child in container.get_children():
+		child.queue_free()
+
+
+func _refresh_bag_modal() -> void:
+	if _bag_modal == null:
+		return
+	var character: Dictionary = GameSession.active_character()
+	if character.is_empty():
+		return
+	var equipment: Dictionary = GameSession.active_equipment()
+	for i in range(_equip_slot_buttons.size()):
+		var button: Button = _equip_slot_buttons[i]
+		var slot_key: String = str(button.get_meta("slot_key"))
+		var slot_label: String = str(GameSession.EQUIP_SLOT_LABELS[slot_key])
+		var item = equipment.get(slot_key)
+		var equipped: bool = typeof(item) == TYPE_DICTIONARY and not item.is_empty()
+		button.text = "%s\n%s" % [slot_label, GameSession.item_display_name(item) if equipped else "—"]
+		if equipped:
+			var info: Dictionary = GameSession.item_info(str(item.get("id", "")))
+			button.add_theme_color_override("font_color", Color(0.18, 0.24, 0.45, 1.0))
+			button.add_theme_stylebox_override("normal", _stylebox(Color(1.0, 0.95, 0.8, 1.0), Color(0.9, 0.68, 0.22, 1.0), 2, 10, 8.0, 6.0))
+			button.tooltip_text = "%s · %s" % [GameSession.item_name(str(item.get("id", ""))), str(info.get("desc", ""))]
+		else:
+			button.add_theme_color_override("font_color", C_LIGHT_TEXT_DIM)
+			button.add_theme_stylebox_override("normal", _stylebox(C_LIGHT_CARD, Color(0.6, 0.68, 0.84, 1.0), 2, 10, 8.0, 6.0))
+			button.tooltip_text = ""
+
+	var inventory: Array = GameSession.active_inventory()
+	_clear_container(_bag_items_grid)
+	for i in range(inventory.size()):
+		var item: Dictionary = inventory[i]
+		var item_id: String = str(item.get("id", ""))
+		var info: Dictionary = GameSession.item_info(item_id)
+		var uid: int = int(item.get("uid", 0))
+		var button: Button = _make_light_button("BagItemButton_%d" % uid, "%s\n%s · %s" % [GameSession.item_display_name(item), str(info.get("tier", "일반")), str(info.get("desc", ""))], 15, Vector2(296.0, 62.0))
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.pressed.connect(_on_bag_item_pressed.bind(uid))
+		_bag_items_grid.add_child(button)
+
+	_bag_gold_label.text = "🪙 %s G" % _format_gold(GameSession.active_gold())
+	_bag_count_label.text = "가방 %d/24" % inventory.size()
+	var stats: Dictionary = character.get("stats", {})
+	_bag_stats_label.text = GameSession.stats_summary(stats)
+	if _bag_portrait != null:
+		_bag_portrait.set_character_data(character)
+
+
+func _on_bag_item_pressed(uid: int) -> void:
+	var item_index: int = GameSession.find_item_index(GameSession.active_inventory(), uid)
+	if item_index < 0:
+		return
+	var item: Dictionary = GameSession.active_inventory()[item_index]
+	var item_id: String = str(item.get("id", ""))
+	var info: Dictionary = GameSession.item_info(item_id)
+	var display_name: String = GameSession.item_display_name(item)
+	var slot_key: String = str(info.get("slot", ""))
+	if GameSession.EQUIP_SLOTS.has(slot_key):
+		if GameSession.equip_item(uid):
+			_append_chat("[시스템] %s을(를) 장착했습니다." % display_name)
+		else:
+			_append_chat("[시스템] %s은(는) 이 직업이 장착할 수 없습니다." % display_name)
+	else:
+		_append_chat("[시스템] %s은(는) 가방에 보관합니다." % display_name)
+	_refresh_bag_modal()
+
+
+func _on_equip_slot_pressed(slot_key: String) -> void:
+	var equipment: Dictionary = GameSession.active_equipment()
+	var item = equipment.get(slot_key)
+	if typeof(item) != TYPE_DICTIONARY or item.is_empty():
+		return
+	var display_name: String = GameSession.item_display_name(item)
+	if GameSession.unequip_slot(slot_key):
+		_append_chat("[시스템] %s을(를) 가방에 넣었습니다." % display_name)
+	_refresh_bag_modal()
+
+
+# ---------------------------------------------------------------------------
+# 스탯 모달
+# ---------------------------------------------------------------------------
+func _build_stats_modal() -> void:
+	var built: Dictionary = _create_overlay("StatsModal", C_DARK_BG, C_DARK_BORDER, 580.0)
+	_stats_modal = built["overlay"]
+	var content: VBoxContainer = built["content"]
+
+	var header: Dictionary = _make_header_row(content, "📊 캐릭터 스탯", C_GOLD, "StatsCloseButton")
+	_stats_close_button = header["close"]
+	_stats_close_button.pressed.connect(_close_all_modals)
+
+	_stats_header_label = _make_label("", 19, C_TEXT_DIM)
+	_stats_header_label.name = "StatsHeaderLabel"
+	_stats_header_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	content.add_child(_stats_header_label)
+
+	var grid := GridContainer.new()
+	grid.name = "StatsGrid"
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 26)
+	grid.add_theme_constant_override("v_separation", 10)
+	content.add_child(grid)
+
+	_stat_value_labels.clear()
+	for stat_key in GameSession.STAT_ORDER:
+		var stat_info: Dictionary = GameSession.STAT_INFO[stat_key]
+		var cell := HBoxContainer.new()
+		cell.add_theme_constant_override("separation", 10)
+		cell.custom_minimum_size = Vector2(250.0, 44.0)
+		grid.add_child(cell)
+		var label := _make_label("%s (%s)" % [str(stat_info["label"]), str(stat_info["short"])], 21, C_TEXT)
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cell.add_child(label)
+		var value_label := _make_label("0", 25, C_GOLD)
+		value_label.name = "StatValue_" + stat_key
+		value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		cell.add_child(value_label)
+		_stat_value_labels[stat_key] = value_label
+
+	var note := _make_label("기본 7/7/7/7/7 + 초기 보너스 10pt\nLv.50 이후 누적 레벨 성장 시 스탯 포인트 획득 (준비 중)", 15, C_TEXT_DIM)
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(note)
+
+	var footer_close := _make_dark_button("StatsFooterCloseButton", "닫기", 22, Vector2(200.0, 56.0))
+	footer_close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	footer_close.pressed.connect(_close_all_modals)
+	content.add_child(footer_close)
+
+
+func _on_stats_pressed() -> void:
+	_refresh_stats_modal()
+	_show_overlay(_stats_modal)
+
+
+func _refresh_stats_modal() -> void:
+	if _stats_modal == null:
+		return
+	var character: Dictionary = GameSession.active_character()
+	if character.is_empty():
+		return
+	var class_id: String = str(character.get("class", ""))
+	var class_name_text: String = str(GameSession.CLASS_INFO.get(class_id, {}).get("name", ""))
+	_stats_header_label.text = "%s · %s · Lv.%d" % [GameSession.character_name(character), class_name_text, int(character.get("level", 1))]
+	var stats: Dictionary = character.get("stats", {})
+	for stat_key in GameSession.STAT_ORDER:
+		if _stat_value_labels.has(stat_key):
+			_stat_value_labels[stat_key].text = str(int(stats.get(stat_key, 0)))
+
+
+# ---------------------------------------------------------------------------
+# 마을 안내 모달
+# ---------------------------------------------------------------------------
+func _build_guide_modal() -> void:
+	var built: Dictionary = _create_overlay("GuideModal", C_DARK_BG, C_DARK_BORDER, 600.0)
+	_guide_modal = built["overlay"]
+	var content: VBoxContainer = built["content"]
+
+	var header: Dictionary = _make_header_row(content, "🗺️ 마을 안내", C_GOLD, "GuideCloseButton")
+	_guide_close_button = header["close"]
+	_guide_close_button.pressed.connect(_close_all_modals)
+
+	var body_lines := [
+		"마을 광장 — KINGrpg 모험의 시작 마을",
+		"",
+		"🏪 잡화상인 (광장 북서쪽) — 물약 · 초보 장비 구매",
+		"⚒ 대장장이 (광장 북동쪽) — 장비 강화 (준비 중)",
+		"💰 거래소 관리인 (광장 동쪽) — 유저 거래소 (준비 중)",
+		"🌀 사냥터 포탈 (북쪽 성문 앞) — 사냥터 입구 (곧 오픈)",
+		"👥 다른 모험가를 터치 → 1:1 거래 신청 / 정보 보기",
+		"",
+		"🕹️ 왼쪽 아래를 드래그하면 이동합니다.",
+		"💬 아래 채팅창에 입력하면 머리 위에 말풍선이 뜹니다.",
+	]
+	var body := _make_label("\n".join(body_lines), 19, C_TEXT)
+	body.name = "GuideBody"
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_theme_constant_override("line_spacing", 6)
+	content.add_child(body)
+
+	var footer_close := _make_dark_button("GuideFooterCloseButton", "닫기", 22, Vector2(200.0, 56.0))
+	footer_close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	footer_close.pressed.connect(_close_all_modals)
+	content.add_child(footer_close)
+
+
+func _on_guide_pressed() -> void:
+	_show_overlay(_guide_modal)
+
+
+# ---------------------------------------------------------------------------
+# NPC 대화 · 상점 모달
+# ---------------------------------------------------------------------------
+func _build_npc_dialog() -> void:
+	var built: Dictionary = _create_overlay("NpcDialog", C_DARK_BG, C_DARK_BORDER, 600.0)
+	_npc_dialog = built["overlay"]
+	var content: VBoxContainer = built["content"]
+
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 8)
+	content.add_child(header)
+	_npc_dialog_title = _make_label("NPC", 27, C_GOLD)
+	_npc_dialog_title.name = "NpcDialogTitle"
+	_npc_dialog_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(_npc_dialog_title)
+
+	_npc_dialog_body = _make_label("", 19, C_TEXT)
+	_npc_dialog_body.name = "NpcDialogBody"
+	_npc_dialog_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_npc_dialog_body.add_theme_constant_override("line_spacing", 4)
+	content.add_child(_npc_dialog_body)
+
+	var scroll := ScrollContainer.new()
+	scroll.name = "NpcDialogScroll"
+	scroll.custom_minimum_size = Vector2(0.0, 320.0)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	content.add_child(scroll)
+
+	_npc_dialog_list = VBoxContainer.new()
+	_npc_dialog_list.name = "NpcDialogList"
+	_npc_dialog_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_npc_dialog_list.add_theme_constant_override("separation", 6)
+	scroll.add_child(_npc_dialog_list)
+
+	_npc_dialog_status = _make_label("", 17, Color(0.58, 0.92, 0.7, 1.0))
+	_npc_dialog_status.name = "NpcDialogStatus"
+	_npc_dialog_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(_npc_dialog_status)
+
+	_npc_dialog_close_button = _make_dark_button("NpcDialogCloseButton", "닫기", 22, Vector2(200.0, 56.0))
+	_npc_dialog_close_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_npc_dialog_close_button.pressed.connect(_close_all_modals)
+	content.add_child(_npc_dialog_close_button)
+
+
+func _open_npc_dialog(kind: String) -> void:
+	if _npc_dialog == null:
+		return
+	_npc_dialog_kind = kind
+	_npc_dialog_status.text = ""
+	_clear_container(_npc_dialog_list)
+	var scroll := _npc_dialog.find_child("NpcDialogScroll", true, false) as ScrollContainer
+
+	match kind:
+		"shop":
+			_npc_dialog_title.text = "🏪 잡화상인"
+			_npc_dialog_body.text = "어서 오세요, 모험가님!\n사냥에 필요한 물약과 초보 장비를 팝니다."
+			for item_id in SHOP_ITEM_IDS:
+				var info: Dictionary = GameSession.item_info(str(item_id))
+				var price: int = int(info.get("price", 0))
+				var button := _make_dark_button(
+					"ShopBuyButton_" + str(item_id),
+					"%s — %s G  ·  %s" % [str(info.get("name", item_id)), _format_gold(price), str(info.get("desc", ""))],
+					19,
+					Vector2(0.0, 52.0)
+				)
+				button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+				button.pressed.connect(_on_shop_buy_pressed.bind(str(item_id)))
+				_npc_dialog_list.add_child(button)
+			if scroll != null:
+				scroll.custom_minimum_size = Vector2(0.0, 330.0)
+		"smith":
+			_npc_dialog_title.text = "⚒ 대장장이"
+			var weapon = GameSession.active_equipment().get("weapon")
+			var weapon_name: String = "없음"
+			if typeof(weapon) == TYPE_DICTIONARY and not weapon.is_empty():
+				weapon_name = GameSession.item_display_name(weapon)
+			_npc_dialog_body.text = "장비 강화 (미리보기 · 준비 중)\n\n· 무한 강화 — 상한 없이 도전!\n· 안전 강화: 무기 +6강 / 방어구 +4강까지 100%% 성공\n· 안전 구간 초과: +7강 30%% · +8강 15%% · +9강 이상 5%%\n  실패하면 장비가 파괴(증발)됩니다.\n\n현재 장착한 무기: %s\n강화 시스템은 곧 열립니다!" % weapon_name
+			if scroll != null:
+				scroll.custom_minimum_size = Vector2(0.0, 0.0)
+		"exchange":
+			_npc_dialog_title.text = "💰 거래소 관리인"
+			_npc_dialog_body.text = "유저 거래소입니다. 지금은 개장 준비 중이에요.\n[미리보기 매물]\n· +3 강철 검 — 4,200 G\n· +5 민첩의 장화 — 3,800 G\n· 참나무 방패 — 300 G\n\n광장에서 다른 모험가를 터치하면 1:1 거래를 바로 할 수 있습니다!"
+			if scroll != null:
+				scroll.custom_minimum_size = Vector2(0.0, 0.0)
+		"portal":
+			_npc_dialog_title.text = "🌀 사냥터 포탈"
+			_npc_dialog_body.text = "사냥터 준비 중 / 곧 오픈!\n\n챕터 1 · 초원 사냥터가 곧 열립니다.\n자동사냥 · 파밍을 기대해 주세요!"
+			if scroll != null:
+				scroll.custom_minimum_size = Vector2(0.0, 0.0)
+		_:
+			_npc_dialog_title.text = "NPC"
+			_npc_dialog_body.text = ""
+	_show_overlay(_npc_dialog)
+
+
+func _on_shop_buy_pressed(item_id: String) -> void:
+	var result: Dictionary = GameSession.buy_item(item_id)
+	if bool(result.get("ok", false)):
+		var info: Dictionary = GameSession.item_info(item_id)
+		_npc_dialog_status.text = "구매 완료: %s (-%s G)" % [str(info.get("name", item_id)), _format_gold(int(result.get("price", 0)))]
+		_npc_dialog_status.add_theme_color_override("font_color", Color(0.58, 0.92, 0.7, 1.0))
+		_append_chat("[시스템] %s을(를) 구매했습니다. (-%s G)" % [str(info.get("name", item_id)), _format_gold(int(result.get("price", 0)))])
+		_refresh_hud()
+		if _bag_modal != null and _bag_modal.visible:
+			_refresh_bag_modal()
+	else:
+		_npc_dialog_status.text = str(result.get("error", "구매할 수 없습니다."))
+		_npc_dialog_status.add_theme_color_override("font_color", Color(1.0, 0.55, 0.55, 1.0))
+
+
+# ---------------------------------------------------------------------------
+# 다른 모험가 메뉴 · 정보 보기
+# ---------------------------------------------------------------------------
+func _build_player_menu() -> void:
+	var built: Dictionary = _create_overlay("PlayerMenu", C_DARK_BG, C_DARK_BORDER, 480.0)
+	_player_menu = built["overlay"]
+	var content: VBoxContainer = built["content"]
+
+	_player_menu_title = _make_label("", 26, C_GOLD)
+	_player_menu_title.name = "PlayerMenuTitle"
+	_player_menu_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	content.add_child(_player_menu_title)
+
+	_player_menu_sub = _make_label("", 18, C_TEXT_DIM)
+	_player_menu_sub.name = "PlayerMenuSub"
+	_player_menu_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	content.add_child(_player_menu_sub)
+
+	_trade_request_button = _make_dark_button("TradeRequestButton", "1:1 거래 신청", 24, Vector2(410.0, 68.0))
+	_trade_request_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_trade_request_button.pressed.connect(_on_trade_request_pressed)
+	content.add_child(_trade_request_button)
+
+	_info_button = _make_dark_button("InfoButton", "정보 보기", 22, Vector2(410.0, 60.0))
+	_info_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_info_button.pressed.connect(_on_info_pressed)
+	content.add_child(_info_button)
+
+	_player_menu_close_button = _make_dark_button("PlayerMenuCloseButton", "닫기", 22, Vector2(410.0, 56.0))
+	_player_menu_close_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_player_menu_close_button.pressed.connect(_close_all_modals)
+	content.add_child(_player_menu_close_button)
+
+
+func _open_player_menu(partner_name: String) -> void:
+	var partner: Dictionary = GameSession.partner_state(partner_name)
+	if partner.is_empty():
+		return
+	_menu_partner = partner_name
+	var class_id: String = str(partner.get("class", ""))
+	var class_name_text: String = str(GameSession.CLASS_INFO.get(class_id, {}).get("name", ""))
+	_player_menu_title.text = "%s  [%s]" % [partner_name, class_name_text]
+	_player_menu_sub.text = "Lv.%d · 다른 모험가" % int(partner.get("level", 1))
+	_show_overlay(_player_menu)
+
+
+func menu_partner() -> String:
+	return _menu_partner
+
+
+func _on_trade_request_pressed() -> void:
+	if _menu_partner == "":
+		return
+	_open_trade(_menu_partner)
+
+
+func _build_player_info_modal() -> void:
+	var built: Dictionary = _create_overlay("PlayerInfoModal", C_DARK_BG, C_DARK_BORDER, 540.0)
+	_player_info_modal = built["overlay"]
+	var content: VBoxContainer = built["content"]
+
+	var header: Dictionary = _make_header_row(content, "👤 정보 보기", C_GOLD, "PlayerInfoCloseButton")
+	_player_info_close_button = header["close"]
+	_player_info_close_button.pressed.connect(_close_all_modals)
+	_player_info_title = header["title"]
+	_player_info_title.name = "PlayerInfoTitle"
+
+	_player_info_body = _make_label("", 20, C_TEXT)
+	_player_info_body.name = "PlayerInfoBody"
+	_player_info_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_player_info_body.add_theme_constant_override("line_spacing", 6)
+	content.add_child(_player_info_body)
+
+	var footer_close := _make_dark_button("PlayerInfoFooterCloseButton", "닫기", 22, Vector2(200.0, 56.0))
+	footer_close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	footer_close.pressed.connect(_close_all_modals)
+	content.add_child(footer_close)
+
+
+func _on_info_pressed() -> void:
+	var partner: Dictionary = GameSession.partner_state(_menu_partner)
+	if partner.is_empty():
+		return
+	var class_id: String = str(partner.get("class", ""))
+	var class_name_text: String = str(GameSession.CLASS_INFO.get(class_id, {}).get("name", ""))
+	_player_info_title.text = "👤 %s" % _menu_partner
+	var lines := [
+		"[%s] · Lv.%d" % [class_name_text, int(partner.get("level", 1))],
+		"",
+		"소개: %s" % str(partner.get("greeting", "")),
+		"",
+		"6대 스탯",
+		GameSession.stats_summary(partner.get("stats", {})),
+		"",
+		"보유 골드: %s G" % _format_gold(int(partner.get("gold", 0))),
+		"가방 아이템: %d종" % (partner.get("inventory", []) as Array).size(),
+	]
+	_player_info_body.text = "\n".join(lines)
+	_show_overlay(_player_info_modal)
+
+
+# ---------------------------------------------------------------------------
+# 1:1 거래 모달
+# ---------------------------------------------------------------------------
+func _build_trade_modal() -> void:
+	var built: Dictionary = _create_overlay("TradeModal", C_DARK_BG, C_DARK_BORDER, 668.0)
+	_trade_modal = built["overlay"]
+	var content: VBoxContainer = built["content"]
+
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 8)
+	content.add_child(header)
+	_trade_title = _make_label("1:1 거래", 26, C_GOLD)
+	_trade_title.name = "TradeTitle"
+	_trade_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(_trade_title)
+	_trade_cancel_button = _make_dark_button("TradeCancelButton", "✕", 22, Vector2(48.0, 48.0))
+	_trade_cancel_button.pressed.connect(_close_all_modals)
+	header.add_child(_trade_cancel_button)
+
+	var hint := _make_label("내 제안과 상대 제안을 확인한 뒤 잠금(Lock) → 거래 확정(Confirm)을 누르세요.", 15, C_TEXT_DIM)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(hint)
+
+	var columns := HBoxContainer.new()
+	columns.add_theme_constant_override("separation", 10)
+	content.add_child(columns)
+
+	# 내 제안 카드
+	var my_card := PanelContainer.new()
+	my_card.custom_minimum_size = Vector2(308.0, 190.0)
+	my_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	my_card.add_theme_stylebox_override("panel", _stylebox(Color(0.1, 0.13, 0.25, 1.0), Color(0.5, 0.6, 0.85, 0.8), 2, 12, 10.0, 8.0))
+	columns.add_child(my_card)
+	var my_box := VBoxContainer.new()
+	my_box.add_theme_constant_override("separation", 4)
+	my_card.add_child(my_box)
+	_trade_my_panel_label = _make_label("내 제안", 19, Color(0.7, 0.85, 1.0, 1.0))
+	_trade_my_panel_label.name = "TradeMyPanelLabel"
+	my_box.add_child(_trade_my_panel_label)
+	_trade_my_hold_label = _make_label("보유 골드: 0 G", 15, C_TEXT_DIM)
+	_trade_my_hold_label.name = "TradeMyHoldLabel"
+	my_box.add_child(_trade_my_hold_label)
+	_trade_my_gold_label = _make_label("골드: 0 G", 20, C_GOLD)
+	_trade_my_gold_label.name = "TradeMyGoldLabel"
+	my_box.add_child(_trade_my_gold_label)
+	_trade_my_items_label = _make_label("올린 아이템: 없음", 16, C_TEXT)
+	_trade_my_items_label.name = "TradeMyItemsLabel"
+	_trade_my_items_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_trade_my_items_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	my_box.add_child(_trade_my_items_label)
+
+	# 상대 제안 카드
+	var partner_card := PanelContainer.new()
+	partner_card.custom_minimum_size = Vector2(308.0, 190.0)
+	partner_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	partner_card.add_theme_stylebox_override("panel", _stylebox(Color(0.1, 0.13, 0.25, 1.0), Color(0.96, 0.79, 0.34, 0.7), 2, 12, 10.0, 8.0))
+	columns.add_child(partner_card)
+	var partner_box := VBoxContainer.new()
+	partner_box.add_theme_constant_override("separation", 4)
+	partner_card.add_child(partner_box)
+	var partner_panel_label := _make_label("상대 제안", 19, C_GOLD)
+	partner_panel_label.name = "TradePartnerPanelLabel"
+	partner_box.add_child(partner_panel_label)
+	_trade_partner_gold_label = _make_label("골드: 0 G", 20, C_GOLD)
+	_trade_partner_gold_label.name = "TradePartnerGoldLabel"
+	partner_box.add_child(_trade_partner_gold_label)
+	_trade_partner_items_label = _make_label("올린 아이템: 없음", 16, C_TEXT)
+	_trade_partner_items_label.name = "TradePartnerItemsLabel"
+	_trade_partner_items_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_trade_partner_items_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	partner_box.add_child(_trade_partner_items_label)
+
+	# 골드 입력 줄
+	var gold_row := HBoxContainer.new()
+	gold_row.add_theme_constant_override("separation", 8)
+	content.add_child(gold_row)
+	var gold_title := _make_label("골드", 19, C_TEXT)
+	gold_title.custom_minimum_size = Vector2(56.0, 0.0)
+	gold_row.add_child(gold_title)
+	_trade_gold_edit = LineEdit.new()
+	_trade_gold_edit.name = "TradeGoldEdit"
+	_trade_gold_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_trade_gold_edit.custom_minimum_size = Vector2(0.0, 52.0)
+	_trade_gold_edit.max_length = 9
+	_trade_gold_edit.placeholder_text = "올릴 골드 (예: 1000)"
+	_trade_gold_edit.add_theme_font_size_override("font_size", 20)
+	_trade_gold_edit.add_theme_color_override("font_color", C_TEXT)
+	_trade_gold_edit.add_theme_color_override("font_placeholder_color", Color(0.6, 0.66, 0.8, 0.75))
+	_trade_gold_edit.add_theme_color_override("caret_color", C_GOLD)
+	_trade_gold_edit.add_theme_stylebox_override("normal", _stylebox(Color(0.1, 0.12, 0.24, 1.0), Color(0.5, 0.58, 0.8, 0.85), 2, 10, 12.0, 6.0))
+	_trade_gold_edit.add_theme_stylebox_override("focus", _stylebox(Color(0.1, 0.12, 0.24, 1.0), Color(0.96, 0.79, 0.34, 1.0), 2, 10, 12.0, 6.0))
+	_trade_gold_edit.text_submitted.connect(_on_trade_gold_submitted)
+	gold_row.add_child(_trade_gold_edit)
+	_trade_gold_button = _make_dark_button("TradeGoldButton", "골드 입력", 21, Vector2(148.0, 52.0))
+	_trade_gold_button.pressed.connect(_on_trade_gold_pressed)
+	gold_row.add_child(_trade_gold_button)
+
+	_trade_offer_button = _make_dark_button("TradeOfferItemButton", "🎁 아이템 올리기", 22, Vector2(0.0, 58.0))
+	_trade_offer_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_trade_offer_button.pressed.connect(_on_trade_offer_item_pressed)
+	content.add_child(_trade_offer_button)
+
+	_trade_picker_panel = PanelContainer.new()
+	_trade_picker_panel.name = "TradeOfferPickerPanel"
+	_trade_picker_panel.visible = false
+	_trade_picker_panel.add_theme_stylebox_override("panel", _stylebox(Color(0.1, 0.13, 0.25, 1.0), Color(0.5, 0.6, 0.85, 0.8), 2, 12, 10.0, 8.0))
+	content.add_child(_trade_picker_panel)
+	var picker_box := VBoxContainer.new()
+	picker_box.add_theme_constant_override("separation", 6)
+	_trade_picker_panel.add_child(picker_box)
+	var picker_title := _make_label("가방에서 올릴 아이템 선택 (누르면 추가/제거)", 16, C_TEXT_DIM)
+	picker_box.add_child(picker_title)
+	_trade_picker_list = VBoxContainer.new()
+	_trade_picker_list.name = "TradeOfferPickerList"
+	_trade_picker_list.add_theme_constant_override("separation", 6)
+	picker_box.add_child(_trade_picker_list)
+	_trade_picker_close_button = _make_dark_button("TradeOfferCloseButton", "선택 닫기", 19, Vector2(0.0, 46.0))
+	_trade_picker_close_button.pressed.connect(_on_trade_picker_close_pressed)
+	picker_box.add_child(_trade_picker_close_button)
+
+	_trade_status_label = _make_label("", 17, Color(1.0, 0.88, 0.55, 1.0))
+	_trade_status_label.name = "TradeStatusLabel"
+	_trade_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_trade_status_label.custom_minimum_size = Vector2(0.0, 44.0)
+	content.add_child(_trade_status_label)
+
+	var action_row := HBoxContainer.new()
+	action_row.add_theme_constant_override("separation", 10)
+	content.add_child(action_row)
+	_trade_lock_button = _make_dark_button("TradeLockButton", "잠금(Lock)", 23, Vector2(0.0, 68.0))
+	_trade_lock_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_trade_lock_button.pressed.connect(_on_trade_lock_pressed)
+	action_row.add_child(_trade_lock_button)
+	_trade_confirm_button = _make_dark_button("TradeConfirmButton", "거래 확정(Confirm)", 23, Vector2(0.0, 68.0))
+	_trade_confirm_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_trade_confirm_button.disabled = true
+	_trade_confirm_button.pressed.connect(_on_trade_confirm_pressed)
+	action_row.add_child(_trade_confirm_button)
+
+
+func _open_trade(partner_name: String) -> void:
+	var partner: Dictionary = GameSession.partner_state(partner_name)
+	if partner.is_empty() or _trade_modal == null:
+		return
+	_trade_partner = partner_name
+	_trade_my_gold = 0
+	_trade_my_uids = []
+	_trade_locked = false
+	_trade_partner_locked = false
+	_trade_status = ""
+	_trade_gold_edit.text = ""
+	_trade_picker_panel.visible = false
+	# 상대는 자기 가방의 첫 아이템 + 약간의 골드를 먼저 제안한다 (시뮬레이션).
+	_trade_partner_gold = mini(800, int(partner.get("gold", 0)))
+	_trade_partner_uids = []
+	var partner_inventory: Array = partner.get("inventory", [])
+	if partner_inventory.size() > 0:
+		_trade_partner_uids.append(int(partner_inventory[0].get("uid", -1)))
+	_refresh_trade_modal()
+	_show_overlay(_trade_modal)
+
+
+func _trade_partner_items_text() -> String:
+	if _trade_partner_uids.is_empty():
+		return "없음"
+	var partner: Dictionary = GameSession.partner_state(_trade_partner)
+	var partner_inventory: Array = partner.get("inventory", [])
+	var names: Array = []
+	for uid in _trade_partner_uids:
+		var index: int = GameSession.find_item_index(partner_inventory, int(uid))
+		if index >= 0:
+			names.append(GameSession.item_display_name(partner_inventory[index]))
+	if names.is_empty():
+		return "없음"
+	return ", ".join(names)
+
+
+func _trade_my_items_text() -> String:
+	if _trade_my_uids.is_empty():
+		return "없음"
+	var inventory: Array = GameSession.active_inventory()
+	var names: Array = []
+	for uid in _trade_my_uids:
+		var index: int = GameSession.find_item_index(inventory, int(uid))
+		if index >= 0:
+			names.append(GameSession.item_display_name(inventory[index]))
+	if names.is_empty():
+		return "없음"
+	return ", ".join(names)
+
+
+func _refresh_trade_modal() -> void:
+	if _trade_modal == null:
+		return
+	var character: Dictionary = GameSession.active_character()
+	_trade_title.text = "1:1 거래 · %s" % _trade_partner
+	_trade_my_panel_label.text = "내 제안 (%s)" % GameSession.character_name(character)
+	_trade_my_hold_label.text = "보유 골드: %s G" % _format_gold(GameSession.active_gold())
+	_trade_my_gold_label.text = "골드: %s G" % _format_gold(_trade_my_gold)
+	_trade_my_items_label.text = "올린 아이템: %s" % _trade_my_items_text()
+	var partner: Dictionary = GameSession.partner_state(_trade_partner)
+	var partner_label := _trade_modal.find_child("TradePartnerPanelLabel", true, false) as Label
+	if partner_label != null:
+		partner_label.text = "상대 제안 (%s)" % _trade_partner
+	_trade_partner_gold_label.text = "골드: %s G" % _format_gold(_trade_partner_gold)
+	_trade_partner_items_label.text = "올린 아이템: %s" % _trade_partner_items_text()
+	_trade_status_label.text = _trade_status
+	_trade_gold_edit.editable = not _trade_locked
+	_trade_gold_button.disabled = _trade_locked
+	_trade_offer_button.disabled = _trade_locked
+	var my_offer_empty: bool = _trade_my_gold <= 0 and _trade_my_uids.is_empty()
+	_trade_lock_button.disabled = my_offer_empty and not _trade_locked
+	_trade_lock_button.text = "🔓 잠금 해제" if _trade_locked else "잠금(Lock)"
+	_trade_confirm_button.disabled = not (_trade_locked and _trade_partner_locked)
+	if partner.is_empty():
+		_trade_status_label.text = "거래 상대를 찾을 수 없습니다."
+	_refresh_trade_picker()
+
+
+func _refresh_trade_picker() -> void:
+	if _trade_picker_panel == null or not _trade_picker_panel.visible:
+		return
+	_clear_container(_trade_picker_list)
+	var inventory: Array = GameSession.active_inventory()
+	if inventory.is_empty():
+		var empty_label := _make_label("가방에 올릴 아이템이 없습니다.", 16, C_TEXT_DIM)
+		_trade_picker_list.add_child(empty_label)
+		return
+	for item in inventory:
+		var uid: int = int(item.get("uid", 0))
+		var offered: bool = _trade_my_uids.has(uid)
+		var prefix: String = "✓ " if offered else ""
+		var button := _make_dark_button("TradePickButton_%d" % uid, "%s%s" % [prefix, GameSession.item_display_name(item)], 18, Vector2(0.0, 44.0))
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.disabled = _trade_locked
+		button.pressed.connect(_on_trade_pick_item.bind(uid))
+		_trade_picker_list.add_child(button)
+
+
+func _on_trade_gold_pressed() -> void:
+	_apply_trade_gold(_trade_gold_edit.text)
+
+
+func _on_trade_gold_submitted(_text: String) -> void:
+	_apply_trade_gold(_trade_gold_edit.text)
+
+
+func _apply_trade_gold(raw_text: String) -> void:
+	if _trade_locked:
+		return
+	var cleaned: String = raw_text.strip_edges().replace(",", "").replace(" ", "")
+	if cleaned == "" or not cleaned.is_valid_int():
+		_trade_status = "골드 금액을 숫자로 입력해 주세요."
+		_refresh_trade_modal()
+		return
+	var amount: int = int(cleaned)
+	if amount < 0:
+		amount = 0
+	var my_gold: int = GameSession.active_gold()
+	if amount > my_gold:
+		amount = my_gold
+		_trade_status = "보유 골드까지만 올릴 수 있습니다. (%s G)" % _format_gold(my_gold)
+	else:
+		_trade_status = "제안에 %s G를 올렸습니다." % _format_gold(amount)
+	_trade_my_gold = amount
+	_refresh_trade_modal()
+
+
+func _on_trade_offer_item_pressed() -> void:
+	if _trade_locked:
+		return
+	_trade_picker_panel.visible = not _trade_picker_panel.visible
+	_refresh_trade_modal()
+
+
+func _on_trade_picker_close_pressed() -> void:
+	_trade_picker_panel.visible = false
+
+
+func _on_trade_pick_item(uid: int) -> void:
+	if _trade_locked:
+		return
+	if _trade_my_uids.has(uid):
+		_trade_my_uids.erase(uid)
+		_trade_status = "제안에서 아이템을 뺐습니다."
+	else:
+		_trade_my_uids.append(uid)
+		_trade_status = "제안에 아이템을 올렸습니다."
+	_refresh_trade_modal()
+
+
+func _on_trade_lock_pressed() -> void:
+	if _trade_locked:
+		_trade_locked = false
+		_trade_partner_locked = false
+		_trade_status = "잠금을 해제했습니다."
+		_refresh_trade_modal()
+		return
+	if _trade_my_gold <= 0 and _trade_my_uids.is_empty():
+		_trade_status = "골드나 아이템을 먼저 제안에 올려 주세요."
+		_refresh_trade_modal()
+		return
+	_trade_locked = true
+	_trade_partner_locked = true
+	_trade_status = "양쪽 잠금 완료 — [거래 확정(Confirm)]을 눌러 주세요."
+	_refresh_trade_modal()
+
+
+func _on_trade_confirm_pressed() -> void:
+	if not (_trade_locked and _trade_partner_locked):
+		return
+	var result: Dictionary = GameSession.execute_trade(_trade_partner, _trade_my_gold, _trade_my_uids, _trade_partner_gold, _trade_partner_uids)
+	if not bool(result.get("ok", false)):
+		_trade_status = str(result.get("error", "거래에 실패했습니다."))
+		_trade_locked = false
+		_trade_partner_locked = false
+		_refresh_trade_modal()
+		return
+	_last_trade_result = result
+	var sent_items: String = _trade_my_items_text()
+	var received_items: String = _trade_partner_items_text()
+	var summary := "보낸 것: %s G + %s / 받은 것: %s G + %s" % [
+		_format_gold(_trade_my_gold), sent_items, _format_gold(_trade_partner_gold), received_items
+	]
+	_append_chat("[시스템] %s님과 1:1 거래 완료! %s" % [_trade_partner, summary])
+	var partner_actor: TownActor = _partner_actors.get(_trade_partner, null)
+	if partner_actor != null:
+		partner_actor.say("거래 성사! 고맙습니다.", 4.0)
+	if _player != null:
+		_player.say("거래 완료!", 3.0)
+	_trade_partner = ""
+	_trade_my_gold = 0
+	_trade_my_uids = []
+	_trade_partner_gold = 0
+	_trade_partner_uids = []
+	_trade_locked = false
+	_trade_partner_locked = false
+	_trade_status = ""
+	_close_all_modals()
+	_refresh_hud()
+
+
+func last_trade_result() -> Dictionary:
+	return _last_trade_result
+
+
+func trade_state() -> Dictionary:
+	return {
+		"partner": _trade_partner,
+		"my_gold": _trade_my_gold,
+		"my_uids": _trade_my_uids.duplicate(),
+		"partner_gold": _trade_partner_gold,
+		"partner_uids": _trade_partner_uids.duplicate(),
+		"locked": _trade_locked,
+		"partner_locked": _trade_partner_locked,
+	}

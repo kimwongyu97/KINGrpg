@@ -1,4 +1,4 @@
-[gd_scene load_steps=33 format=3]
+[gd_scene load_steps=36 format=3]
 
 [ext_resource type="Script" path="res://scripts/Main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/CharacterPreview.gd" id="2_preview"]
@@ -370,6 +370,54 @@ corner_radius_top_left = 10
 corner_radius_top_right = 10
 corner_radius_bottom_right = 10
 corner_radius_bottom_left = 10
+content_margin_left = 24.0
+content_margin_top = 14.0
+content_margin_right = 24.0
+content_margin_bottom = 14.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_enter_normal"]
+bg_color = Color(0.960784, 0.788235, 0.337255, 1)
+border_color = Color(1, 0.93, 0.68, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
+content_margin_left = 24.0
+content_margin_top = 14.0
+content_margin_right = 24.0
+content_margin_bottom = 14.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_enter_hover"]
+bg_color = Color(1, 0.86, 0.5, 1)
+border_color = Color(1, 0.97, 0.82, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
+content_margin_left = 24.0
+content_margin_top = 14.0
+content_margin_right = 24.0
+content_margin_bottom = 14.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_enter_pressed"]
+bg_color = Color(0.8, 0.63, 0.2, 1)
+border_color = Color(1, 0.95, 0.75, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
 content_margin_left = 24.0
 content_margin_top = 14.0
 content_margin_right = 24.0
@@ -1081,6 +1129,22 @@ theme_override_styles/normal = SubResource("StyleBoxFlat_delete_normal")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_delete_pressed")
 disabled = true
 text = "캐릭터 삭제"
+
+[node name="EnterGameButton" type="Button" parent="Center/SlotView"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(520, 84)
+layout_mode = 2
+size_flags_horizontal = 4
+theme_override_colors/font_color = Color(0.07, 0.08, 0.14, 1)
+theme_override_colors/font_focus_color = Color(0.07, 0.08, 0.14, 1)
+theme_override_colors/font_hover_color = Color(0.07, 0.08, 0.14, 1)
+theme_override_colors/font_pressed_color = Color(0.07, 0.08, 0.14, 1)
+theme_override_font_sizes/font_size = 30
+theme_override_styles/hover = SubResource("StyleBoxFlat_enter_hover")
+theme_override_styles/normal = SubResource("StyleBoxFlat_enter_normal")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_enter_pressed")
+disabled = true
+text = "게임 입장 ▶"
 
 [node name="StatusLabel" type="Label" parent="Center/SlotView"]
 unique_name_in_owner = true

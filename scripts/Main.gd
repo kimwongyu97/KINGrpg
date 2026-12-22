@@ -8,6 +8,7 @@ extends Control
 ## - 채워진 슬롯을 선택하면 [캐릭터 삭제] 버튼이 열리고, 확인 다이얼로그 후 슬롯을 비운다
 
 const TITLE_SCENE := "res://scenes/Title.tscn"
+const TOWN_SCENE := "res://scenes/Town.tscn"
 
 @onready var _slot_view: VBoxContainer = %SlotView
 @onready var _class_scroll: ScrollContainer = %ClassScroll
@@ -15,6 +16,7 @@ const TITLE_SCENE := "res://scenes/Title.tscn"
 @onready var _slot_info: Label = %SlotInfo
 @onready var _create_button: Button = %CreateCharacterButton
 @onready var _delete_button: Button = %DeleteCharacterButton
+@onready var _enter_game_button: Button = %EnterGameButton
 @onready var _status_label: Label = %StatusLabel
 @onready var _back_button: Button = %BackButton
 @onready var _delete_confirm: Control = %DeleteConfirm
@@ -80,6 +82,7 @@ func _ready() -> void:
 
 	_create_button.pressed.connect(_on_create_pressed)
 	_delete_button.pressed.connect(_on_delete_pressed)
+	_enter_game_button.pressed.connect(_on_enter_game_pressed)
 	_back_button.pressed.connect(_on_title_pressed)
 	_confirm_button.pressed.connect(_on_confirm_pressed)
 	_class_back_button.pressed.connect(_on_class_back_pressed)
@@ -104,6 +107,7 @@ func _ready() -> void:
 	_delete_confirm.visible = false
 	_delete_confirm_message.text = ""
 	_delete_button.disabled = true
+	_enter_game_button.disabled = true
 	_nickname_error.visible = false
 	_nickname_error.text = ""
 	_male_button.set_pressed_no_signal(true)
@@ -417,6 +421,7 @@ func _refresh_slots() -> void:
 		_create_button.text = "캐릭터 생성"
 		_create_button.disabled = true
 		_delete_button.disabled = true
+		_enter_game_button.disabled = true
 		return
 
 	var chosen: Dictionary = GameSession.character_in_slot(_selected_slot)
@@ -425,6 +430,7 @@ func _refresh_slots() -> void:
 		_create_button.text = "캐릭터 생성"
 		_create_button.disabled = false
 		_delete_button.disabled = true
+		_enter_game_button.disabled = true
 	else:
 		_slot_info.text = "슬롯 %d · %s\n%s" % [
 			_selected_slot + 1,
@@ -434,6 +440,19 @@ func _refresh_slots() -> void:
 		_create_button.text = "캐릭터 생성"
 		_create_button.disabled = true
 		_delete_button.disabled = false
+		_enter_game_button.disabled = false
+
+
+func _on_enter_game_pressed() -> void:
+	if _selected_slot < 0:
+		return
+	var chosen: Dictionary = GameSession.character_in_slot(_selected_slot)
+	if chosen.is_empty():
+		return
+	if not GameSession.enter_game(_selected_slot):
+		return
+	print("KINGrpg entering town: slot %d, '%s'" % [_selected_slot + 1, GameSession.character_name(chosen)])
+	get_tree().call_deferred("change_scene_to_file", TOWN_SCENE)
 
 
 func _unhandled_input(event: InputEvent) -> void:
