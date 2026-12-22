@@ -1,10 +1,12 @@
 class_name CharacterPreview
 extends Control
 
-## KINGrpg 캐릭터 미리보기 — 메이플스토리풍 2등신 SD 도트 스프라이트.
-## 64x64 논리 픽셀 아트 스프라이트(128x128 PNG, 2x2 블록 스냅 + 제한 팔레트 · 기본 바디 + 직업별 무기) 위에
-## 헤어 오버레이를 얹고, 헤어 색상(검은색 · 흰색 · 갈색)에 맞춰 헤어 레이어를 modulate 틴트한다.
-## 모든 바디는 같은 우측 방향을 보고, 헤어는 눈썹 기준으로 정렬되어 있다.
+## KINGrpg 캐릭터 미리보기 — 클래식 메이플스토리(오즈 레퍼런스)풍 2등신 SD 도트 스프라이트.
+## 64x64 논리 픽셀 아트 스프라이트(128x128 PNG, 2x2 블록 스냅 · 1px 순수 검정 외곽선 · 플랫 셀 셰이딩 ·
+## 기본 바디 + 직업별 무기) 위에 헤어 오버레이를 얹고, 헤어 색상(검은색 · 흰색 · 갈색)에 맞춰
+## 헤어 레이어를 modulate 틴트한다.
+## 머리가 전체 키의 약 56~58%(2등신 치비)로 크고, 몸통 · 팔 · 다리는 아주 짧고 앙증맞다.
+## 모든 바디는 같은 우측 방향을 보고, 머리 실루엣이 동일해 어떤 헤어 오버레이든 머리에 딱 맞는다.
 ## TEXTURE_FILTER_NEAREST 로 정수배 확대해 도트 픽셀을 또렷하게 유지하고,
 ## 은은한 직업별 후광 · 둥실거리는 대기 모션 · 반짝임을 그린다.
 ## - 직업: 워리어(검) · 레인저(활) · 메이지(지팡이) · 직업 선택 전에는 노비스
@@ -92,43 +94,43 @@ func hair_sprite_name() -> String:
 	return str(HAIR_SPRITES.get(style_id, "hair_m_shortcut"))
 
 
-## 테스트 · 검증용: 현재 성별의 몸 실루엣 블록 목록을 돌려준다.
+## 테스트 · 검증용: 현재 성별의 몸 실루엣 블록 목록을 돌려준다 (128x128 스프라이트 좌표, 머리 제외).
 func body_silhouette_blocks() -> Array[Rect2]:
 	if gender == "female":
-		return [Rect2(40, 28, 48, 80), Rect2(36, 62, 56, 46)]
-	return [Rect2(38, 28, 52, 84), Rect2(32, 62, 64, 46)]
+		return [Rect2(48, 72, 42, 50)]
+	return [Rect2(42, 72, 48, 50)]
 
 
-## 테스트 · 검증용: 현재 헤어 스타일의 머리카락 블록 목록을 돌려준다.
+## 테스트 · 검증용: 현재 헤어 스타일의 머리카락 블록 목록을 돌려준다 (128x128 스프라이트 좌표).
 func hair_blocks() -> Array[Rect2]:
 	match hair_style:
 		"buzz":
-			return [Rect2(44, 14, 40, 14)]
+			return [Rect2(24, 10, 72, 28)]
 		"super_perm":
-			return [Rect2(34, 6, 60, 34), Rect2(36, 24, 56, 22)]
+			return [Rect2(16, 6, 86, 40)]
 		"bob":
-			return [Rect2(36, 10, 56, 34), Rect2(34, 30, 10, 24), Rect2(84, 30, 10, 24)]
+			return [Rect2(18, 4, 82, 60)]
 		"straight":
-			return [Rect2(36, 10, 56, 34), Rect2(30, 20, 10, 74), Rect2(88, 20, 10, 74)]
+			return [Rect2(16, 4, 84, 98)]
 		"ponytail":
-			return [Rect2(36, 10, 56, 34), Rect2(28, 14, 16, 44)]
+			return [Rect2(6, 6, 92, 56)]
 		"wave":
-			return [Rect2(36, 10, 56, 34), Rect2(26, 26, 14, 60), Rect2(88, 26, 14, 60)]
+			return [Rect2(14, 4, 88, 98)]
 		"part":
-			return [Rect2(38, 10, 52, 28), Rect2(36, 22, 12, 18), Rect2(82, 22, 10, 18)]
+			return [Rect2(20, 4, 82, 40)]
 		_:
-			return [Rect2(38, 10, 52, 28), Rect2(36, 20, 8, 16), Rect2(84, 20, 8, 16)]
+			return [Rect2(22, 6, 76, 36)]
 
 
-## 테스트 · 검증용: 현재 직업의 무기 블록 목록을 돌려준다.
+## 테스트 · 검증용: 현재 직업의 무기 블록 목록을 돌려준다 (128x128 스프라이트 좌표).
 func weapon_blocks() -> Array[Rect2]:
 	match current_class:
 		"warrior":
-			return [Rect2(14, 16, 14, 52), Rect2(10, 52, 24, 8)]
+			return [Rect2(90, 38, 20, 70)]
 		"ranger":
-			return [Rect2(78, 38, 14, 40), Rect2(52, 56, 32, 4)]
+			return [Rect2(94, 54, 12, 56)]
 		"mage":
-			return [Rect2(82, 24, 10, 70), Rect2(78, 12, 18, 16)]
+			return [Rect2(94, 32, 20, 82)]
 		_:
 			return []
 
