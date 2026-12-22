@@ -36,17 +36,26 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install Android SDK packages
         run: |
-          sdkmanager --install \
+          SDK_PATH="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "${SDKMANAGER}" ]; then
+            SDKMANAGER="$(find "${SDK_PATH}/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | sort | tail -n 1)"
+          fi
+          echo "Using sdkmanager: ${SDKMANAGER} (SDK: ${SDK_PATH})"
+          export ANDROID_SDK_ROOT="${SDK_PATH}"
+          export ANDROID_HOME="${SDK_PATH}"
+          (yes || true) | "${SDKMANAGER}" --licenses > /dev/null 2>&1 || true
+          "${SDKMANAGER}" --install \
             "platform-tools" \
             "platforms;android-${ANDROID_COMPILE_SDK}" \
-            "build-tools;${ANDROID_BUILD_TOOLS}" \
-            "cmdline-tools;latest"
-          sdkmanager --list_installed || true
+            "build-tools;${ANDROID_BUILD_TOOLS}"
+          "${SDKMANAGER}" --list_installed
+          echo "ANDROID_SDK_ROOT=${SDK_PATH}" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=${SDK_PATH}" >> "$GITHUB_ENV"
+          "${SDK_PATH}/platform-tools/adb" version
+          "${SDK_PATH}/build-tools/${ANDROID_BUILD_TOOLS}/aapt" version
 
       - name: Install Godot 4.3 and export templates
         run: |
@@ -71,8 +80,9 @@ jobs:
       - name: Create Android debug keystore
         run: |
           mkdir -p "$HOME/.android"
+          KEYTOOL="${JAVA_HOME}/bin/keytool"
           if [ ! -f "$HOME/.android/debug.keystore" ]; then
-            keytool -genkeypair -v \
+            "${KEYTOOL}" -genkeypair -v \
               -keystore "$HOME/.android/debug.keystore" \
               -storepass android \
               -alias androiddebugkey \
