@@ -197,6 +197,11 @@ func _ready() -> void:
 	var character: Dictionary = GameSession.active_character()
 
 	_camera = get_node_or_null("Camera2D") as Camera2D
+	if _camera != null:
+		# 카메라 스무딩 없음 — 입력을 놓는 순간 화면도 즉시 멈춘다.
+		_camera.position_smoothing_enabled = false
+		_camera.position_smoothing_speed = 0.0
+		_camera.ignore_rotation = true
 	_hud_root = get_node_or_null("HUD/HudRoot") as Control
 	_player = get_node_or_null("Actors/PlayerActor") as TownActor
 
@@ -271,24 +276,27 @@ func is_walkable(pos: Vector2) -> bool:
 	return true
 
 
+## 수동 이동 — 클래식 2D MMORPG(〈아이모〉)처럼 8방향 · 풀 스피드로 즉시 반응한다.
+## 속도 누적 · 가속/감속 보간 · 관성 상태가 전혀 없는 무상태 이동이라,
+## 입력이 0이면 그 호출에서 바로 제자리에 선다. (한 프레임도 밀리지 않음)
 func step_player(dir: Vector2, delta: float) -> void:
 	if _player == null:
 		return
-	if dir.length() > 1.0:
-		dir = dir.normalized()
-	var moving: bool = dir.length() > 0.12
+	var move_dir: Vector2 = VirtualJoystick.snap_direction(dir)
+	var moving: bool = move_dir != Vector2.ZERO
 	if moving:
-		var step: Vector2 = dir * PLAYER_SPEED * delta
+		var step: Vector2 = move_dir * PLAYER_SPEED * delta
 		_move_player_axis(Vector2(step.x, 0.0))
 		_move_player_axis(Vector2(0.0, step.y))
-		_player.set_facing_x(dir.x)
+		_player.set_facing_x(move_dir.x)
 	_player.set_walking(moving, delta)
 
 
 func _move_player_axis(offset: Vector2) -> void:
 	if offset == Vector2.ZERO:
 		return
-	var next_pos: Vector2 = _player.position + offset
+	# 1픽셀 단위로 스냅해 픽셀 아트가 서브픽셀에서 흔들리지 않게 한다.
+	var next_pos: Vector2 = (_player.position + offset).round()
 	if is_walkable(next_pos):
 		_player.position = next_pos
 
@@ -296,7 +304,8 @@ func _move_player_axis(offset: Vector2) -> void:
 func _update_camera() -> void:
 	if _camera == null or _player == null:
 		return
-	_camera.position = _player.position + Vector2(0.0, -40.0)
+	# 스무딩 없이 플레이어를 1픽셀 단위로 즉시 따라간다 — 카메라가 뒤따라오며 미끄러지는 느낌 방지
+	_camera.position = (_player.position + Vector2(0.0, -40.0)).round()
 
 
 func camera_node() -> Camera2D:
@@ -892,7 +901,8 @@ func _close_all_modals() -> void:
 			overlay.visible = false
 	_open_overlay = null
 	if _joystick != null:
-		_joystick.set_direction(Vector2.ZERO)
+		# 모달이 열리면 잡고 있던 손가락이 있어도 조이스틱을 완전히 놓은 상태로 되돌린다.
+		_joystick.reset()
 
 
 func active_overlay() -> Control:

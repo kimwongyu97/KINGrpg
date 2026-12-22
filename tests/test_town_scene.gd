@@ -323,6 +323,8 @@ func _run() -> void:
 	player.position = Vector2(100.0, 760.0)
 	await _wait(3)
 	check(absf(camera.position.x - player.position.x) <= 1.0 and absf(camera.position.y - (player.position.y - 40.0)) <= 1.0, "Camera2D follows the player (%s)" % str(camera.position))
+	check(not camera.position_smoothing_enabled, "Camera2D position smoothing is disabled (crisp instant follow)")
+	check(camera.position == camera.position.round(), "Camera2D follows on whole pixels (%s)" % str(camera.position))
 	var screen_center: Vector2 = camera.get_screen_center_position()
 	check(screen_center.x >= 360.0 - 1.0, "Camera clamped at left map bound (center.x=%.1f)" % screen_center.x)
 	player.position = Vector2(1500.0, 700.0)
@@ -367,6 +369,93 @@ func _run() -> void:
 	Input.parse_input_event(up)
 	await _wait(3)
 	check(not joystick.active and joystick.direction == Vector2.ZERO, "Releasing the joystick stops movement")
+	var stop_pos: Vector2 = player.position
+	await _wait(4)
+	check(player.position == stop_pos, "Player position is frozen the frame the joystick is released (no slide, %s -> %s)" % [str(stop_pos), str(player.position)])
+
+	# =====================================================================
+	# 6-b) 수동 조작감 — 즉시 정지 · 즉시 방향 전환 · 8방향 디지털 · 데드존
+	# =====================================================================
+	var open_spot := Vector2(800.0, 1100.0)
+	check(town.is_walkable(open_spot), "Open plaza test spot is walkable")
+	# 1) 아날로그 세기와 무관하게 데드존 밖이면 누르는 순간 풀 스피드 (가속 램프 없음)
+	player.position = open_spot
+	town.step_player(Vector2(0.5, 0.0), 0.1)
+	var dx_partial: float = player.position.x - open_spot.x
+	player.position = open_spot
+	town.step_player(Vector2(1.0, 0.0), 0.1)
+	var dx_full: float = player.position.x - open_spot.x
+	check(dx_partial == dx_full and dx_full >= 28.0 and dx_full <= 29.0, "Partial tilt and full tilt move the same full-speed distance on the first step (%s vs %s)" % [str(dx_partial), str(dx_full)])
+	# 2) 입력 0 → 그 호출에서 바로 정지 (관성 · 감속 · 밀림 없음)
+	var stopped_at: Vector2 = player.position
+	town.step_player(Vector2.ZERO, 0.5)
+	check(player.position == stopped_at and not player.is_walking, "Zero input stops immediately even with a long delta (no coasting, %s -> %s)" % [str(stopped_at), str(player.position)])
+	# 3) 방향 전환은 다음 스텝에서 즉시 반대쪽으로 — 이전 방향 관성 없음
+	player.position = open_spot
+	town.step_player(Vector2(1.0, 0.0), 0.1)
+	var after_right: Vector2 = player.position
+	town.step_player(Vector2(-1.0, 0.0), 0.1)
+	var reversal_dx: float = after_right.x - player.position.x
+	check(reversal_dx >= 28.0 and reversal_dx <= 29.0, "Reversing direction moves left at full speed on the very next step (%s -> %s)" % [str(after_right), str(player.position)])
+	check(player.facing_sign() == -1, "Facing flips immediately on reversal")
+	# 4) 데드존 안 입력은 무시, 비스듬한 입력은 45° 대각선으로 스냅
+	player.position = open_spot
+	town.step_player(Vector2(0.25, 0.0), 0.1)
+	check(player.position == open_spot and not player.is_walking, "Input inside the dead zone (0.25) does not move the player")
+	town.step_player(Vector2(0.8, 0.6), 0.1)
+	var diag_delta: Vector2 = player.position - open_spot
+	check(diag_delta.x > 0.0 and diag_delta.y > 0.0 and absf(absf(diag_delta.x) - absf(diag_delta.y)) <= 1.0, "Off-angle input snaps to a 45-degree diagonal (%s)" % str(diag_delta))
+	# 5) 조이스틱: 손떨림 데드존 · 8방향 스냅 · 둘째 손가락 무시 · 영역 밖 해제 · reset
+	var touch_again := Vector2(140.0, 900.0)
+	down = InputEventScreenTouch.new()
+	down.index = 0
+	down.position = touch_again
+	down.pressed = true
+	Input.parse_input_event(down)
+	await _wait(2)
+	drag = InputEventScreenDrag.new()
+	drag.index = 0
+	drag.position = touch_again + Vector2(10.0, 0.0)
+	drag.relative = Vector2(10.0, 0.0)
+	Input.parse_input_event(drag)
+	await _wait(2)
+	check(joystick.direction == Vector2.ZERO, "Tiny thumb jitter inside the dead zone outputs zero (%s)" % str(joystick.direction))
+	drag = InputEventScreenDrag.new()
+	drag.index = 0
+	drag.position = touch_again + Vector2(45.0, 0.0)
+	drag.relative = Vector2(35.0, 0.0)
+	Input.parse_input_event(drag)
+	await _wait(2)
+	check(joystick.direction == Vector2(1.0, 0.0), "Stick pushed right snaps to exact full-speed (1,0) (%s)" % str(joystick.direction))
+	drag = InputEventScreenDrag.new()
+	drag.index = 0
+	drag.position = touch_again + Vector2(56.0, -56.0)
+	drag.relative = Vector2(11.0, -56.0)
+	Input.parse_input_event(drag)
+	await _wait(2)
+	var diag_unit := Vector2(1.0, -1.0).normalized()
+	check(joystick.direction == diag_unit, "Diagonal drag snaps to the normalized 45-degree diagonal (%s)" % str(joystick.direction))
+	var drag2 := InputEventScreenDrag.new()
+	drag2.index = 1
+	drag2.position = touch_again + Vector2(-56.0, 0.0)
+	drag2.relative = Vector2(-112.0, 56.0)
+	Input.parse_input_event(drag2)
+	await _wait(2)
+	check(joystick.direction == diag_unit, "A second finger's drag does not steer the stick (%s)" % str(joystick.direction))
+	var release_out := InputEventScreenTouch.new()
+	release_out.index = 0
+	release_out.position = Vector2(600.0, 400.0)
+	release_out.pressed = false
+	Input.parse_input_event(release_out)
+	await _wait(2)
+	check(not joystick.active and joystick.direction == Vector2.ZERO, "Releasing the touch outside the stick area still stops input (%s, active=%s)" % [str(joystick.direction), str(joystick.active)])
+	joystick.active = true
+	joystick.set_direction(Vector2(1.0, 0.0))
+	joystick.reset()
+	check(not joystick.active and joystick.direction == Vector2.ZERO, "reset() clears active state and direction")
+	# 플레이어를 시작 위치로 복귀
+	player.position = Vector2(800.0, 1078.0)
+	await _wait(2)
 
 	# =====================================================================
 	# 7) 하단 채팅 — [닉네임]: 메시지 로그 + 머리 위 말풍선

@@ -2,14 +2,17 @@ class_name VirtualJoystick
 extends Control
 
 ## 마을 광장 가상 조이스틱 — 화면 왼쪽 아래 영역 아무 곳이나 터치하면 그 지점이 조이스틱 중심이 된다.
-## 손가락을 끌면 방향 벡터(direction, 길이 0~1)를 내보내고, 손을 떼면 0이 된다.
+## 손가락을 끌면 클래식 2D MMORPG(〈아이모〉)·D-패드처럼 8방향으로 딱 떨어지는 풀 스피드 입력
+## (direction, 길이 0 또는 1)을 내보내고, 손을 떼면 그 즉시 0이 된다. (가속 · 관성 · 미끄러짐 없음)
 
 signal direction_changed(dir: Vector2)
 
 const STICK_RADIUS := 64.0
-const DEAD_ZONE := 0.14
+## 중심에서 약 19px — 스틱을 살짝 스치는 손떨림으로 캐릭터가 스르르 미끄러지지 않게 넉넉히 잡는다.
+const DEAD_ZONE := 0.30
 const BASE_RADIUS := 74.0
 const KNOB_RADIUS := 30.0
+const OCTANT_COUNT := 8
 
 var direction: Vector2 = Vector2.ZERO
 var active: bool = false
@@ -22,6 +25,45 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	resized.connect(queue_redraw)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		reset()
+	elif what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree():
+		reset()
+
+
+## 아날로그 입력을 8방향 · 풀 스피드(길이 1) 디지털 입력으로 다듬는다. 데드존 안이면 0.
+static func snap_direction(raw: Vector2) -> Vector2:
+	if raw.length() < DEAD_ZONE:
+		return Vector2.ZERO
+	var step: float = TAU / float(OCTANT_COUNT)
+	var octant: int = int(round(raw.angle() / step))
+	var snapped := Vector2(round(cos(octant * step)), round(sin(octant * step)))
+	return snapped.normalized()
+
+
+## 조이스틱 상태를 완전히 초기화한다 — 손을 떼지 못한 채 모달이 열리거나 앱 포커스를 잃어도
+## 방향이 남아 캐릭터가 계속 미끄러지지 않도록.
+func reset() -> void:
+	active = false
+	_touch_index = -1
+	_knob = Vector2.ZERO
+	_set_direction(Vector2.ZERO)
+	queue_redraw()
+
+
+## 화면 어디서 손을 떼더라도(조이스틱 영역 밖 · 모달 위) 놓친 해제 이벤트를 반드시 잡는다.
+func _input(event: InputEvent) -> void:
+	if not active:
+		return
+	if event is InputEventScreenTouch:
+		if not event.pressed and event.index == _touch_index:
+			_end()
+	elif event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+			_end()
 
 
 func rest_center() -> Vector2:
@@ -47,12 +89,12 @@ func _gui_input(event: InputEvent) -> void:
 				_touch_index = local.index
 				_begin(local.position)
 			elif not local.pressed and local.index == _touch_index:
-				_touch_index = -1
 				_end()
 			accept_event()
 	elif event is InputEventScreenDrag:
 		var drag: InputEventScreenDrag = make_input_local(event) as InputEventScreenDrag
-		if drag != null and active:
+		# 조이스틱을 잡은 손가락(index)의 드래그만 따른다 — 다른 손가락이 스틱을 끌지 못하게.
+		if drag != null and active and drag.index == _touch_index:
 			_move(drag.position)
 			accept_event()
 
@@ -70,33 +112,29 @@ func _move(pos: Vector2) -> void:
 	if offset.length() > STICK_RADIUS:
 		offset = offset.normalized() * STICK_RADIUS
 	_knob = _origin + offset
-	var dir: Vector2 = offset / STICK_RADIUS
-	if dir.length() < DEAD_ZONE:
-		dir = Vector2.ZERO
-	_set_direction(dir)
+	_set_direction(snap_direction(offset / STICK_RADIUS))
 	queue_redraw()
 
 
 func _end() -> void:
 	active = false
 	_touch_index = -1
+	_knob = Vector2.ZERO
 	_set_direction(Vector2.ZERO)
 	queue_redraw()
 
 
 func _set_direction(dir: Vector2) -> void:
-	if dir.length() > 1.0:
-		dir = dir.normalized()
+	dir = snap_direction(dir)
+	if dir == direction:
+		return
 	direction = dir
 	direction_changed.emit(direction)
 
 
 ## 테스트 · 외부 제어용.
 func set_direction(dir: Vector2) -> void:
-	if dir.length() > 1.0:
-		dir = dir.normalized()
-	direction = dir
-	direction_changed.emit(direction)
+	_set_direction(dir)
 
 
 func _draw() -> void:
