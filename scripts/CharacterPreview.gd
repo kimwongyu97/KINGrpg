@@ -4,7 +4,8 @@ extends Control
 ## KINGrpg 캐릭터 미리보기 — 클래식 메이플스토리(오즈)·아이모 레퍼런스풍 2등신 SD 도트 스프라이트.
 ## 128x128 논리 픽셀 아트 스프라이트(1px = 1도트 · 1px 순수 검정 외곽선 · 2~3톤 플랫 셀 셰이딩 ·
 ## 기본 바디 + 직업별 무기) 위에 헤어 오버레이를 얹고, 헤어 색상(검은색 · 흰색 · 갈색)에 맞춰
-## 헤어 레이어를 modulate 틴트한다.
+## 헤어 레이어를 HairTint 팔레트로 다시 칠한다. (단순 modulate 곱셈은 검은 외곽선·머리 결이
+## 그대로 남아 밝은 머리에서도 검은 머리 광택처럼 보였기 때문)
 ## 머리가 전체 키의 약 56~60%(2등신 치비)로 크고, 몸통 · 팔 · 다리는 아주 짧고 앙증맞다.
 ## 모든 바디는 같은 우측 3/4 방향을 보고, 같은 성별의 바디는 머리 · 얼굴 픽셀이 동일해 어떤 헤어 오버레이든 머리에 딱 맞는다.
 ## TEXTURE_FILTER_NEAREST 로 정수배 확대해 도트 픽셀을 또렷하게 유지하고,
@@ -146,6 +147,14 @@ func _sprite_texture(sprite_name: String) -> Texture2D:
 	return tex
 
 
+## 현재 헤어 스타일 + 색상으로 다시 칠한 헤어 오버레이 텍스처.
+func hair_texture() -> Texture2D:
+	var source: Texture2D = _sprite_texture(hair_sprite_name())
+	if source == null:
+		return null
+	return HairTint.texture_for(source, hair_sprite_name(), hair_color)
+
+
 func _draw() -> void:
 	var scale_factor: int = int(floor(min(size.x, size.y) / float(SPRITE_SIZE)))
 	if scale_factor < 1:
@@ -179,17 +188,10 @@ func _draw() -> void:
 	if base_tex != null:
 		draw_texture_rect(base_tex, sprite_rect, false)
 
-	# 5) 헤어 오버레이 — 선택한 헤어 색상으로 틴트
-	var hair_tex: Texture2D = _sprite_texture(hair_sprite_name())
+	# 5) 헤어 오버레이 — 선택한 헤어 색 팔레트로 다시 칠한 텍스처
+	var hair_tex: Texture2D = hair_texture()
 	if hair_tex != null:
-		var tint: Color = GameSession.hair_color_value(hair_color)
-		var hair_mod := Color(
-			minf(tint.r * 1.30, 1.0),
-			minf(tint.g * 1.30, 1.0),
-			minf(tint.b * 1.30, 1.0),
-			1.0
-		)
-		draw_texture_rect(hair_tex, sprite_rect, false, hair_mod)
+		draw_texture_rect(hair_tex, sprite_rect, false)
 
 	# 6) 직업 색 반짝임
 	var sparkle_size: float = maxf(2.0, floor(sprite_px * 0.022))

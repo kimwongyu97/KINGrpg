@@ -81,6 +81,27 @@ const EQUIP_SLOT_LABELS := {
 	"cape": "망토",
 }
 
+## 아이템 종류(부위) 라벨 — 아이템 정보 패널 표시용.
+const ITEM_SLOT_LABELS := {
+	"consumable": "소모품",
+	"weapon": "무기",
+	"offhand": "보조 장비",
+	"hat": "모자",
+	"top": "상의",
+	"bottom": "하의",
+	"glove": "장갑",
+	"shoes": "신발",
+	"belt": "벨트",
+	"cape": "망토",
+	"misc": "기타",
+}
+
+## 가방 칸 수 — 기본 32칸(8×4), 캐시 상점 확장으로 최대 64칸까지 늘릴 수 있다.
+const DEFAULT_BAG_CAPACITY := 32
+const MAX_BAG_CAPACITY := 64
+const BAG_EXPANSION_STEP := 8
+const BAG_EXPANSION_NOTICE := "가방 확장(+8칸)은 캐시 상점 연동 후 사용할 수 있습니다. (최대 64칸)" 
+
 const STARTER_WEAPON := {
 	"warrior": "starter_sword",
 	"ranger": "starter_bow",
@@ -88,22 +109,22 @@ const STARTER_WEAPON := {
 }
 
 const ITEM_INFO := {
-	"potion_hp": {"name": "체력 물약", "slot": "consumable", "tier": "일반", "desc": "HP 50 회복", "price": 80, "color": Color(0.86, 0.27, 0.3, 1)},
-	"potion_mp": {"name": "마력 물약", "slot": "consumable", "tier": "일반", "desc": "MP 30 회복", "price": 100, "color": Color(0.27, 0.5, 0.9, 1)},
-	"starter_sword": {"name": "견습생의 검", "slot": "weapon", "class": "warrior", "tier": "일반", "desc": "공격 +4", "price": 350, "color": Color(0.8, 0.82, 0.88, 1)},
-	"starter_bow": {"name": "견습생의 활", "slot": "weapon", "class": "ranger", "tier": "일반", "desc": "공격 +3", "price": 350, "color": Color(0.62, 0.45, 0.26, 1)},
-	"starter_staff": {"name": "견습생의 지팡이", "slot": "weapon", "class": "mage", "tier": "일반", "desc": "마공 +4", "price": 350, "color": Color(0.72, 0.45, 0.85, 1)},
-	"iron_glove": {"name": "무쇠 장갑", "slot": "glove", "tier": "일반", "desc": "방어 +2", "price": 220, "color": Color(0.62, 0.65, 0.7, 1)},
-	"cloth_hat": {"name": "천 모자", "slot": "hat", "tier": "일반", "desc": "방어 +1", "price": 250, "color": Color(0.85, 0.75, 0.5, 1)},
-	"cloth_top": {"name": "수련생 상의", "slot": "top", "tier": "일반", "desc": "방어 +2", "price": 180, "color": Color(0.82, 0.84, 0.9, 1)},
-	"leather_shoes": {"name": "가죽 신발", "slot": "shoes", "tier": "일반", "desc": "방어 +1", "price": 120, "color": Color(0.5, 0.34, 0.2, 1)},
-	"leather_belt": {"name": "가죽 벨트", "slot": "belt", "tier": "일반", "desc": "방어 +1", "price": 150, "color": Color(0.55, 0.36, 0.2, 1)},
-	"traveler_cape": {"name": "초보 망토", "slot": "cape", "tier": "일반", "desc": "방어 +1", "price": 200, "color": Color(0.3, 0.42, 0.7, 1)},
-	"oak_shield": {"name": "참나무 방패", "slot": "offhand", "class": "warrior", "tier": "일반", "desc": "방어 +3", "price": 300, "color": Color(0.6, 0.45, 0.25, 1)},
-	"leather_quiver": {"name": "가죽 화살통", "slot": "offhand", "class": "ranger", "tier": "일반", "desc": "명중 +2", "price": 300, "color": Color(0.55, 0.38, 0.22, 1)},
-	"apprentice_orb": {"name": "견습 보주", "slot": "offhand", "class": "mage", "tier": "일반", "desc": "마공 +2", "price": 300, "color": Color(0.45, 0.7, 0.92, 1)},
-	"steel_sword": {"name": "+3 강철 검", "slot": "weapon", "class": "warrior", "tier": "일반", "desc": "공격 +22", "price": 4200, "color": Color(0.78, 0.85, 0.95, 1)},
-	"sharp_boots": {"name": "+5 민첩의 장화", "slot": "shoes", "tier": "일반", "desc": "방어 +9 · 민첩 +3", "price": 3800, "color": Color(0.42, 0.55, 0.35, 1)},
+	"potion_hp": {"name": "체력 물약", "slot": "consumable", "stackable": true, "tier": "일반", "desc": "HP 50 회복", "effect": {"hp": 50}, "flavor": "붉게 빚어낸 체력 회복 물약. 한 병 마시면 상처가 아물고 기력이 돌아온다.", "price": 80, "color": Color(0.86, 0.27, 0.3, 1)},
+	"potion_mp": {"name": "마력 물약", "slot": "consumable", "stackable": true, "tier": "일반", "desc": "MP 30 회복", "effect": {"mp": 30}, "flavor": "푸른빛이 감도는 마력 회복 물약. 마나를 채워 마법을 이어 쓸 수 있게 한다.", "price": 100, "color": Color(0.27, 0.5, 0.9, 1)},
+	"starter_sword": {"name": "견습생의 검", "slot": "weapon", "class": "warrior", "tier": "일반", "desc": "공격 +4", "flavor": "견습 모험가에게 지급되는 기본 검. 가볍고 단단해 손에 잘 맞는다.", "price": 350, "color": Color(0.8, 0.82, 0.88, 1)},
+	"starter_bow": {"name": "견습생의 활", "slot": "weapon", "class": "ranger", "tier": "일반", "desc": "공격 +3", "flavor": "유연한 나무로 만든 기본 활. 초보 궁수의 첫 사냥을 돕는다.", "price": 350, "color": Color(0.62, 0.45, 0.26, 1)},
+	"starter_staff": {"name": "견습생의 지팡이", "slot": "weapon", "class": "mage", "tier": "일반", "desc": "마공 +4", "flavor": "작은 수정구가 달린 기본 지팡이. 마나의 흐름을 느낄 수 있다.", "price": 350, "color": Color(0.72, 0.45, 0.85, 1)},
+	"iron_glove": {"name": "무쇠 장갑", "slot": "glove", "tier": "일반", "desc": "방어 +2", "flavor": "두꺼운 무쇠를 두른 장갑. 주먹을 감싸 단단하게 지켜 준다.", "price": 220, "color": Color(0.62, 0.65, 0.7, 1)},
+	"cloth_hat": {"name": "천 모자", "slot": "hat", "tier": "일반", "desc": "방어 +1", "flavor": "부드러운 천으로 만든 모자. 가볍지만 챙이 넓어 볕을 가려 준다.", "price": 250, "color": Color(0.85, 0.75, 0.5, 1)},
+	"cloth_top": {"name": "수련생 상의", "slot": "top", "tier": "일반", "desc": "방어 +2", "flavor": "수련생들에게 나눠 주는 소박한 상의. 움직이기 편하다.", "price": 180, "color": Color(0.82, 0.84, 0.9, 1)},
+	"leather_shoes": {"name": "가죽 신발", "slot": "shoes", "tier": "일반", "desc": "방어 +1", "flavor": "길쭉한 가죽 신발. 광장을 걸어 다니기 좋다.", "price": 120, "color": Color(0.5, 0.34, 0.2, 1)},
+	"leather_belt": {"name": "가죽 벨트", "slot": "belt", "tier": "일반", "desc": "방어 +1", "flavor": "허리에 두르는 가죽 벨트. 금속 버클이 포인트다.", "price": 150, "color": Color(0.55, 0.36, 0.2, 1)},
+	"traveler_cape": {"name": "초보 망토", "slot": "cape", "tier": "일반", "desc": "방어 +1", "flavor": "여행을 떠나는 초보 모험가의 푸른 망토.", "price": 200, "color": Color(0.3, 0.42, 0.7, 1)},
+	"oak_shield": {"name": "참나무 방패", "slot": "offhand", "class": "warrior", "tier": "일반", "desc": "방어 +3", "flavor": "두툼한 참나무판을 엮은 방패. 묵직하지만 믿음직스럽다.", "price": 300, "color": Color(0.6, 0.45, 0.25, 1)},
+	"leather_quiver": {"name": "가죽 화살통", "slot": "offhand", "class": "ranger", "tier": "일반", "desc": "명중 +2", "flavor": "화살을 꽂아 두는 가죽 화살통. 등에 메고 다닌다.", "price": 300, "color": Color(0.55, 0.38, 0.22, 1)},
+	"apprentice_orb": {"name": "견습 보주", "slot": "offhand", "class": "mage", "tier": "일반", "desc": "마공 +2", "flavor": "푸른빛이 맴도는 견습 보주. 손끝에서 마력을 모아 준다.", "price": 300, "color": Color(0.45, 0.7, 0.92, 1)},
+	"steel_sword": {"name": "+3 강철 검", "slot": "weapon", "class": "warrior", "tier": "일반", "desc": "공격 +22", "flavor": "대장장이가 벼려 낸 강철 검. 날카로운 푸른빛이 흐른다.", "price": 4200, "color": Color(0.78, 0.85, 0.95, 1)},
+	"sharp_boots": {"name": "+5 민첩의 장화", "slot": "shoes", "tier": "일반", "desc": "방어 +9 · 민첩 +3", "flavor": "가벼운 초록 장화. 발놀림이 빨라져 민첩함이 오른다.", "price": 3800, "color": Color(0.42, 0.55, 0.35, 1)},
 }
 
 ## 광장을 거니는 다른 모험가(시뮬레이션). 1:1 거래 상대이자 1:1 거래 시 실제로 골드 · 아이템이 오간다.
@@ -363,7 +384,12 @@ func ensure_active_character() -> bool:
 
 
 func ensure_game_data(character: Dictionary) -> void:
-	if character.is_empty() or character.has("gold"):
+	if character.is_empty():
+		return
+	# 가방 칸 수 — 기본 32칸(8×4). 캐시로 최대 64칸까지 확장할 수 있다.
+	if not character.has("bag_capacity"):
+		character["bag_capacity"] = DEFAULT_BAG_CAPACITY
+	if character.has("gold"):
 		return
 	var class_id: String = str(character.get("class", "warrior"))
 	var stats: Dictionary = character.get("stats", {})
@@ -411,6 +437,35 @@ func item_display_name(item: Dictionary) -> String:
 	return item_name_text
 
 
+## 소모품 · 재료처럼 겹쳐 쌓을 수 있는 아이템인지. 장비(무기 · 방어구)는 절대 겹치지 않는다.
+func is_stackable(item_id: String) -> bool:
+	if not ITEM_INFO.has(item_id):
+		return false
+	var info: Dictionary = ITEM_INFO[item_id]
+	if info.has("stackable"):
+		return bool(info["stackable"])
+	return str(info.get("slot", "")) == "consumable"
+
+
+func item_slot_label(item_id: String) -> String:
+	var slot_key: String = str(item_info(item_id).get("slot", "misc"))
+	return str(ITEM_SLOT_LABELS.get(slot_key, slot_key))
+
+
+## "+3 강철 검"처럼 이름 앞에 붙은 강화 수치만 읽는다. (장비는 낱개 — 수량 개념 없음)
+func item_enhancement(item_id: String) -> int:
+	var display_name: String = item_name(item_id)
+	if not display_name.begins_with("+"):
+		return 0
+	var space_idx: int = display_name.find(" ")
+	if space_idx <= 1:
+		return 0
+	var digits: String = display_name.substr(1, space_idx - 1)
+	if digits.is_valid_int():
+		return int(digits)
+	return 0
+
+
 func make_item(item_id: String, count: int = 1) -> Dictionary:
 	if not ITEM_INFO.has(item_id):
 		return {}
@@ -418,28 +473,29 @@ func make_item(item_id: String, count: int = 1) -> Dictionary:
 	return {"uid": _next_uid, "id": item_id, "count": count}
 
 
+## 겹칠 수 있는 아이템(소모품 등)만 같은 스택에 합친다. 장비는 똑같은 것이 들어와도
+## 낱개(새 uid)로 가방 한 칸씩 차지한다.
 func _append_item_to_list(list: Array, item: Dictionary) -> void:
 	if item.is_empty():
 		return
-	var info: Dictionary = item_info(str(item.get("id", "")))
-	if str(info.get("slot", "")) == "consumable":
+	var item_id: String = str(item.get("id", ""))
+	if is_stackable(item_id):
 		for existing in list:
-			if typeof(existing) == TYPE_DICTIONARY and str(existing.get("id", "")) == str(item.get("id", "")):
+			if typeof(existing) == TYPE_DICTIONARY and str(existing.get("id", "")) == item_id:
 				existing["count"] = int(existing.get("count", 1)) + int(item.get("count", 1))
 				return
 	list.append(item)
 
 
 func _add_item_to_list(list: Array, item_id: String, count: int) -> Dictionary:
-	var item: Dictionary = make_item(item_id, count)
-	if item.is_empty():
-		return {}
-	var info: Dictionary = item_info(item_id)
-	if str(info.get("slot", "")) == "consumable":
+	if is_stackable(item_id):
 		for existing in list:
 			if typeof(existing) == TYPE_DICTIONARY and str(existing.get("id", "")) == item_id:
 				existing["count"] = int(existing.get("count", 1)) + count
 				return existing
+	var item: Dictionary = make_item(item_id, count)
+	if item.is_empty():
+		return {}
 	list.append(item)
 	return item
 
@@ -462,8 +518,84 @@ func active_equipment() -> Dictionary:
 func grant_item(item_id: String, count: int = 1) -> bool:
 	if not ITEM_INFO.has(item_id):
 		return false
+	if not inventory_can_accept(item_id):
+		return false
 	_add_item_to_list(active_inventory(), item_id, count)
 	return true
+
+
+## 현재 가방 칸 수 (캐릭터별 저장, 기본 32 · 최대 64).
+func active_bag_capacity() -> int:
+	var character: Dictionary = active_character()
+	if character.is_empty():
+		return DEFAULT_BAG_CAPACITY
+	if not character.has("bag_capacity"):
+		character["bag_capacity"] = DEFAULT_BAG_CAPACITY
+	return clampi(int(character.get("bag_capacity", DEFAULT_BAG_CAPACITY)), DEFAULT_BAG_CAPACITY, MAX_BAG_CAPACITY)
+
+
+func inventory_can_accept(item_id: String) -> bool:
+	if is_stackable(item_id):
+		for existing in active_inventory():
+			if typeof(existing) == TYPE_DICTIONARY and str(existing.get("id", "")) == item_id:
+				return true
+	return active_inventory().size() < active_bag_capacity()
+
+
+## 캐시 상점 연동 시 호출할 가방 확장 — 한 번에 +8칸, 최대 64칸.
+func expand_bag_capacity(step: int = BAG_EXPANSION_STEP) -> bool:
+	var character: Dictionary = active_character()
+	if character.is_empty():
+		return false
+	var current: int = active_bag_capacity()
+	if current >= MAX_BAG_CAPACITY:
+		return false
+	character["bag_capacity"] = mini(MAX_BAG_CAPACITY, current + maxi(step, 1))
+	return true
+
+
+## 가방의 소모품을 하나 사용한다 — HP/MP 회복 후 수량을 1 줄이고, 0이면 가방에서 없앤다.
+func use_item(uid: int) -> Dictionary:
+	var inventory: Array = active_inventory()
+	var index: int = find_item_index(inventory, uid)
+	if index < 0:
+		return {"ok": false, "error": "가방에서 아이템을 찾을 수 없습니다."}
+	var item: Dictionary = inventory[index]
+	var item_id: String = str(item.get("id", ""))
+	var info: Dictionary = item_info(item_id)
+	var effect = info.get("effect", {})
+	if typeof(effect) != TYPE_DICTIONARY or effect.is_empty():
+		return {"ok": false, "error": "%s은(는) 사용할 수 없습니다." % item_name(item_id)}
+	var character: Dictionary = active_character()
+	var restored_hp: int = 0
+	var restored_mp: int = 0
+	if effect.has("hp"):
+		var max_hp: int = int(character.get("max_hp", 100))
+		var hp: int = int(character.get("hp", max_hp))
+		var new_hp: int = mini(max_hp, hp + int(effect["hp"]))
+		restored_hp = new_hp - hp
+		character["hp"] = new_hp
+	if effect.has("mp"):
+		var max_mana: int = int(character.get("max_mana", 50))
+		var mana: int = int(character.get("mana", max_mana))
+		var new_mana: int = mini(max_mana, mana + int(effect["mp"]))
+		restored_mp = new_mana - mana
+		character["mana"] = new_mana
+	var remaining: int = int(item.get("count", 1)) - 1
+	if remaining <= 0:
+		inventory.remove_at(index)
+		remaining = 0
+	else:
+		item["count"] = remaining
+	return {
+		"ok": true,
+		"error": "",
+		"item_id": item_id,
+		"name": item_name(item_id),
+		"restored_hp": restored_hp,
+		"restored_mp": restored_mp,
+		"remaining": remaining,
+	}
 
 
 func find_item_index(list: Array, uid: int) -> int:
@@ -530,6 +662,8 @@ func buy_item(item_id: String) -> Dictionary:
 		return {"ok": false, "error": "캐릭터 정보를 찾을 수 없습니다."}
 	if int(character.get("gold", 0)) < price:
 		return {"ok": false, "error": "골드가 부족합니다."}
+	if not inventory_can_accept(item_id):
+		return {"ok": false, "error": "가방이 가득 찼습니다. (최대 %d칸)" % active_bag_capacity()}
 	character["gold"] = int(character.get("gold", 0)) - price
 	_add_item_to_list(active_inventory(), item_id, 1)
 	return {"ok": true, "error": "", "price": price}

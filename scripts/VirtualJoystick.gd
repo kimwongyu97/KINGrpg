@@ -71,6 +71,10 @@ func rest_center() -> Vector2:
 
 
 func _gui_input(event: InputEvent) -> void:
+	# _gui_input 으로 들어오는 마우스·터치(InputEventScreenTouch/ScreenDrag) 좌표는
+	# 이미 이 컨트롤의 로컬 좌표계다. make_input_local(event)를 한 번 더 적용하면
+	# 컨트롤의 global_position.y(화면 높이의 절반가량)만큼 위로 밀려서
+	# 조이스틱 그래픽이 손가락이 닿은 곳이 아니라 화면 위쪽에 떴다.
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed:
@@ -83,19 +87,16 @@ func _gui_input(event: InputEvent) -> void:
 			_move(event.position)
 			accept_event()
 	elif event is InputEventScreenTouch:
-		var local: InputEventScreenTouch = make_input_local(event) as InputEventScreenTouch
-		if local != null:
-			if local.pressed and _touch_index < 0:
-				_touch_index = local.index
-				_begin(local.position)
-			elif not local.pressed and local.index == _touch_index:
-				_end()
-			accept_event()
+		if event.pressed and _touch_index < 0:
+			_touch_index = event.index
+			_begin(event.position)
+		elif not event.pressed and event.index == _touch_index:
+			_end()
+		accept_event()
 	elif event is InputEventScreenDrag:
-		var drag: InputEventScreenDrag = make_input_local(event) as InputEventScreenDrag
 		# 조이스틱을 잡은 손가락(index)의 드래그만 따른다 — 다른 손가락이 스틱을 끌지 못하게.
-		if drag != null and active and drag.index == _touch_index:
-			_move(drag.position)
+		if active and event.index == _touch_index:
+			_move(event.position)
 			accept_event()
 
 

@@ -98,6 +98,77 @@ func _check_tappable(control: Control, name: String) -> void:
 	check(rect.position.x >= 0.0 and rect.position.y >= 0.0 and rect.end.x <= VIEWPORT_SIZE.x + 0.5 and rect.end.y <= VIEWPORT_SIZE.y + 0.5, "%s fits inside the 720x1280 viewport (%s)" % [name, str(rect)])
 
 
+## 헤어 재칠(HairTint) 결과의 하이라이트 · 기본 밝기 영역 평균 색과 최소 채널, 검은 픽셀 수를 뽑는다.
+func _hair_recolor_stats(sprite_name: String, color_id: String) -> Dictionary:
+	var source_tex: Texture2D = load("res://assets/sprites/%s.png" % sprite_name)
+	if source_tex == null:
+		return {}
+	var recolored_tex: Texture2D = HairTint.texture_for(source_tex, sprite_name, color_id)
+	if recolored_tex == null:
+		return {}
+	var src: Image = source_tex.get_image()
+	if src.is_compressed():
+		src.decompress()
+	src.convert(Image.FORMAT_RGBA8)
+	var img: Image = recolored_tex.get_image()
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	var hl_sum := Vector3.ZERO
+	var hl_n: int = 0
+	var base_sum := Vector3.ZERO
+	var base_n: int = 0
+	var min_ch: float = 1.0
+	var black_px: int = 0
+	for y in range(src.get_height()):
+		for x in range(src.get_width()):
+			var sp: Color = src.get_pixel(x, y)
+			if sp.a <= 0.0:
+				continue
+			var c: Color = img.get_pixel(x, y)
+			min_ch = minf(min_ch, minf(c.r, minf(c.g, c.b)))
+			if maxf(c.r, maxf(c.g, c.b)) < 0.15:
+				black_px += 1
+			var lum: float = sp.get_luminance() * 255.0
+			if lum >= 230.0:
+				hl_sum += Vector3(c.r, c.g, c.b)
+				hl_n += 1
+			elif lum >= 165.0 and lum <= 195.0:
+				base_sum += Vector3(c.r, c.g, c.b)
+				base_n += 1
+	return {
+		"size": recolored_tex.get_size(),
+		"highlight": hl_sum / float(maxi(hl_n, 1)),
+		"base": base_sum / float(maxi(base_n, 1)),
+		"highlight_n": hl_n,
+		"base_n": base_n,
+		"min_channel": min_ch,
+		"black_px": black_px,
+	}
+
+
+func _luma3(v: Vector3) -> float:
+	return v.x * 0.3 + v.y * 0.6 + v.z * 0.1
+
+
+func _bag_grid_texts(grid: GridContainer) -> String:
+	var parts: Array = []
+	for child in grid.get_children():
+		if child is Button and str(child.name).begins_with("BagItemButton_"):
+			var uid: int = int(child.get_meta("uid", 0))
+			var name_label: Label = child.find_child("BagItemName_%d" % uid, true, false)
+			if name_label != null:
+				parts.append(name_label.text)
+	return "\n".join(parts)
+
+
+func _unique_count(values: Array) -> int:
+	var seen: Dictionary = {}
+	for v in values:
+		seen[v] = true
+	return seen.size()
+
+
 ## 플레이어를 대상 액터 옆의 걸을 수 있는 칸으로 옮겨 화면 중앙 근처에 오게 한 뒤,
 ## 실제 화면 좌표를 터치해 액터를 선택한다.
 func _tap_actor(town: Node, actor: Node) -> void:
@@ -182,7 +253,10 @@ func _run() -> void:
 	check(player.hair_sprite_name() == "hair_m_shortcut", "Player layers hair_m_shortcut overlay (got %s)" % player.hair_sprite_name())
 	var brown: Color = gs.hair_color_value("brown")
 	var expected_tint := Color(minf(brown.r * 1.30, 1.0), minf(brown.g * 1.30, 1.0), minf(brown.b * 1.30, 1.0), 1.0)
-	check(player.hair_modulate().is_equal_approx(expected_tint), "Player hair overlay tinted brown (%s)" % str(player.hair_modulate()))
+	check(player.hair_modulate().is_equal_approx(expected_tint), "Player hair overlay keeps legacy tint helper (%s)" % str(player.hair_modulate()))
+	var player_hair_tex: Texture2D = player.hair_texture()
+	check(player_hair_tex != null and player_hair_tex.get_size() == Vector2(128.0, 128.0), "Player brown hair overlay is a recolored 128x128 texture")
+	check(player_hair_tex == HairTint.texture_for(load("res://assets/sprites/hair_m_shortcut.png"), "hair_m_shortcut", "brown"), "TownActor hair_texture() uses the HairTint brown palette texture")
 	check(player.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST, "Player actor uses TEXTURE_FILTER_NEAREST")
 	check(player.nameplate_text() == "원규", "Player nameplate shows nickname 원규")
 	check(player.roleplate_text() == "[워리어]", "Player roleplate shows [워리어]")
@@ -192,6 +266,51 @@ func _run() -> void:
 		check(ResourceLoader.exists(path) and load(path) is Texture2D, "SD sprite texture loads: %s" % sprite_name)
 	var player_base_tex = load("res://assets/sprites/base_warrior_male.png")
 	check(player_base_tex != null and player_base_tex.get_size() == Vector2(128.0, 128.0), "Player base sprite is 128x128")
+
+	# --- 헤어 팔레트 재칠 — 갈색/흰색 머리에 검은 머리 광택이 섞이지 않는다 ---
+	for hair_sprite in ["hair_m_shortcut", "hair_m_buzz", "hair_m_perm", "hair_m_part", "hair_f_bob", "hair_f_long", "hair_f_ponytail", "hair_f_wave"]:
+		for color_id in ["black", "brown", "white"]:
+			var recolored: Texture2D = HairTint.texture_for(load("res://assets/sprites/%s.png" % hair_sprite), hair_sprite, color_id)
+			check(recolored != null and recolored.get_size() == Vector2(128.0, 128.0), "HairTint builds 128x128 texture for %s / %s" % [hair_sprite, color_id])
+	var black_stats: Dictionary = _hair_recolor_stats("hair_m_shortcut", "black")
+	var brown_stats: Dictionary = _hair_recolor_stats("hair_m_shortcut", "brown")
+	var brown_long_stats: Dictionary = _hair_recolor_stats("hair_f_long", "brown")
+	var white_stats: Dictionary = _hair_recolor_stats("hair_f_long", "white")
+	var white_short_stats: Dictionary = _hair_recolor_stats("hair_m_perm", "white")
+	check(black_stats.get("highlight_n", 0) > 0 and black_stats.get("base_n", 0) > 0, "Black hair recolor sampled highlight and base pixels")
+	# 검은색: 칠흑 기본 + 은은한 차가운 짙은 회색 하이라이트
+	var blk_hl: Vector3 = black_stats.get("highlight", Vector3.ZERO)
+	var blk_base: Vector3 = black_stats.get("base", Vector3.ZERO)
+	check(blk_base.x < 0.30 and blk_base.z < 0.40, "Black hair base stays crisp dark (%s)" % str(blk_base))
+	check(blk_hl.z > blk_hl.x and maxf(blk_hl.x, maxf(blk_hl.y, blk_hl.z)) < 0.60, "Black hair highlight is a subtle cool dark gray (%s)" % str(blk_hl))
+	check(_luma3(blk_hl) > _luma3(blk_base) + 0.05, "Black hair highlight is slightly brighter than its base")
+	# 갈색: 따뜻한 밤색 기본 + 캐러멜빛 밝은 하이라이트, 검은 픽셀 없음
+	for bstats in [brown_stats, brown_long_stats]:
+		var br_hl: Vector3 = bstats.get("highlight", Vector3.ZERO)
+		var br_base: Vector3 = bstats.get("base", Vector3.ZERO)
+		check(br_base.x > 0.55 and br_base.x > br_base.y and br_base.y > br_base.z and br_base.z < 0.30, "Brown hair base is warm chestnut (%s)" % str(br_base))
+		check(br_hl.x > 0.85 and br_hl.y > 0.55 and br_hl.z < 0.55 and br_hl.x > br_hl.y and br_hl.y > br_hl.z, "Brown hair highlight is bright warm caramel, not dark (%s)" % str(br_hl))
+		check(_luma3(br_hl) > _luma3(br_base) + 0.20, "Brown hair highlight is clearly brighter than the base")
+		check(int(bstats.get("black_px", -1)) == 0 and float(bstats.get("min_channel", 0.0)) > 0.04, "Brown hair has no black-looking pixels (min channel %.2f)" % float(bstats.get("min_channel", 0.0)))
+	# 흰색/회색: 깨끗한 은회색 기본 + 밝은 흰 하이라이트, 검은 픽셀 없음
+	for wstats in [white_stats, white_short_stats]:
+		var wh_hl: Vector3 = wstats.get("highlight", Vector3.ZERO)
+		var wh_base: Vector3 = wstats.get("base", Vector3.ZERO)
+		check(wh_hl.x > 0.95 and wh_hl.y > 0.95 and wh_hl.z > 0.95, "White hair highlight is bright white/silver (%s)" % str(wh_hl))
+		check(wh_base.x > 0.75 and wh_base.y > 0.75 and wh_base.z > 0.75 and (wh_base.z - wh_base.x) < 0.15, "White hair base is clean silver-gray (%s)" % str(wh_base))
+		check(_luma3(wh_hl) > _luma3(wh_base) + 0.03, "White hair highlight is brighter than its base")
+		check(int(wstats.get("black_px", -1)) == 0 and float(wstats.get("min_channel", 0.0)) > 0.30, "White hair has no black-looking pixels (min channel %.2f)" % float(wstats.get("min_channel", 0.0)))
+	# CharacterPreview 도 같은 재칠 텍스처를 쓴다
+	var preview_script = load("res://scripts/CharacterPreview.gd")
+	var preview_check = preview_script.new()
+	preview_check.visible = false
+	preview_check.gender = "male"
+	preview_check.hair_style = "short_cut"
+	preview_check.hair_color = "white"
+	root.add_child(preview_check)
+	check(preview_check.hair_texture() == HairTint.texture_for(load("res://assets/sprites/hair_m_shortcut.png"), "hair_m_shortcut", "white"), "CharacterPreview uses the HairTint white palette texture")
+	preview_check.queue_free()
+	await _wait(1)
 
 	# =====================================================================
 	# 3) HUD — 이름 · Lv.1 · HP/MP · 골드 · ← 캐릭터 선택 · 사이드 버튼
@@ -348,6 +467,11 @@ func _run() -> void:
 	Input.parse_input_event(down)
 	await _wait(2)
 	check(joystick.active, "Touching the left-bottom quadrant activates the joystick")
+	# 터치 지점 정확도 — 조이스틱 그래픽 중심(_origin)이 손가락이 닿은 화면 좌표에 그대로 있어야 한다.
+	var joy_xform: Transform2D = joystick.get_global_transform()
+	var origin_global: Vector2 = joy_xform * joystick._origin
+	check(origin_global.distance_to(touch_start) <= 1.0, "Joystick graphic origin sits at the touch point, not above it (origin=%s touch=%s)" % [str(origin_global), str(touch_start)])
+	check(joystick._origin.is_equal_approx(touch_start - joy_rect.position), "Joystick _origin is stored in control-local coordinates (%s)" % str(joystick._origin))
 	var drag := InputEventScreenDrag.new()
 	drag.index = 0
 	drag.position = Vector2(120.0, 810.0)
@@ -355,6 +479,9 @@ func _run() -> void:
 	Input.parse_input_event(drag)
 	await _wait(3)
 	check(joystick.direction.y < -0.3 and absf(joystick.direction.x) < 0.2, "Dragging up gives an upward joystick direction (%s)" % str(joystick.direction))
+	var knob_global: Vector2 = joy_xform * joystick._knob
+	var expected_knob_global: Vector2 = touch_start + Vector2(0.0, -VirtualJoystick.STICK_RADIUS)
+	check(knob_global.distance_to(expected_knob_global) <= 1.0, "Joystick knob clamps toward the finger at STICK_RADIUS (%s vs %s)" % [str(knob_global), str(expected_knob_global)])
 	var walked := false
 	for i in range(240):
 		await process_frame
@@ -453,6 +580,36 @@ func _run() -> void:
 	joystick.set_direction(Vector2(1.0, 0.0))
 	joystick.reset()
 	check(not joystick.active and joystick.direction == Vector2.ZERO, "reset() clears active state and direction")
+
+	# 6-c) VirtualJoystick._gui_input 단위 검증 — _gui_input 의 좌표는 이미 로컬 좌표다.
+	#      터치 (x, y) 를 넣으면 _origin 이 정확히 (x, y) 여야 하고, make_input_local 을 또 태우면 안 된다.
+	var js := VirtualJoystick.new()
+	js.position = Vector2(0.0, 640.0)
+	js.size = Vector2(360.0, 458.0)
+	root.add_child(js)
+	await _wait(1)
+	var local_touch := InputEventScreenTouch.new()
+	local_touch.index = 0
+	local_touch.position = Vector2(137.0, 211.0)
+	local_touch.pressed = true
+	js._gui_input(local_touch)
+	check(js.active and js._origin == Vector2(137.0, 211.0), "VirtualJoystick._gui_input places _origin at the local touch (x, y) (%s)" % str(js._origin))
+	check(not js._origin.is_equal_approx(Vector2(137.0, 211.0 - 640.0)), "VirtualJoystick._gui_input does not shift the origin upward by global_position.y")
+	var local_drag := InputEventScreenDrag.new()
+	local_drag.index = 0
+	local_drag.position = Vector2(137.0, 150.0)
+	local_drag.relative = Vector2(0.0, -61.0)
+	js._gui_input(local_drag)
+	check(js.direction == Vector2(0.0, -1.0), "VirtualJoystick._gui_input drag steers toward the local finger position (%s)" % str(js.direction))
+	check(js._knob == Vector2(137.0, 150.0), "VirtualJoystick._gui_input knob follows the local drag position (%s)" % str(js._knob))
+	var local_up := InputEventScreenTouch.new()
+	local_up.index = 0
+	local_up.position = Vector2(137.0, 150.0)
+	local_up.pressed = false
+	js._gui_input(local_up)
+	check(not js.active and js.direction == Vector2.ZERO, "VirtualJoystick._gui_input release ends the touch")
+	js.queue_free()
+	await _wait(2)
 	# 플레이어를 시작 위치로 복귀
 	player.position = Vector2(800.0, 1078.0)
 	await _wait(2)
@@ -476,7 +633,7 @@ func _run() -> void:
 	chat_edit.release_focus()
 
 	# =====================================================================
-	# 8) 가방/장비 모달 (〈아이모〉 스타일 9칸 장비 + 가방)
+	# 8) 가방/장비 모달 (〈아이모〉 스타일 9칸 장비 + 8×4 = 32칸 아이콘 가방 + 아이템 정보 패널)
 	# =====================================================================
 	await _tap_control(bag_button)
 	var bag_modal: Control = _find(town, "BagModal")
@@ -490,38 +647,248 @@ func _run() -> void:
 	check(equip_slots[3].text.contains("상의") and equip_slots[3].text.contains("수련생 상의"), "Top slot shows equipped 수련생 상의")
 	check(equip_slots[6].text.contains("신발") and equip_slots[6].text.contains("가죽 신발"), "Shoes slot shows equipped 가죽 신발")
 	check(equip_slots[2].text.contains("—"), "Empty hat slot shows —")
+	# 장비 칸 아이콘
+	var weapon_icon: TextureRect = equip_slots[0].get_node_or_null("EquipIcon_weapon") as TextureRect
+	check(weapon_icon != null and weapon_icon.visible and weapon_icon.texture != null, "Weapon equip slot shows an item icon")
+	check(weapon_icon != null and weapon_icon.texture == ItemIcon.texture_for("starter_sword", 30), "Weapon equip slot icon matches 견습생의 검 icon texture")
+	var hat_icon: TextureRect = equip_slots[2].get_node_or_null("EquipIcon_hat") as TextureRect
+	check(hat_icon != null and not hat_icon.visible, "Empty hat slot hides its item icon")
 	var bag_portrait = _find(town, "BagPortrait")
 	check(bag_portrait != null and bag_portrait.base_sprite_name() == "base_warrior_male" and bag_portrait.hair_sprite_name() == "hair_m_shortcut", "Inventory modal center portrait layers the player's SD sprite")
 	var bag_gold_label: Label = _find(town, "BagGoldLabel")
 	check(bag_gold_label != null and bag_gold_label.text.contains("5,000"), "Inventory modal gold shows 5,000 G (%s)" % (bag_gold_label.text if bag_gold_label != null else "<null>"))
+	var bag_count_label: Label = _find(town, "BagCountLabel")
+	check(bag_count_label != null and bag_count_label.text == "가방 4/32", "Bag capacity label shows 가방 4/32 (%s)" % (bag_count_label.text if bag_count_label != null else "<null>"))
 	var bag_items_grid: GridContainer = _find(town, "BagItemsGrid")
 	check(bag_items_grid != null, "Bag items grid exists")
-	check(bag_items_grid.get_child_count() == gs.active_inventory().size(), "Bag grid lists every inventory item (%d)" % bag_items_grid.get_child_count())
-	var bag_texts: Array = []
+	check(bag_items_grid.columns == 8, "Bag grid uses 8 columns (8×4 inventory) (got %d)" % (bag_items_grid.columns if bag_items_grid != null else -1))
+	var bag_scroll: ScrollContainer = _find(town, "BagScroll")
+	check(bag_scroll != null and bag_scroll.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED, "BagScroll disables horizontal scrolling")
+	# 32칸(사용 중 4 + 빈 칸 28) + 32칸 끝의 캐시 확장 자리 1 = 33
+	check(bag_items_grid.get_child_count() == 33, "Bag grid renders 32 unlocked slots + expansion slot (got %d)" % bag_items_grid.get_child_count())
+	var occupied_slots: int = 0
+	var empty_slots: int = 0
+	var grid_expand_slot: Button = null
 	for child in bag_items_grid.get_children():
-		bag_texts.append(child.text)
-	var bag_joined: String = "\n".join(bag_texts)
-	check(bag_joined.contains("체력 물약 x5"), "Bag shows 체력 물약 x5")
-	check(bag_joined.contains("마력 물약 x3"), "Bag shows 마력 물약 x3")
-	check(bag_joined.contains("무쇠 장갑"), "Bag shows 무쇠 장갑")
-	check(bag_joined.contains("천 모자"), "Bag shows 천 모자")
+		var child_name: String = str(child.name)
+		if child_name.begins_with("BagItemButton_"):
+			occupied_slots += 1
+		elif child_name.begins_with("BagEmptySlot_"):
+			empty_slots += 1
+		elif child_name == "BagExpandSlot":
+			grid_expand_slot = child
+	check(occupied_slots == gs.active_inventory().size(), "Bag grid has one slot per inventory entry (%d)" % occupied_slots)
+	check(empty_slots == 28, "Bag grid draws 28 subtle empty square slots (got %d)" % empty_slots)
+	check(grid_expand_slot != null and grid_expand_slot.visible, "Bag expansion slot sits right after slot 32 in the grid")
+	var first_slot: Control = bag_items_grid.get_child(0)
+	check(first_slot.size.x >= 64.0 and first_slot.size.x <= 76.0 and absf(first_slot.size.x - first_slot.size.y) <= 2.0, "Bag slot is a compact square (~70x70) (got %s)" % str(first_slot.size))
+	check(bag_items_grid.size.x + 16.0 <= bag_scroll.size.x, "8-column grid fits inside BagScroll width with room for a vertical scrollbar (%s vs %s)" % [str(bag_items_grid.size), str(bag_scroll.size)])
+	check(bag_items_grid.get_child(7).position.y == first_slot.position.y and bag_items_grid.get_child(8).position.y > first_slot.position.y, "Bag grid lays out 8 square slots per row")
 
-	# 가방 아이템 터치 → 장착 → 장비 칸 터치 → 해제
+	# 아이콘 · 이름 · 수량 배지 — 소모품만 xN 배지, 장비는 배지 없음 (x1 금지)
+	var bag_joined: String = _bag_grid_texts(bag_items_grid)
+	check(bag_joined.contains("체력 물약"), "Bag shows 체력 물약 slot")
+	check(bag_joined.contains("마력 물약"), "Bag shows 마력 물약 slot")
+	check(bag_joined.contains("무쇠 장갑"), "Bag shows 무쇠 장갑 slot")
+	check(bag_joined.contains("천 모자"), "Bag shows 천 모자 slot")
+	var hp_uid: int = -1
+	var mp_uid: int = -1
 	var glove_uid: int = -1
+	var hat_uid: int = -1
 	for item in gs.active_inventory():
-		if str(item.get("id", "")) == "iron_glove":
-			glove_uid = int(item.get("uid", -1))
-	check(glove_uid > 0, "무쇠 장갑 uid found")
+		match str(item.get("id", "")):
+			"potion_hp": hp_uid = int(item.get("uid", -1))
+			"potion_mp": mp_uid = int(item.get("uid", -1))
+			"iron_glove": glove_uid = int(item.get("uid", -1))
+			"cloth_hat": hat_uid = int(item.get("uid", -1))
+	check(hp_uid > 0 and mp_uid > 0 and glove_uid > 0 and hat_uid > 0, "Starter bag uids found")
+	var hp_button: Button = _find(town, "BagItemButton_%d" % hp_uid)
+	var hp_icon: TextureRect = _find(town, "BagItemIcon_%d" % hp_uid)
+	var hp_count: Label = _find(town, "BagItemCount_%d" % hp_uid)
+	check(hp_icon != null and hp_icon.texture != null and hp_icon.texture == ItemIcon.texture_for("potion_hp", 42), "체력 물약 slot has its red potion icon texture")
+	check(hp_count != null and hp_count.visible and hp_count.text == "x5", "체력 물약 slot shows quantity badge x5 (%s)" % (hp_count.text if hp_count != null else "<null>"))
+	var mp_count: Label = _find(town, "BagItemCount_%d" % mp_uid)
+	check(mp_count != null and mp_count.visible and mp_count.text == "x3", "마력 물약 slot shows quantity badge x3")
 	var glove_button: Button = _find(town, "BagItemButton_%d" % glove_uid)
-	check(glove_button != null, "Bag item button for 무쇠 장갑 exists")
+	var glove_icon: TextureRect = _find(town, "BagItemIcon_%d" % glove_uid)
+	check(glove_icon != null and glove_icon.texture != null and glove_icon.texture == ItemIcon.texture_for("iron_glove", 42), "무쇠 장갑 slot has its gauntlet icon texture")
+	check(glove_button.find_child("BagItemCount_%d" % glove_uid, true, false) == null, "Equipment slot has no quantity badge (never x1)")
+	check(_find(town, "BagItemCount_%d" % hat_uid) == null, "천 모자 equipment slot has no quantity badge")
+	# 모든 아이템 아이콘이 그려져 있다 — ITEM_INFO 전종
+	for item_id in gs.ITEM_INFO.keys():
+		var icon_img: Image = ItemIcon.texture_for(str(item_id), 16).get_image()
+		var opaque_px: int = 0
+		for y in range(16):
+			for x in range(16):
+				if icon_img.get_pixel(x, y).a > 0.0:
+					opaque_px += 1
+		check(opaque_px >= 40, "ItemIcon has pixel art for %s (%d opaque px)" % [str(item_id), opaque_px])
+	check(ItemIcon.texture_for("unknown_item_xyz", 16).get_image().get_pixel(8, 8).a > 0.0, "Unknown item falls back to the misc pouch icon")
+
+	# 아이템을 누르면 바로 장착하지 않고 정보 패널이 뜬다 — [장착하기] 로 장착
+	var info_panel: PanelContainer = _find(town, "BagItemInfoPanel")
+	check(info_panel != null and not info_panel.visible, "Item info panel starts hidden")
+	_check_tappable(glove_button, "BagItemButton (무쇠 장갑)")
 	await _tap_control(glove_button)
 	var eq_now: Dictionary = gs.active_equipment()
-	check(eq_now.get("glove") != null and str(eq_now["glove"].get("id", "")) == "iron_glove", "Tapping 무쇠 장갑 in bag equips it to the glove slot")
-	check(equip_slots[5].text.contains("무쇠 장갑"), "Glove slot now shows 무쇠 장갑")
-	await _tap_control(equip_slots[5])
+	check(eq_now.get("glove") == null, "Tapping a bag item only selects it — does not equip immediately")
+	check(gs.find_item_index(gs.active_inventory(), glove_uid) >= 0, "무쇠 장갑 stays in the bag until 장착하기 is pressed")
+	info_panel = _find(town, "BagItemInfoPanel")
+	check(info_panel != null and info_panel.visible, "Tapping a bag item opens the item info panel")
+	var bag_panel: Control = bag_modal.find_child("Panel", true, false) as Control
+	var bag_panel_rect: Rect2 = bag_panel.get_global_rect()
+	check(bag_panel_rect.position.x >= 0.0 and bag_panel_rect.position.y >= 0.0 and bag_panel_rect.end.x <= 720.5 and bag_panel_rect.end.y <= 1280.5, "Bag modal with item info panel fits inside 720x1280 (%s)" % str(bag_panel_rect))
+	var info_name: Label = _find(town, "BagInfoNameLabel")
+	var info_tier: Label = _find(town, "BagInfoTierLabel")
+	var info_type: Label = _find(town, "BagInfoTypeLabel")
+	var info_stats: Label = _find(town, "BagInfoStatsLabel")
+	var info_qty: Label = _find(town, "BagInfoQtyLabel")
+	var info_desc: Label = _find(town, "BagInfoDescLabel")
+	var info_icon: TextureRect = _find(town, "BagInfoIcon")
+	var info_action: Button = _find(town, "BagInfoActionButton")
+	var info_close: Button = _find(town, "BagInfoCloseButton")
+	check(info_name != null and info_name.text == "무쇠 장갑", "Info panel shows item name 무쇠 장갑 (%s)" % (info_name.text if info_name != null else "<null>"))
+	check(info_tier != null and info_tier.text.contains("일반"), "Info panel shows tier 일반 (%s)" % (info_tier.text if info_tier != null else "<null>"))
+	check(info_type != null and info_type.text.contains("장갑"), "Info panel shows slot type 장갑 (%s)" % (info_type.text if info_type != null else "<null>"))
+	check(info_stats != null and info_stats.text.contains("방어 +2"), "Info panel shows effect 방어 +2 (%s)" % (info_stats.text if info_stats != null else "<null>"))
+	check(info_qty == null or not info_qty.visible, "Info panel hides quantity line for equipment")
+	check(info_desc != null and info_desc.text.contains("무쇠"), "Info panel shows item description (%s)" % (info_desc.text if info_desc != null else "<null>"))
+	check(info_icon != null and info_icon.texture == ItemIcon.texture_for("iron_glove", 72), "Info panel shows the item icon")
+	check(info_action != null and info_action.text == "장착하기" and not info_action.disabled, "Info panel shows enabled [장착하기] action for equipment")
+	check(info_close != null and info_close.text == "닫기", "Info panel has [닫기] button")
+	_check_tappable(info_action, "BagInfoActionButton")
+	_check_tappable(info_close, "BagInfoCloseButton")
+	var selected_slot_btn: Button = _find(town, "BagItemButton_%d" % glove_uid)
+	var selected_slot_style: StyleBoxFlat = selected_slot_btn.get_theme_stylebox("normal") as StyleBoxFlat
+	check(selected_slot_style != null and selected_slot_style.border_width_left == 4, "Selected bag slot is highlighted with a thick gold border")
+	await _tap_control(info_action)
 	eq_now = gs.active_equipment()
-	check(eq_now.get("glove") == null, "Tapping the glove slot unequips it back to the bag")
+	check(eq_now.get("glove") != null and str(eq_now["glove"].get("id", "")) == "iron_glove", "Pressing [장착하기] equips 무쇠 장갑 to the glove slot")
+	check(gs.find_item_index(gs.active_inventory(), glove_uid) < 0, "Equipped 무쇠 장갑 left the bag")
+	check(equip_slots[5].text.contains("무쇠 장갑"), "Glove slot now shows 무쇠 장갑")
+	var glove_equip_icon: TextureRect = equip_slots[5].get_node_or_null("EquipIcon_glove") as TextureRect
+	check(glove_equip_icon != null and glove_equip_icon.visible and glove_equip_icon.texture == ItemIcon.texture_for("iron_glove", 30), "Glove equip slot now shows the gauntlet icon")
+	check(not info_panel.visible, "Info panel closes after equipping")
+
+	# 착용 칸 터치 → 정보 패널 + [장착 해제]
+	await _tap_control(equip_slots[5])
+	check(info_panel.visible, "Tapping an equipped slot opens its info panel instead of unequipping immediately")
+	eq_now = gs.active_equipment()
+	check(eq_now.get("glove") != null, "Equipped item stays equipped while inspecting")
+	info_action = _find(town, "BagInfoActionButton")
+	check(info_action.text == "장착 해제" and not info_action.disabled, "Equipped item info panel offers [장착 해제]")
+	var selected_eq_style: StyleBoxFlat = equip_slots[5].get_theme_stylebox("normal") as StyleBoxFlat
+	check(selected_eq_style != null and selected_eq_style.border_width_left == 3, "Selected equipped slot is highlighted")
+	await _tap_control(info_action)
+	eq_now = gs.active_equipment()
+	check(eq_now.get("glove") == null, "Pressing [장착 해제] unequips the glove back to the bag")
 	check(gs.find_item_index(gs.active_inventory(), glove_uid) >= 0, "Unequipped 무쇠 장갑 returns to the bag with the same uid")
+	check(not info_panel.visible, "Info panel closes after unequipping")
+
+	# 소모품: 정보 패널 → [사용하기] → HP 회복 + 수량 감소
+	var character: Dictionary = gs.active_character()
+	character["hp"] = 120
+	town._refresh_hud()
+	hp_button = _find(town, "BagItemButton_%d" % hp_uid)
+	check(hp_button != null, "체력 물약 slot button exists in the rebuilt grid")
+	await _tap_control(hp_button)
+	info_name = _find(town, "BagInfoNameLabel")
+	info_stats = _find(town, "BagInfoStatsLabel")
+	info_qty = _find(town, "BagInfoQtyLabel")
+	info_action = _find(town, "BagInfoActionButton")
+	check(info_panel.visible, "Tapping 체력 물약 opens the info panel")
+	check(info_name.text.contains("체력 물약"), "Potion info panel shows 체력 물약 (%s)" % info_name.text)
+	check(info_stats.text.contains("HP 50 회복"), "Potion info panel shows HP 50 회복")
+	check(info_qty.visible and info_qty.text.contains("보유 수량: 5개"), "Potion info panel shows 보유 수량: 5개 (%s)" % info_qty.text)
+	check(info_action.text == "사용하기" and not info_action.disabled, "Potion info panel offers [사용하기]")
+	var hp_after_select: int = int(gs.active_character().get("hp", 0))
+	var hp_count_after_select: int = int((_find(town, "BagItemCount_%d" % hp_uid) as Label).text.trim_prefix("x"))
+	check(hp_after_select == 120 and hp_count_after_select == 5, "Selecting a potion does not consume it yet (hp=%d, x%d)" % [hp_after_select, hp_count_after_select])
+	await _tap_control(info_action)
+	check(int(gs.active_character().get("hp", 0)) == 170, "Pressing [사용하기] restores HP 50 (120 → 170, got %d)" % int(gs.active_character().get("hp", 0)))
+	var hp_count_label: Label = _find(town, "BagItemCount_%d" % hp_uid)
+	check(hp_count_label != null and hp_count_label.text == "x4", "Potion stack count drops to x4 (%s)" % (hp_count_label.text if hp_count_label != null else "<null>"))
+	check(hp_label.text == "170/220", "HUD HP label updates after using a potion (%s)" % hp_label.text)
+	check(chat_log.text.contains("체력 물약") and chat_log.text.contains("HP +50"), "Chat log records potion use with HP +50")
+	check(info_qty.text.contains("보유 수량: 4개"), "Info panel quantity updates to 4개 (%s)" % info_qty.text)
+	info_close = _find(town, "BagInfoCloseButton")
+	await _tap_control(info_close)
+	check(not info_panel.visible, "Info panel [닫기] closes the panel")
+
+	# 다른 직업 장비는 정보 패널의 [장착하기] 가 비활성화되고 안내가 뜬다
+	check(gs.grant_item("starter_bow", 1), "grant_item(starter_bow) for the class-lock check")
+	var bow_uid: int = -1
+	for item in gs.active_inventory():
+		if str(item.get("id", "")) == "starter_bow":
+			bow_uid = int(item.get("uid", -1))
+	town._refresh_bag_modal()
+	await _wait(2)
+	await _tap_control(_find(town, "BagItemButton_%d" % bow_uid))
+	info_action = _find(town, "BagInfoActionButton")
+	var info_status: Label = _find(town, "BagInfoStatusLabel")
+	check(info_action.text == "장착하기" and info_action.disabled, "Class-locked equipment disables [장착하기] in the info panel")
+	check(info_status.text.contains("착용할 수 없습니다"), "Class-locked equipment shows a warning in the info panel (%s)" % info_status.text)
+	await _tap_control(_find(town, "BagInfoCloseButton"))
+	gs.remove_item_by_uid(gs.active_inventory(), bow_uid)
+	town._refresh_bag_modal()
+	await _wait(2)
+
+	# 장비 낱개 중복 — 똑같은 장비를 두 개 얻으면 스택되지 않고 가방 두 칸을 차지 / 소모품은 스택
+	var inv_size_before: int = gs.active_inventory().size()
+	check(gs.grant_item("iron_glove", 1), "grant_item(iron_glove) succeeds")
+	check(gs.grant_item("iron_glove", 1), "grant_item(iron_glove) second copy succeeds")
+	check(gs.active_inventory().size() == inv_size_before + 2, "Two identical equipment items occupy two separate bag entries (%d → %d)" % [inv_size_before, gs.active_inventory().size()])
+	var glove_uids: Array = []
+	for item in gs.active_inventory():
+		if str(item.get("id", "")) == "iron_glove":
+			glove_uids.append(int(item.get("uid", 0)))
+	check(glove_uids.size() == 3 and glove_uids.size() == _unique_count(glove_uids), "Every iron_glove copy has its own unique uid (%s)" % str(glove_uids))
+	check(gs.grant_item("potion_hp", 2), "grant_item(potion_hp, 2) succeeds")
+	var hp_stack_count: int = 0
+	var hp_stacks: int = 0
+	for item in gs.active_inventory():
+		if str(item.get("id", "")) == "potion_hp":
+			hp_stacks += 1
+			hp_stack_count = int(item.get("count", 0))
+	check(hp_stacks == 1 and hp_stack_count == 6, "Potions stack into a single entry (x6) (stacks=%d count=%d)" % [hp_stacks, hp_stack_count])
+	town._refresh_bag_modal()
+	check(bag_items_grid.get_child_count() == 33, "Bag grid still shows 32 slots + expand (%d)" % bag_items_grid.get_child_count())
+	for uid in glove_uids:
+		var glove_slot_btn: Button = _find(town, "BagItemButton_%d" % int(uid))
+		check(glove_slot_btn != null, "Bag slot exists for iron_glove uid %d" % int(uid))
+		check(glove_slot_btn == null or glove_slot_btn.find_child("BagItemCount_%d" % int(uid), true, false) == null, "iron_glove uid %d slot shows no quantity badge" % int(uid))
+	var hp_badge: Label = _find(town, "BagItemCount_%d" % hp_uid)
+	check(hp_badge != null and hp_badge.text == "x6", "체력 물약 slot shows updated x6 badge after stacking (%s)" % (hp_badge.text if hp_badge != null else "<null>"))
+
+	# 캐시 가방 확장 자리 — 최대 64칸, 탭하면 안내
+	var expand_button: Button = _find(town, "BagExpandButton")
+	check(expand_button != null and expand_button.visible and expand_button.text.contains("+8칸 확장"), "BagExpandButton labels +8칸 확장 (%s)" % (expand_button.text if expand_button != null else "<null>"))
+	_check_tappable(expand_button, "BagExpandButton")
+	await _tap_control(expand_button)
+	var expand_notice: Label = _find(town, "BagExpandNoticeLabel")
+	check(expand_notice != null and expand_notice.visible, "Tapping the expansion button shows the expansion notice")
+	check(expand_notice != null and expand_notice.text.contains("캐시 상점") and expand_notice.text.contains("최대 64칸"), "Expansion notice mentions cash shop integration and 최대 64칸 (%s)" % (expand_notice.text if expand_notice != null else "<null>"))
+	check(gs.active_bag_capacity() == 32 and gs.DEFAULT_BAG_CAPACITY == 32 and gs.MAX_BAG_CAPACITY == 64, "Bag capacity is 32 by default with MAX_BAG_CAPACITY 64")
+	check(int(gs.active_character().get("bag_capacity", 0)) == 32, "Character stores bag_capacity = 32")
+
+	# 가방 확장 데이터 모델 — 확장되면 칸이 늘고(BagScroll 세로 스크롤), 최대 64칸
+	check(gs.expand_bag_capacity(), "expand_bag_capacity() grows the bag by +8")
+	check(gs.active_bag_capacity() == 40, "Bag capacity becomes 40 (%d)" % gs.active_bag_capacity())
+	town._refresh_bag_modal()
+	check(bag_items_grid.get_child_count() == 41, "Expanded bag grid renders 40 slots + expansion slot (%d)" % bag_items_grid.get_child_count())
+	check(_find(town, "BagEmptySlot_39") != null, "Expanded bag renders slot index 39")
+	check(bag_items_grid.size.y > bag_scroll.size.y, "Expanded bag grid exceeds BagScroll height so it scrolls vertically (%s vs %s)" % [str(bag_items_grid.size), str(bag_scroll.size)])
+	check(bag_scroll.vertical_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED, "BagScroll keeps vertical scrolling enabled")
+	for i in range(3):
+		gs.expand_bag_capacity()
+	check(gs.active_bag_capacity() == 64, "Bag capacity caps at MAX_BAG_CAPACITY 64 (%d)" % gs.active_bag_capacity())
+	check(not gs.expand_bag_capacity(), "expand_bag_capacity() refuses to grow past 64")
+	town._refresh_bag_modal()
+	check(_find(town, "BagExpandSlot") == null and not (_find(town, "BagExpandButton") as Button).visible, "At 64 slots the expansion affordance is hidden")
+	check(bag_items_grid.get_child_count() == 64, "At 64 slots the grid renders 64 squares (%d)" % bag_items_grid.get_child_count())
+	# 원복 (다음 테스트 흐름을 위해 32칸으로)
+	gs.active_character()["bag_capacity"] = gs.DEFAULT_BAG_CAPACITY
+	town._refresh_bag_modal()
 
 	var bag_close_button: Button = _find(town, "BagCloseButton")
 	_check_tappable(bag_close_button, "BagCloseButton")
@@ -572,13 +939,17 @@ func _run() -> void:
 	var buy_potion: Button = _find(town, "ShopBuyButton_potion_hp")
 	check(buy_potion != null and buy_potion.text.contains("체력 물약") and buy_potion.text.contains("80"), "Shop lists 체력 물약 for 80 G")
 	var gold_before_shop: int = gs.active_gold()
+	var potion_count_before: int = 0
+	for item in gs.active_inventory():
+		if str(item.get("id", "")) == "potion_hp":
+			potion_count_before = int(item.get("count", 0))
 	await _tap_control(buy_potion)
 	check(gs.active_gold() == gold_before_shop - 80, "Buying 체력 물약 deducts 80 G (gold=%d)" % gs.active_gold())
 	var potion_count: int = 0
 	for item in gs.active_inventory():
 		if str(item.get("id", "")) == "potion_hp":
 			potion_count = int(item.get("count", 0))
-	check(potion_count == 6, "Purchased 체력 물약 stacks to x6 (got %d)" % potion_count)
+	check(potion_count == potion_count_before + 1, "Purchased 체력 물약 stacks by 1 (x%d → x%d)" % [potion_count_before, potion_count])
 	check(npc_status.text.contains("구매 완료"), "Shop status confirms the purchase (%s)" % npc_status.text)
 	check(gold_label.text.contains("4,920"), "HUD gold counter updates after purchase (%s)" % gold_label.text)
 	await _tap_control(npc_close)
@@ -723,12 +1094,24 @@ func _run() -> void:
 	# 거래 후 가방/장비 모달에도 반영되는지
 	await _tap_control(bag_button)
 	check(bag_modal.visible, "Bag modal reopens after trade")
-	var bag_texts_after: Array = []
-	for child in bag_items_grid.get_children():
-		bag_texts_after.append(child.text)
-	var bag_joined_after: String = "\n".join(bag_texts_after)
+	var bag_joined_after: String = _bag_grid_texts(bag_items_grid)
 	check(bag_joined_after.contains("+3 강철 검"), "Bag modal shows the received +3 강철 검")
-	check(not bag_joined_after.contains("무쇠 장갑"), "Bag modal no longer lists the traded 무쇠 장갑")
+	check(_find(town, "BagItemButton_%d" % glove_uid_2) == null, "Bag modal no longer has the traded 무쇠 장갑 slot (uid %d)" % glove_uid_2)
+	var glove_slots_after: int = 0
+	for child in bag_items_grid.get_children():
+		if child is Button and child.has_meta("item_id") and str(child.get_meta("item_id")) == "iron_glove":
+			glove_slots_after += 1
+	check(glove_slots_after == 2, "The other two separate 무쇠 장갑 copies remain in their own slots (got %d)" % glove_slots_after)
+	var steel_slot_btn: Button = null
+	for child in bag_items_grid.get_children():
+		if child is Button and child.has_meta("item_id") and str(child.get_meta("item_id")) == "steel_sword":
+			steel_slot_btn = child
+	check(steel_slot_btn != null, "Received +3 강철 검 has its own bag slot")
+	check(steel_slot_btn != null and steel_slot_btn.find_child("BagItemCount_%d" % int(steel_slot_btn.get_meta("uid")), true, false) == null, "+3 강철 검 equipment slot has no quantity badge")
+	var steel_enhance: Label = null
+	if steel_slot_btn != null:
+		steel_enhance = steel_slot_btn.find_child("BagItemEnhance_%d" % int(steel_slot_btn.get_meta("uid")), true, false) as Label
+	check(steel_enhance != null and steel_enhance.text == "+3", "+3 강철 검 slot shows only its +3 enhancement badge (%s)" % (steel_enhance.text if steel_enhance != null else "<null>"))
 	check((_find(town, "BagGoldLabel") as Label).text.contains(expected_gold_text), "Bag modal gold reflects the trade")
 	await _tap_control(bag_close_button)
 	check(not bag_modal.visible, "Bag modal closes again")

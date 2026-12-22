@@ -128,6 +128,22 @@ var _bag_hint_label: Label = null
 var _bag_portrait: CharacterPortrait = null
 var _equip_slot_buttons: Array = []
 var _bag_items_grid: GridContainer = null
+var _bag_selected: Dictionary = {}
+var _bag_item_info_panel: PanelContainer = null
+var _bag_info_icon_frame: PanelContainer = null
+var _bag_info_icon: TextureRect = null
+var _bag_info_name_label: Label = null
+var _bag_info_tier_label: Label = null
+var _bag_info_type_label: Label = null
+var _bag_info_stats_label: Label = null
+var _bag_info_qty_label: Label = null
+var _bag_info_desc_label: Label = null
+var _bag_info_status_label: Label = null
+var _bag_info_action_button: Button = null
+var _bag_info_close_button: Button = null
+var _bag_expand_slot: Button = null
+var _bag_expand_button: Button = null
+var _bag_expand_notice_label: Label = null
 
 var _stats_modal: Control = null
 var _stats_close_button: Button = null
@@ -900,6 +916,11 @@ func _close_all_modals() -> void:
 		if overlay != null:
 			overlay.visible = false
 	_open_overlay = null
+	_bag_selected = {}
+	if _bag_item_info_panel != null:
+		_bag_item_info_panel.visible = false
+	if _bag_expand_notice_label != null:
+		_bag_expand_notice_label.visible = false
 	if _joystick != null:
 		# 모달이 열리면 잡고 있던 손가락이 있어도 조이스틱을 완전히 놓은 상태로 되돌린다.
 		_joystick.reset()
@@ -928,7 +949,8 @@ func _build_bag_modal() -> void:
 	_bag_gold_label.name = "BagGoldLabel"
 	_bag_gold_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	gold_row.add_child(_bag_gold_label)
-	_bag_count_label = _make_label("가방 0/24", 18, C_LIGHT_TEXT_DIM)
+	_bag_count_label = _make_label("가방 0/32", 18, C_LIGHT_TEXT_DIM)
+	_bag_count_label.name = "BagCountLabel"
 	gold_row.add_child(_bag_count_label)
 
 	var equip_row := HBoxContainer.new()
@@ -998,48 +1020,333 @@ func _build_bag_modal() -> void:
 	_bag_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	info_col.add_child(_bag_stats_label)
 
-	_bag_hint_label = _make_label("장비를 누르면 장착/해제됩니다.", 14, C_LIGHT_TEXT_DIM)
+	_bag_hint_label = _make_label("아이템을 누르면 정보가 표시됩니다.", 14, C_LIGHT_TEXT_DIM)
 	_bag_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	info_col.add_child(_bag_hint_label)
 
+	var bag_title_row := HBoxContainer.new()
+	bag_title_row.name = "BagTitleRow"
+	bag_title_row.add_theme_constant_override("separation", 8)
+	content.add_child(bag_title_row)
 	var bag_title := _make_label("🎒 가방 아이템", 20, Color(0.14, 0.24, 0.48, 1.0))
-	content.add_child(bag_title)
+	bag_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bag_title_row.add_child(bag_title)
+	# 탭하기 쉬운 캐시 가방 확장 버튼 — 격자 32칸 끝의 확장 자리(BagExpandSlot)와 같은 동작.
+	_bag_expand_button = _make_light_button("BagExpandButton", "🔒 +%d칸 확장 (최대 %d칸)" % [GameSession.BAG_EXPANSION_STEP, GameSession.MAX_BAG_CAPACITY], 14, Vector2(0.0, 36.0))
+	_bag_expand_button.add_theme_color_override("font_color", Color(0.32, 0.38, 0.55, 1.0))
+	_bag_expand_button.pressed.connect(_on_bag_expand_pressed)
+	bag_title_row.add_child(_bag_expand_button)
 
+	# 〈아이모〉 스타일 8×4 = 32칸 정사각형 아이콘 격자. 캐시 확장으로 최대 64칸(8×8)까지 늘어나면
+	# 세로로 스크롤된다.
 	var scroll := ScrollContainer.new()
 	scroll.name = "BagScroll"
-	scroll.custom_minimum_size = Vector2(0.0, 330.0)
+	scroll.custom_minimum_size = Vector2(0.0, 300.0)
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	content.add_child(scroll)
 
 	_bag_items_grid = GridContainer.new()
 	_bag_items_grid.name = "BagItemsGrid"
-	_bag_items_grid.columns = 2
-	_bag_items_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_bag_items_grid.add_theme_constant_override("h_separation", 8)
-	_bag_items_grid.add_theme_constant_override("v_separation", 8)
+	_bag_items_grid.columns = 8
+	_bag_items_grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_bag_items_grid.add_theme_constant_override("h_separation", 5)
+	_bag_items_grid.add_theme_constant_override("v_separation", 5)
 	scroll.add_child(_bag_items_grid)
+
+	_bag_expand_notice_label = _make_label("", 15, Color(0.45, 0.3, 0.08, 1.0))
+	_bag_expand_notice_label.name = "BagExpandNoticeLabel"
+	_bag_expand_notice_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_bag_expand_notice_label.visible = false
+	content.add_child(_bag_expand_notice_label)
+
+	_build_bag_item_info_panel(content)
+
+
+func _build_bag_item_info_panel(parent: VBoxContainer) -> void:
+	_bag_item_info_panel = PanelContainer.new()
+	_bag_item_info_panel.name = "BagItemInfoPanel"
+	_bag_item_info_panel.visible = false
+	_bag_item_info_panel.add_theme_stylebox_override("panel", _stylebox(C_LIGHT_CARD, C_LIGHT_BORDER, 3, 14, 12.0, 10.0))
+	parent.add_child(_bag_item_info_panel)
+
+	var info_box := VBoxContainer.new()
+	info_box.name = "BagItemInfoContent"
+	info_box.add_theme_constant_override("separation", 6)
+	_bag_item_info_panel.add_child(info_box)
+
+	var top_row := HBoxContainer.new()
+	top_row.add_theme_constant_override("separation", 12)
+	info_box.add_child(top_row)
+
+	_bag_info_icon_frame = PanelContainer.new()
+	_bag_info_icon_frame.name = "BagInfoIconFrame"
+	_bag_info_icon_frame.custom_minimum_size = Vector2(84.0, 84.0)
+	_bag_info_icon_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_bag_info_icon_frame.add_theme_stylebox_override("panel", _stylebox(Color(0.94, 0.96, 1.0, 1.0), Color(0.56, 0.64, 0.82, 1.0), 3, 12, 4.0, 4.0))
+	top_row.add_child(_bag_info_icon_frame)
+
+	_bag_info_icon = TextureRect.new()
+	_bag_info_icon.name = "BagInfoIcon"
+	_bag_info_icon.custom_minimum_size = Vector2(72.0, 72.0)
+	_bag_info_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_bag_info_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_bag_info_icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_bag_info_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bag_info_icon_frame.add_child(_bag_info_icon)
+
+	var text_col := VBoxContainer.new()
+	text_col.name = "BagInfoTextCol"
+	text_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text_col.add_theme_constant_override("separation", 2)
+	top_row.add_child(text_col)
+
+	_bag_info_name_label = _make_label("", 23, C_LIGHT_TEXT)
+	_bag_info_name_label.name = "BagInfoNameLabel"
+	_bag_info_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text_col.add_child(_bag_info_name_label)
+
+	_bag_info_tier_label = _make_label("", 15, Color(0.18, 0.28, 0.5, 1.0))
+	_bag_info_tier_label.name = "BagInfoTierLabel"
+	text_col.add_child(_bag_info_tier_label)
+
+	_bag_info_type_label = _make_label("", 15, C_LIGHT_TEXT_DIM)
+	_bag_info_type_label.name = "BagInfoTypeLabel"
+	text_col.add_child(_bag_info_type_label)
+
+	_bag_info_stats_label = _make_label("", 18, Color(0.1, 0.3, 0.55, 1.0))
+	_bag_info_stats_label.name = "BagInfoStatsLabel"
+	_bag_info_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text_col.add_child(_bag_info_stats_label)
+
+	_bag_info_qty_label = _make_label("", 15, C_LIGHT_TEXT)
+	_bag_info_qty_label.name = "BagInfoQtyLabel"
+	text_col.add_child(_bag_info_qty_label)
+
+	_bag_info_desc_label = _make_label("", 14, C_LIGHT_TEXT_DIM)
+	_bag_info_desc_label.name = "BagInfoDescLabel"
+	_bag_info_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info_box.add_child(_bag_info_desc_label)
+
+	_bag_info_status_label = _make_label("", 14, Color(0.75, 0.2, 0.25, 1.0))
+	_bag_info_status_label.name = "BagInfoStatusLabel"
+	_bag_info_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info_box.add_child(_bag_info_status_label)
+
+	var action_row := HBoxContainer.new()
+	action_row.name = "BagInfoActionRow"
+	action_row.add_theme_constant_override("separation", 8)
+	info_box.add_child(action_row)
+
+	_bag_info_action_button = _make_light_button("BagInfoActionButton", "사용하기", 20, Vector2(0.0, 50.0))
+	_bag_info_action_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_bag_info_action_button.add_theme_stylebox_override("normal", _stylebox(Color(0.97, 0.84, 0.4, 1.0), Color(0.72, 0.54, 0.12, 1.0), 2, 12, 10.0, 6.0))
+	_bag_info_action_button.pressed.connect(_on_bag_info_action_pressed)
+	action_row.add_child(_bag_info_action_button)
+
+	_bag_info_close_button = _make_light_button("BagInfoCloseButton", "닫기", 20, Vector2(130.0, 50.0))
+	_bag_info_close_button.pressed.connect(_close_bag_item_info)
+	action_row.add_child(_bag_info_close_button)
+
+
+func _equip_slot_stylebox(bg: Color, border: Color, border_w: int = 2) -> StyleBoxFlat:
+	# 왼쪽에 아이콘 자리(36px)를 비워 두고 글자를 오른쪽에 배치한다.
+	var box: StyleBoxFlat = _stylebox(bg, border, border_w, 10, 4.0, 4.0)
+	box.content_margin_left = 36.0
+	box.content_margin_right = 4.0
+	box.content_margin_top = 3.0
+	box.content_margin_bottom = 3.0
+	return box
 
 
 func _make_equip_slot_button(index: int, min_size: Vector2) -> Button:
 	var slot_key: String = str(GameSession.EQUIP_SLOTS[index])
 	var slot_label: String = str(GameSession.EQUIP_SLOT_LABELS[slot_key])
-	var slot_button: Button = _make_light_button("EquipSlot" + str(index), "%s\n—" % slot_label, 14, min_size)
+	var slot_button: Button = _make_light_button("EquipSlot" + str(index), "%s\n—" % slot_label, 13, min_size)
 	slot_button.set_meta("slot_key", slot_key)
 	slot_button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	slot_button.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	slot_button.add_theme_stylebox_override("normal", _equip_slot_stylebox(C_LIGHT_CARD, Color(0.6, 0.68, 0.84, 1.0), 2))
+	slot_button.add_theme_stylebox_override("hover", _equip_slot_stylebox(Color(1.0, 0.97, 0.86, 1.0), Color(0.9, 0.7, 0.25, 1.0), 2))
+	slot_button.add_theme_stylebox_override("pressed", _equip_slot_stylebox(Color(1.0, 0.93, 0.72, 1.0), Color(0.9, 0.66, 0.2, 1.0), 3))
+	slot_button.add_theme_stylebox_override("disabled", _equip_slot_stylebox(Color(0.86, 0.89, 0.94, 1.0), Color(0.74, 0.78, 0.86, 1.0), 2))
+	slot_button.add_theme_stylebox_override("focus", _equip_slot_stylebox(Color(0, 0, 0, 0), Color(0.9, 0.66, 0.2, 1.0), 3))
+
+	var icon := TextureRect.new()
+	icon.name = "EquipIcon_" + slot_key
+	icon.anchor_left = 0.0
+	icon.anchor_right = 0.0
+	icon.anchor_top = 0.5
+	icon.anchor_bottom = 0.5
+	icon.offset_left = 5.0
+	icon.offset_right = 35.0
+	icon.offset_top = -15.0
+	icon.offset_bottom = 15.0
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon.visible = false
+	slot_button.add_child(icon)
 	slot_button.pressed.connect(_on_equip_slot_pressed.bind(slot_key))
 	return slot_button
 
 
 func _on_bag_pressed() -> void:
+	_bag_selected = {}
+	if _bag_expand_notice_label != null:
+		_bag_expand_notice_label.visible = false
 	_refresh_bag_modal()
 	_show_overlay(_bag_modal)
 
 
 func _clear_container(container: Node) -> void:
-	# 지금 누른 버튼이 시그널 처리 중일 수 있으므로 즉시 분리하지 않고 프레임 끝에 정리한다.
+	# 지금 누른 버튼이 시그널 처리 중일 수 있으므로 트리에서 즉시 떼어 내고(이름 충돌 방지) 프레임 끝에 해제한다.
 	for child in container.get_children():
+		container.remove_child(child)
 		child.queue_free()
+
+
+func _style_bag_slot_button(slot: Button, tier_style: Dictionary, selected: bool) -> void:
+	var bg: Color = tier_style["bg"]
+	var border: Color = tier_style["border"]
+	var radius: int = 8
+	if selected:
+		slot.add_theme_stylebox_override("normal", _stylebox(bg.lightened(0.35), Color(0.94, 0.64, 0.14, 1.0), 4, radius, 2.0, 2.0))
+	else:
+		slot.add_theme_stylebox_override("normal", _stylebox(bg, border, 2, radius, 2.0, 2.0))
+	slot.add_theme_stylebox_override("hover", _stylebox(bg.lightened(0.12), Color(0.94, 0.72, 0.24, 1.0), 3, radius, 2.0, 2.0))
+	slot.add_theme_stylebox_override("pressed", _stylebox(bg.darkened(0.08), Color(0.9, 0.62, 0.16, 1.0), 3, radius, 2.0, 2.0))
+	var focus := _stylebox(Color(0, 0, 0, 0), Color(0.94, 0.64, 0.14, 1.0), 3, radius, 2.0, 2.0)
+	focus.draw_center = false
+	slot.add_theme_stylebox_override("focus", focus)
+
+
+## 8×4 가방 칸 하나 — 도트 아이콘 + 이름 + (겹칠 수 있는 소모품만) 수량 배지.
+func _make_bag_slot_button(item: Dictionary) -> Button:
+	var uid: int = int(item.get("uid", 0))
+	var item_id: String = str(item.get("id", ""))
+	var count: int = int(item.get("count", 1))
+	var info: Dictionary = GameSession.item_info(item_id)
+	var tier: String = str(info.get("tier", "일반"))
+	var tier_style: Dictionary = ItemIcon.tier_style(tier)
+	var stackable: bool = GameSession.is_stackable(item_id)
+	var enhancement: int = 0 if stackable else GameSession.item_enhancement(item_id)
+	var is_selected: bool = str(_bag_selected.get("source", "")) == "bag" and int(_bag_selected.get("uid", -1)) == uid
+
+	var slot := Button.new()
+	slot.name = "BagItemButton_%d" % uid
+	slot.text = ""
+	slot.custom_minimum_size = Vector2(70.0, 70.0)
+	slot.focus_mode = Control.FOCUS_NONE
+	slot.clip_contents = true
+	slot.set_meta("uid", uid)
+	slot.set_meta("item_id", item_id)
+	_style_bag_slot_button(slot, tier_style, is_selected)
+	slot.pressed.connect(_on_bag_item_pressed.bind(uid))
+
+	var content := Control.new()
+	content.name = "SlotContent"
+	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	slot.add_child(content)
+	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var icon := TextureRect.new()
+	icon.name = "BagItemIcon_%d" % uid
+	icon.texture = ItemIcon.texture_for(item_id, 42)
+	icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon.anchor_left = 0.5
+	icon.anchor_right = 0.5
+	icon.anchor_top = 0.0
+	icon.anchor_bottom = 0.0
+	icon.offset_left = -21.0
+	icon.offset_right = 21.0
+	icon.offset_top = 3.0
+	icon.offset_bottom = 45.0
+	content.add_child(icon)
+
+	var name_label := _make_label(GameSession.item_name(item_id), 11, C_LIGHT_TEXT)
+	name_label.name = "BagItemName_%d" % uid
+	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	name_label.clip_text = true
+	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	name_label.anchor_left = 0.0
+	name_label.anchor_right = 1.0
+	name_label.anchor_top = 1.0
+	name_label.anchor_bottom = 1.0
+	name_label.offset_left = 3.0
+	name_label.offset_right = -3.0
+	name_label.offset_top = -21.0
+	name_label.offset_bottom = -2.0
+	content.add_child(name_label)
+
+	if stackable:
+		# 소모품·스택형만 수량 배지(x5)를 표시한다. 장비는 낱개 보관이라 수량 배지를 붙이지 않는다.
+		var count_label := _make_label("x%d" % count, 14, Color(1.0, 0.96, 0.8, 1.0))
+		count_label.name = "BagItemCount_%d" % uid
+		count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		count_label.add_theme_color_override("font_outline_color", Color(0.1, 0.12, 0.22, 1.0))
+		count_label.add_theme_constant_override("outline_size", 6)
+		count_label.anchor_left = 1.0
+		count_label.anchor_right = 1.0
+		count_label.anchor_top = 0.0
+		count_label.anchor_bottom = 0.0
+		count_label.offset_left = -40.0
+		count_label.offset_right = -3.0
+		count_label.offset_top = 1.0
+		count_label.offset_bottom = 20.0
+		content.add_child(count_label)
+	elif enhancement > 0:
+		# 강화 장비는 수량 대신 "+N" 강화 표시만 (x1 같은 수량 표시 없음).
+		var enhance_label := _make_label("+%d" % enhancement, 13, Color(0.72, 0.42, 0.05, 1.0))
+		enhance_label.name = "BagItemEnhance_%d" % uid
+		enhance_label.add_theme_color_override("font_outline_color", Color(1.0, 0.98, 0.9, 0.95))
+		enhance_label.add_theme_constant_override("outline_size", 5)
+		enhance_label.anchor_left = 0.0
+		enhance_label.anchor_right = 0.0
+		enhance_label.anchor_top = 0.0
+		enhance_label.anchor_bottom = 0.0
+		enhance_label.offset_left = 3.0
+		enhance_label.offset_right = 31.0
+		enhance_label.offset_top = 1.0
+		enhance_label.offset_bottom = 19.0
+		content.add_child(enhance_label)
+	return slot
+
+
+func _make_bag_empty_slot() -> PanelContainer:
+	var slot := PanelContainer.new()
+	slot.custom_minimum_size = Vector2(70.0, 70.0)
+	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	slot.add_theme_stylebox_override("panel", _stylebox(Color(0.88, 0.92, 0.97, 0.9), Color(0.68, 0.75, 0.87, 0.9), 2, 8, 0.0, 0.0))
+	return slot
+
+
+## 현재 해금된 마지막 칸 다음에 놓이는 캐시 가방 확장 자리 (+8칸 · 최대 64칸).
+func _make_bag_expand_slot(_unlocked_capacity: int) -> Button:
+	var button: Button = _make_light_button("BagExpandSlot", "🔒\n+%d칸 확장" % GameSession.BAG_EXPANSION_STEP, 11, Vector2(70.0, 70.0))
+	button.focus_mode = Control.FOCUS_NONE
+	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	button.add_theme_color_override("font_color", Color(0.35, 0.4, 0.55, 1.0))
+	button.add_theme_stylebox_override("normal", _stylebox(Color(0.82, 0.86, 0.93, 0.95), Color(0.55, 0.62, 0.78, 1.0), 2, 8, 2.0, 2.0))
+	button.tooltip_text = "가방 확장 (+%d칸 · 최대 %d칸, 캐시 상점)" % [GameSession.BAG_EXPANSION_STEP, GameSession.MAX_BAG_CAPACITY]
+	button.pressed.connect(_on_bag_expand_pressed)
+	return button
+
+
+func _on_bag_expand_pressed() -> void:
+	_bag_selected = {}
+	if _bag_expand_notice_label != null:
+		_bag_expand_notice_label.text = GameSession.BAG_EXPANSION_NOTICE
+		_bag_expand_notice_label.visible = true
+	_append_chat("[시스템] %s" % GameSession.BAG_EXPANSION_NOTICE)
+	# 이 버튼이 격자 안에서 누른 버튼 자체일 수 있으므로(격자 재구축 = 자기 제거) 프레임 끝에 갱신한다.
+	_refresh_bag_modal.call_deferred()
 
 
 func _refresh_bag_modal() -> void:
@@ -1049,6 +1356,8 @@ func _refresh_bag_modal() -> void:
 	if character.is_empty():
 		return
 	var equipment: Dictionary = GameSession.active_equipment()
+	var selected_source: String = str(_bag_selected.get("source", ""))
+	var selected_slot: String = str(_bag_selected.get("slot", ""))
 	for i in range(_equip_slot_buttons.size()):
 		var button: Button = _equip_slot_buttons[i]
 		var slot_key: String = str(button.get_meta("slot_key"))
@@ -1056,55 +1365,159 @@ func _refresh_bag_modal() -> void:
 		var item = equipment.get(slot_key)
 		var equipped: bool = typeof(item) == TYPE_DICTIONARY and not item.is_empty()
 		button.text = "%s\n%s" % [slot_label, GameSession.item_display_name(item) if equipped else "—"]
+		var equip_icon: TextureRect = button.get_node_or_null("EquipIcon_" + slot_key) as TextureRect
 		if equipped:
-			var info: Dictionary = GameSession.item_info(str(item.get("id", "")))
+			var item_id: String = str(item.get("id", ""))
+			var info: Dictionary = GameSession.item_info(item_id)
 			button.add_theme_color_override("font_color", Color(0.18, 0.24, 0.45, 1.0))
-			button.add_theme_stylebox_override("normal", _stylebox(Color(1.0, 0.95, 0.8, 1.0), Color(0.9, 0.68, 0.22, 1.0), 2, 10, 8.0, 6.0))
-			button.tooltip_text = "%s · %s" % [GameSession.item_name(str(item.get("id", ""))), str(info.get("desc", ""))]
+			button.add_theme_color_override("font_hover_color", Color(0.18, 0.24, 0.45, 1.0))
+			button.add_theme_color_override("font_pressed_color", Color(0.18, 0.24, 0.45, 1.0))
+			if selected_source == "equip" and selected_slot == slot_key:
+				button.add_theme_stylebox_override("normal", _equip_slot_stylebox(Color(1.0, 0.93, 0.7, 1.0), Color(0.92, 0.62, 0.12, 1.0), 3))
+			else:
+				button.add_theme_stylebox_override("normal", _equip_slot_stylebox(Color(1.0, 0.96, 0.84, 1.0), Color(0.9, 0.68, 0.22, 1.0), 2))
+			button.tooltip_text = "%s · %s" % [GameSession.item_name(item_id), str(info.get("desc", ""))]
+			if equip_icon != null:
+				equip_icon.texture = ItemIcon.texture_for(item_id, 30)
+				equip_icon.visible = true
 		else:
 			button.add_theme_color_override("font_color", C_LIGHT_TEXT_DIM)
-			button.add_theme_stylebox_override("normal", _stylebox(C_LIGHT_CARD, Color(0.6, 0.68, 0.84, 1.0), 2, 10, 8.0, 6.0))
+			button.add_theme_color_override("font_hover_color", C_LIGHT_TEXT_DIM)
+			button.add_theme_color_override("font_pressed_color", C_LIGHT_TEXT_DIM)
+			button.add_theme_stylebox_override("normal", _equip_slot_stylebox(C_LIGHT_CARD, Color(0.6, 0.68, 0.84, 1.0), 2))
 			button.tooltip_text = ""
+			if equip_icon != null:
+				equip_icon.texture = null
+				equip_icon.visible = false
 
 	var inventory: Array = GameSession.active_inventory()
+	var capacity: int = GameSession.active_bag_capacity()
 	_clear_container(_bag_items_grid)
+	_bag_expand_slot = null
+	var occupied: int = 0
 	for i in range(inventory.size()):
-		var item: Dictionary = inventory[i]
-		var item_id: String = str(item.get("id", ""))
-		var info: Dictionary = GameSession.item_info(item_id)
-		var uid: int = int(item.get("uid", 0))
-		var button: Button = _make_light_button("BagItemButton_%d" % uid, "%s\n%s · %s" % [GameSession.item_display_name(item), str(info.get("tier", "일반")), str(info.get("desc", ""))], 15, Vector2(296.0, 62.0))
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		button.pressed.connect(_on_bag_item_pressed.bind(uid))
-		_bag_items_grid.add_child(button)
+		var item = inventory[i]
+		if typeof(item) != TYPE_DICTIONARY or item.is_empty():
+			continue
+		_bag_items_grid.add_child(_make_bag_slot_button(item))
+		occupied += 1
+	for i in range(occupied, capacity):
+		var empty_slot: PanelContainer = _make_bag_empty_slot()
+		empty_slot.name = "BagEmptySlot_%d" % i
+		_bag_items_grid.add_child(empty_slot)
+	if capacity < GameSession.MAX_BAG_CAPACITY:
+		_bag_expand_slot = _make_bag_expand_slot(capacity)
+		_bag_items_grid.add_child(_bag_expand_slot)
+	if _bag_expand_button != null:
+		_bag_expand_button.visible = capacity < GameSession.MAX_BAG_CAPACITY
 
 	_bag_gold_label.text = "🪙 %s G" % _format_gold(GameSession.active_gold())
-	_bag_count_label.text = "가방 %d/24" % inventory.size()
+	_bag_count_label.text = "가방 %d/%d" % [inventory.size(), capacity]
 	var stats: Dictionary = character.get("stats", {})
 	_bag_stats_label.text = GameSession.stats_summary(stats)
 	if _bag_portrait != null:
 		_bag_portrait.set_character_data(character)
+	_refresh_bag_item_info_panel()
+
+
+## 정보 패널에 표시할 현재 선택 아이템을 찾는다 (가방 아이템 uid 또는 착용 칸).
+func _bag_selected_item() -> Dictionary:
+	var source: String = str(_bag_selected.get("source", ""))
+	if source == "bag":
+		var uid: int = int(_bag_selected.get("uid", -1))
+		var inventory: Array = GameSession.active_inventory()
+		var index: int = GameSession.find_item_index(inventory, uid)
+		if index < 0:
+			return {}
+		var item: Dictionary = inventory[index]
+		var item_id: String = str(item.get("id", ""))
+		return {"source": "bag", "item": item, "info": GameSession.item_info(item_id), "item_id": item_id, "uid": uid}
+	if source == "equip":
+		var slot_key: String = str(_bag_selected.get("slot", ""))
+		var equipped = GameSession.active_equipment().get(slot_key)
+		if typeof(equipped) != TYPE_DICTIONARY or equipped.is_empty():
+			return {}
+		var item_id: String = str(equipped.get("id", ""))
+		return {"source": "equip", "item": equipped, "info": GameSession.item_info(item_id), "item_id": item_id, "slot": slot_key}
+	return {}
+
+
+func _refresh_bag_item_info_panel() -> void:
+	if _bag_item_info_panel == null:
+		return
+	var selected: Dictionary = _bag_selected_item()
+	if selected.is_empty():
+		_bag_selected = {}
+		_bag_item_info_panel.visible = false
+		return
+	var item: Dictionary = selected["item"]
+	var info: Dictionary = selected["info"]
+	var item_id: String = str(selected["item_id"])
+	var source: String = str(selected["source"])
+	var tier: String = str(info.get("tier", "일반"))
+	var tier_style: Dictionary = ItemIcon.tier_style(tier)
+	var stackable: bool = GameSession.is_stackable(item_id)
+	var count: int = int(item.get("count", 1))
+	var enhancement: int = 0 if stackable else GameSession.item_enhancement(item_id)
+	var character: Dictionary = GameSession.active_character()
+
+	_bag_info_icon.texture = ItemIcon.texture_for(item_id, 72)
+	_bag_info_icon_frame.add_theme_stylebox_override("panel", _stylebox(tier_style["bg"], tier_style["border"], 3, 12, 4.0, 4.0))
+	var display_name: String = GameSession.item_name(item_id)
+	if stackable and count > 1:
+		display_name = "%s x%d" % [display_name, count]
+	_bag_info_name_label.text = display_name
+	_bag_info_tier_label.text = "등급 · %s" % tier
+	_bag_info_tier_label.add_theme_color_override("font_color", tier_style["label"])
+	_bag_info_type_label.text = "종류 · %s" % GameSession.item_slot_label(item_id)
+	_bag_info_stats_label.text = str(info.get("desc", ""))
+	if stackable:
+		_bag_info_qty_label.text = "보유 수량: %d개" % count
+		_bag_info_qty_label.visible = true
+	elif enhancement > 0:
+		_bag_info_qty_label.text = "강화 +%d (낱개 보관)" % enhancement
+		_bag_info_qty_label.visible = true
+	else:
+		_bag_info_qty_label.text = ""
+		_bag_info_qty_label.visible = false
+	_bag_info_desc_label.text = str(info.get("flavor", ""))
+	_bag_info_status_label.text = ""
+
+	if source == "equip":
+		_bag_info_action_button.text = "장착 해제"
+		_bag_info_action_button.disabled = false
+	elif stackable:
+		_bag_info_action_button.text = "사용하기"
+		_bag_info_action_button.disabled = false
+	else:
+		_bag_info_action_button.text = "장착하기"
+		var class_id: String = str(character.get("class", ""))
+		var class_blocked: bool = info.has("class") and str(info["class"]) != class_id
+		_bag_info_action_button.disabled = class_blocked
+		if class_blocked:
+			var class_name_text: String = str(GameSession.CLASS_INFO.get(class_id, {}).get("name", ""))
+			_bag_info_status_label.text = "이 직업(%s)은 착용할 수 없습니다." % class_name_text
+	_bag_item_info_panel.visible = true
+
+
+func _close_bag_item_info() -> void:
+	_bag_selected = {}
+	if _bag_item_info_panel != null:
+		_bag_item_info_panel.visible = false
+	_refresh_bag_modal()
 
 
 func _on_bag_item_pressed(uid: int) -> void:
-	var item_index: int = GameSession.find_item_index(GameSession.active_inventory(), uid)
-	if item_index < 0:
+	var inventory: Array = GameSession.active_inventory()
+	if GameSession.find_item_index(inventory, uid) < 0:
 		return
-	var item: Dictionary = GameSession.active_inventory()[item_index]
-	var item_id: String = str(item.get("id", ""))
-	var info: Dictionary = GameSession.item_info(item_id)
-	var display_name: String = GameSession.item_display_name(item)
-	var slot_key: String = str(info.get("slot", ""))
-	if GameSession.EQUIP_SLOTS.has(slot_key):
-		if GameSession.equip_item(uid):
-			_append_chat("[시스템] %s을(를) 장착했습니다." % display_name)
-		else:
-			_append_chat("[시스템] %s은(는) 이 직업이 장착할 수 없습니다." % display_name)
-	else:
-		_append_chat("[시스템] %s은(는) 가방에 보관합니다." % display_name)
-	_refresh_bag_modal()
+	if _bag_expand_notice_label != null:
+		_bag_expand_notice_label.visible = false
+	# 아이템을 누르면 바로 장착/사용하지 않고 정보 패널을 먼저 보여 준다.
+	_bag_selected = {"source": "bag", "uid": uid}
+	_refresh_bag_item_info_panel()
+	# 누른 슬롯 버튼은 격자 재구축 때 제거되므로 시그널 처리 중에는 직접 지우지 않고 다음 프레임에 갱신한다.
+	_refresh_bag_modal.call_deferred()
 
 
 func _on_equip_slot_pressed(slot_key: String) -> void:
@@ -1112,10 +1525,59 @@ func _on_equip_slot_pressed(slot_key: String) -> void:
 	var item = equipment.get(slot_key)
 	if typeof(item) != TYPE_DICTIONARY or item.is_empty():
 		return
-	var display_name: String = GameSession.item_display_name(item)
-	if GameSession.unequip_slot(slot_key):
-		_append_chat("[시스템] %s을(를) 가방에 넣었습니다." % display_name)
+	if _bag_expand_notice_label != null:
+		_bag_expand_notice_label.visible = false
+	# 착용 중인 장비도 바로 해제하지 않고 정보 패널(+[장착 해제] 버튼)을 먼저 보여 준다.
+	_bag_selected = {"source": "equip", "slot": slot_key}
 	_refresh_bag_modal()
+
+
+func _on_bag_info_action_pressed() -> void:
+	var selected: Dictionary = _bag_selected_item()
+	if selected.is_empty():
+		_close_bag_item_info()
+		return
+	var item: Dictionary = selected["item"]
+	var item_id: String = str(selected["item_id"])
+	var source: String = str(selected["source"])
+	var display_name: String = GameSession.item_display_name(item)
+	if source == "equip":
+		var slot_key: String = str(selected["slot"])
+		if GameSession.unequip_slot(slot_key):
+			_append_chat("[시스템] %s을(를) 가방에 넣었습니다." % display_name)
+		_close_bag_item_info()
+		return
+	if GameSession.is_stackable(item_id):
+		var uid: int = int(selected["uid"])
+		var result: Dictionary = GameSession.use_item(uid)
+		if bool(result.get("ok", false)):
+			var restored_parts: Array = []
+			if int(result.get("restored_hp", 0)) > 0:
+				restored_parts.append("HP +%d" % int(result["restored_hp"]))
+			if int(result.get("restored_mp", 0)) > 0:
+				restored_parts.append("MP +%d" % int(result["restored_mp"]))
+			var detail: String = " · ".join(restored_parts)
+			var remaining: int = int(result.get("remaining", 0))
+			var msg: String = "[시스템] %s을(를) 사용했습니다." % str(result.get("name", item_id))
+			if detail != "":
+				msg += " (%s)" % detail
+			if remaining > 0:
+				msg += " 남은 수량 x%d" % remaining
+			_append_chat(msg)
+			_refresh_hud()
+			if remaining <= 0:
+				_bag_selected = {}
+			_refresh_bag_modal()
+		else:
+			_bag_info_status_label.text = str(result.get("error", "사용할 수 없습니다."))
+		return
+	var equip_uid: int = int(selected["uid"])
+	if GameSession.equip_item(equip_uid):
+		_append_chat("[시스템] %s을(를) 장착했습니다." % display_name)
+		_bag_selected = {}
+		_refresh_bag_modal()
+	else:
+		_bag_info_status_label.text = "이 직업은 장착할 수 없습니다."
 
 
 # ---------------------------------------------------------------------------
@@ -1731,7 +2193,8 @@ func _on_trade_pick_item(uid: int) -> void:
 	else:
 		_trade_my_uids.append(uid)
 		_trade_status = "제안에 아이템을 올렸습니다."
-	_refresh_trade_modal()
+	# 고르기 목록의 버튼이 자기 자신을 지우는 일이 없도록 다음 프레임에 목록을 갱신한다.
+	_refresh_trade_modal.call_deferred()
 
 
 func _on_trade_lock_pressed() -> void:

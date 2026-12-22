@@ -145,8 +145,17 @@ func hair_sprite_name() -> String:
 
 
 func hair_modulate() -> Color:
+	# 하위 호환용 — 이제는 modulate 곱셈 대신 HairTint 로 팔레트 재칠한다.
 	var tint: Color = GameSession.hair_color_value(hair_color)
 	return Color(minf(tint.r * 1.30, 1.0), minf(tint.g * 1.30, 1.0), minf(tint.b * 1.30, 1.0), 1.0)
+
+
+## 현재 헤어 스타일 + 색상으로 다시 칠한 헤어 오버레이 텍스처.
+func hair_texture() -> Texture2D:
+	var source: Texture2D = _sprite_texture(hair_sprite_name())
+	if source == null:
+		return null
+	return HairTint.texture_for(source, hair_sprite_name(), hair_color)
 
 
 func facing_sign() -> int:
@@ -251,9 +260,9 @@ func _draw() -> void:
 	var base_tex: Texture2D = _sprite_texture(base_sprite_name())
 	if base_tex != null:
 		draw_texture_rect(base_tex, sprite_rect, false)
-	var hair_tex: Texture2D = _sprite_texture(hair_sprite_name())
+	var hair_tex: Texture2D = hair_texture()
 	if hair_tex != null:
-		draw_texture_rect(hair_tex, sprite_rect, false, hair_modulate())
+		draw_texture_rect(hair_tex, sprite_rect, false)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	# 다른 모험가·NPC 위쪽의 은은한 표식 (교류 가능 표시)
