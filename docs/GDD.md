@@ -15,7 +15,7 @@
 | 레퍼런스 | 〈아이모(TWOM)〉 감성(픽셀 아트 · 9칸 장비 · 증발 강화 · 거래소) + 〈혈맹 키우기〉식 구조(평소 싱글 자동사냥/방치 + 시간제 멀티) |
 | 플랫폼 | Android 우선 (Google Play 출시 목표) |
 | 화면 | 세로형(portrait), 4방향 2.5등신 SD 픽셀 캐릭터, 넓은 스크롤 맵 |
-| 엔진 · 빌드 | Unity(2D) + GitHub Actions Android 클라우드 빌드 (`.apk` 테스트 / `.aab` 스토어 제출) |
+| 엔진 · 빌드 | Godot 4.3 (GDScript, Mobile 렌더러) + GitHub Actions Android 클라우드 빌드 (`.apk` 테스트 / `.aab` 스토어 제출) |
 | 저장소 | GitHub `kimwongyu97/KINGrpg` (비공개) |
 | 제작 원칙 | 레퍼런스의 핵심 재미는 가져오되, 이름 · 리소스 · 세부 시스템은 오리지널로 구성 |
 
@@ -210,11 +210,19 @@
 
 ## 12. 기술 · 빌드 계획
 
-- **엔진**: Unity 2D (세로형)
-- **CI/CD**: GitHub Actions Android 클라우드 빌드 → `.apk`(테스트 설치용) / `.aab`(Google Play 제출용)
+- **엔진**: Godot 4.3 (GDScript, 모바일 세로형)
+  - 렌더러: Mobile (`rendering_method="mobile"`)
+  - 화면: 세로형 720×1280 (`canvas_items` 스트레치 · `expand` 종횡비), Android 세로 고정
+  - 에디터: Godot 4.3 (외부 바이너리 에셋 없이 `Control` 노드 기반 UI 로 시작)
+- **빌드 타깃**: Android — 패키지명 `com.kimwongyu.kingrpg`, arm64-v8a + armeabi-v7a
+- **CI/CD**: GitHub Actions Android 클라우드 빌드 (`.github/workflows/build-android.yml`)
+  - `main` 푸시 / 수동 실행(`workflow_dispatch`) 시 자동 빌드
+  - 구성: Ubuntu + JDK 17 + Android SDK(platform 34 · build-tools 34.0.0) + Godot 4.3 + Export Templates + 디버그 키스토어
+  - `godot --headless --export-debug "Android" build/KINGrpg.apk` → `.apk` 아티팩트 업로드 (`KINGrpg-android-debug-apk`)
+  - `.aab`(Google Play 제출용)는 Export Format 을 AAB 로 바꿔 동일 파이프라인에서 빌드 예정
 - **백엔드**: 시간제 멀티(필드보스 · 혈맹전 · 진영전)용 룸 단위 경량 서버
 - **로드맵 (안)**
-  1. Unity 프로젝트 골격 + Android `.apk` 클라우드 빌드 파이프라인
+  1. Godot 4.3 프로젝트 골격 + Android `.apk` 클라우드 빌드 파이프라인 ✅
   2. 핵심 싱글 루프: 사냥 · 성장 · 장비 · 강화 · 펫 · 도감
   3. 거래소
   4. 시간제 멀티: 필드보스 · 혈맹전 · 진영전 PK
@@ -228,4 +236,4 @@
 - 도감 보상 수치 · 분류 · 완성도 보너스
 - 직업별 스킬 4종 상세 (이름 · 계수 · 쿨타임 · MP)
 - 백엔드 · 서버 구조, 시간제 멀티 스케줄
-- Unity 버전 및 프로젝트 구조, 빌드 파이프라인 구성
+- Godot 프로젝트 구조 및 `.aab` 릴리스 서명 · 스토어 제출 파이프라인 구성
