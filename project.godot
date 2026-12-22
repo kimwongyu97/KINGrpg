@@ -13,9 +13,13 @@ config_version=5
 config/name="KINGrpg"
 config/description="모바일 세로형 2D 픽셀 RPG — 싱글 자동사냥/방치 + 시간제 멀티"
 config/version="0.1.0"
-run/main_scene="res://scenes/Main.tscn"
+run/main_scene="res://scenes/Title.tscn"
 config/features=PackedStringArray("4.3", "Mobile")
 config/icon="res://icon.svg"
+
+[autoload]
+
+GameSession="*res://scripts/GameSession.gd"
 
 [display]
 

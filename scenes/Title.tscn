@@ -1,0 +1,382 @@
+[gd_scene load_steps=11 format=3]
+
+[ext_resource type="Script" path="res://scripts/Title.gd" id="1_title"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_btn_normal"]
+bg_color = Color(0.196078, 0.243137, 0.4, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(0.501961, 0.560784, 0.760784, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 24.0
+content_margin_top = 16.0
+content_margin_right = 24.0
+content_margin_bottom = 16.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_btn_hover"]
+bg_color = Color(0.262745, 0.32549, 0.513726, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(0.711538, 0.772386, 0.923077, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 24.0
+content_margin_top = 16.0
+content_margin_right = 24.0
+content_margin_bottom = 16.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_btn_pressed"]
+bg_color = Color(0.560784, 0.419608, 0.113725, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(0.960784, 0.788235, 0.337255, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 24.0
+content_margin_top = 16.0
+content_margin_right = 24.0
+content_margin_bottom = 16.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_btn_focus"]
+draw_center = false
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(0.960784, 0.788235, 0.337255, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_google_normal"]
+bg_color = Color(0.960784, 0.788235, 0.337255, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(1, 0.890196, 0.560784, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 24.0
+content_margin_top = 16.0
+content_margin_right = 24.0
+content_margin_bottom = 16.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_google_hover"]
+bg_color = Color(1, 0.843137, 0.45098, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(1, 0.941176, 0.72, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 24.0
+content_margin_top = 16.0
+content_margin_right = 24.0
+content_margin_bottom = 16.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_google_pressed"]
+bg_color = Color(0.819608, 0.639216, 0.239216, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(0.960784, 0.788235, 0.337255, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 24.0
+content_margin_top = 16.0
+content_margin_right = 24.0
+content_margin_bottom = 16.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_dialog"]
+bg_color = Color(0.105882, 0.129412, 0.223529, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(0.960784, 0.788235, 0.337255, 1)
+corner_radius_top_left = 18
+corner_radius_top_right = 18
+corner_radius_bottom_right = 18
+corner_radius_bottom_left = 18
+content_margin_left = 36.0
+content_margin_top = 32.0
+content_margin_right = 36.0
+content_margin_bottom = 32.0
+
+[sub_resource type="Theme" id="Theme_title"]
+Button/colors/font_color = Color(0.933333, 0.941176, 0.976471, 1)
+Button/colors/font_focus_color = Color(1, 1, 1, 1)
+Button/colors/font_hover_color = Color(1, 1, 1, 1)
+Button/colors/font_pressed_color = Color(1, 0.960784, 0.862745, 1)
+Button/font_sizes/font_size = 32
+Button/styles/focus = SubResource("StyleBoxFlat_btn_focus")
+Button/styles/hover = SubResource("StyleBoxFlat_btn_hover")
+Button/styles/normal = SubResource("StyleBoxFlat_btn_normal")
+Button/styles/pressed = SubResource("StyleBoxFlat_btn_pressed")
+Label/colors/font_color = Color(0.933333, 0.941176, 0.976471, 1)
+
+[node name="Title" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = SubResource("Theme_title")
+script = ExtResource("1_title")
+
+[node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.0666667, 0.0784314, 0.141176, 1)
+
+[node name="TopBand" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+offset_bottom = 12.0
+grow_horizontal = 2
+color = Color(0.960784, 0.788235, 0.337255, 0.85)
+
+[node name="BottomBand" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -12.0
+grow_horizontal = 2
+grow_vertical = 0
+color = Color(0.960784, 0.788235, 0.337255, 0.85)
+
+[node name="Center" type="CenterContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Menu" type="VBoxContainer" parent="Center"]
+layout_mode = 2
+theme_override_constants/separation = 18
+
+[node name="Title" type="Label" parent="Center/Menu"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.960784, 0.788235, 0.337255, 1)
+theme_override_font_sizes/font_size = 96
+text = "KINGrpg"
+horizontal_alignment = 1
+
+[node name="Subtitle" type="Label" parent="Center/Menu"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.654902, 0.709804, 0.847059, 1)
+theme_override_font_sizes/font_size = 24
+text = "고전 픽셀 RPG · STAGE EDITION"
+horizontal_alignment = 1
+
+[node name="Spacer" type="Control" parent="Center/Menu"]
+custom_minimum_size = Vector2(0, 40)
+layout_mode = 2
+
+[node name="GoogleLoginButton" type="Button" parent="Center/Menu"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(520, 96)
+layout_mode = 2
+size_flags_horizontal = 4
+theme_override_colors/font_color = Color(0.0666667, 0.0784314, 0.141176, 1)
+theme_override_colors/font_focus_color = Color(0.0666667, 0.0784314, 0.141176, 1)
+theme_override_colors/font_hover_color = Color(0.0666667, 0.0784314, 0.141176, 1)
+theme_override_colors/font_pressed_color = Color(0.0666667, 0.0784314, 0.141176, 1)
+theme_override_styles/hover = SubResource("StyleBoxFlat_google_hover")
+theme_override_styles/normal = SubResource("StyleBoxFlat_google_normal")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_google_pressed")
+text = "구글로 로그인 (Google)"
+
+[node name="GuestButton" type="Button" parent="Center/Menu"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(520, 96)
+layout_mode = 2
+size_flags_horizontal = 4
+text = "게스트로 시작 (저장 안 됨)"
+
+[node name="Spacer2" type="Control" parent="Center/Menu"]
+custom_minimum_size = Vector2(0, 16)
+layout_mode = 2
+
+[node name="GuestHint" type="Label" parent="Center/Menu"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.654902, 0.709804, 0.847059, 1)
+theme_override_font_sizes/font_size = 20
+text = "게스트는 앱을 끄면 데이터가 초기화됩니다."
+horizontal_alignment = 1
+
+[node name="Footer" type="Label" parent="Center/Menu"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.470588, 0.513726, 0.639216, 1)
+theme_override_font_sizes/font_size = 18
+text = "v0.2.0 · Godot 4.3 · Android"
+horizontal_alignment = 1
+
+[node name="GoogleNotice" type="Control" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Dim" type="ColorRect" parent="GoogleNotice"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0, 0, 0, 0.68)
+
+[node name="Center" type="CenterContainer" parent="GoogleNotice"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Panel" type="PanelContainer" parent="GoogleNotice/Center"]
+custom_minimum_size = Vector2(620, 0)
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_dialog")
+
+[node name="Content" type="VBoxContainer" parent="GoogleNotice/Center/Panel"]
+layout_mode = 2
+theme_override_constants/separation = 26
+
+[node name="Header" type="Label" parent="GoogleNotice/Center/Panel/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.960784, 0.788235, 0.337255, 1)
+theme_override_font_sizes/font_size = 34
+text = "구글 로그인"
+horizontal_alignment = 1
+
+[node name="Message" type="Label" parent="GoogleNotice/Center/Panel/Content"]
+custom_minimum_size = Vector2(540, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 26
+text = "구글 로그인 연동 준비 중입니다.\n(Firebase · Play Console 연결 후 클라우드 저장 지원)"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="GoogleNoticeCloseButton" type="Button" parent="GoogleNotice/Center/Panel/Content"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(260, 76)
+layout_mode = 2
+size_flags_horizontal = 4
+theme_override_font_sizes/font_size = 28
+text = "닫기"
+
+[node name="GuestConfirm" type="Control" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Dim" type="ColorRect" parent="GuestConfirm"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0, 0, 0, 0.68)
+
+[node name="Center" type="CenterContainer" parent="GuestConfirm"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Panel" type="PanelContainer" parent="GuestConfirm/Center"]
+custom_minimum_size = Vector2(620, 0)
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_dialog")
+
+[node name="Content" type="VBoxContainer" parent="GuestConfirm/Center/Panel"]
+layout_mode = 2
+theme_override_constants/separation = 26
+
+[node name="Header" type="Label" parent="GuestConfirm/Center/Panel/Content"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.960784, 0.788235, 0.337255, 1)
+theme_override_font_sizes/font_size = 34
+text = "게스트 모드"
+horizontal_alignment = 1
+
+[node name="Message" type="Label" parent="GuestConfirm/Center/Panel/Content"]
+custom_minimum_size = Vector2(540, 0)
+layout_mode = 2
+theme_override_font_sizes/font_size = 26
+text = "게스트 모드는 게임 데이터가 저장되지 않습니다.\n(앱 종료 시 초기화)\n그래도 시작할까요?"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="Buttons" type="HBoxContainer" parent="GuestConfirm/Center/Panel/Content"]
+layout_mode = 2
+theme_override_constants/separation = 20
+alignment = 1
+
+[node name="GuestCancelButton" type="Button" parent="GuestConfirm/Center/Panel/Content/Buttons"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(220, 76)
+layout_mode = 2
+theme_override_font_sizes/font_size = 28
+text = "취소"
+
+[node name="GuestConfirmButton" type="Button" parent="GuestConfirm/Center/Panel/Content/Buttons"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(220, 76)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.0666667, 0.0784314, 0.141176, 1)
+theme_override_colors/font_focus_color = Color(0.0666667, 0.0784314, 0.141176, 1)
+theme_override_colors/font_hover_color = Color(0.0666667, 0.0784314, 0.141176, 1)
+theme_override_colors/font_pressed_color = Color(0.0666667, 0.0784314, 0.141176, 1)
+theme_override_font_sizes/font_size = 28
+theme_override_styles/hover = SubResource("StyleBoxFlat_google_hover")
+theme_override_styles/normal = SubResource("StyleBoxFlat_google_normal")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_google_pressed")
+text = "확인"
