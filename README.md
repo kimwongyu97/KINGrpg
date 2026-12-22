@@ -35,6 +35,7 @@
 | `export_presets.cfg` | Android 내보내기 프리셋 (`build/KINGrpg.apk`, `com.kimwongyu.kingrpg`, arm64-v8a + armeabi-v7a) — CI 가 쓰므로 반드시 커밋 |
 | `icon.svg` | 임시 앱 아이콘 |
 | `docs/GDD.md` | 게임 기획서 |
+| `tests/test_character_creation_touch.gd` | 헤드리스 터치 회귀 테스트 — 720×1280 화면에서 실제 `InputEventScreenTouch` 탭으로 슬롯 선택 → 캐릭터 생성 화면의 모든 버튼/입력칸이 눌리는지 검증 |
 
 ## 빌드 · 실행 방법
 
@@ -54,6 +55,9 @@ godot --path . --editor
 # 디버그 APK 내보내기 (에디터 설정에 Android SDK 경로 · 디버그 키스토어 필요)
 godot --headless --path . --import
 godot --headless --path . --export-debug "Android" build/KINGrpg.apk
+
+# 캐릭터 생성 화면 터치 회귀 테스트 (헤드리스)
+godot --headless --path . -s tests/test_character_creation_touch.gd
 ```
 
 ## 문서
