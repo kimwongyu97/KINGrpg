@@ -190,29 +190,48 @@ func _run() -> void:
 	# ---------- 직업 버튼 3종 — 실제 터치로 눌리는지 ----------
 	var preview: Node = main.get_node("%CharacterPreview")
 	var preview_label: Label = main.get_node("%PreviewLabel")
+	# SD 도트 스프라이트 에셋(기본 바디 8종 + 헤어 오버레이 8종)이 임포트되어 로드 가능한지 확인
+	var expected_sprites: Array[String] = [
+		"base_novice_male", "base_novice_female",
+		"base_warrior_male", "base_warrior_female",
+		"base_ranger_male", "base_ranger_female",
+		"base_mage_male", "base_mage_female",
+		"hair_m_shortcut", "hair_m_buzz", "hair_m_perm", "hair_m_part",
+		"hair_f_bob", "hair_f_long", "hair_f_ponytail", "hair_f_wave",
+	]
+	for sprite_name in expected_sprites:
+		var sprite_path: String = "res://assets/sprites/%s.png" % sprite_name
+		check(ResourceLoader.exists(sprite_path) and load(sprite_path) is Texture2D, "Sprite texture loads: %s" % sprite_name)
+	check(preview.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST, "CharacterPreview uses nearest-neighbor texture filter for crisp pixels")
+	check(preview.base_sprite_name() == "base_novice_male", "Before class pick, preview shows novice male base sprite")
 	await _tap_control(buttons["WarriorButton"])
 	check(main._selected_class == "warrior" and preview.current_class == "warrior", "Touch on WarriorButton selects warrior")
+	check(preview.base_sprite_name() == "base_warrior_male" and preview.hair_sprite_name() == "hair_m_shortcut", "Warrior male preview layers base_warrior_male + hair_m_shortcut")
 	check(preview_label.text == "워리어 · 검", "Preview label updates to 워리어 · 검")
 	check(not buttons["ConfirmButton"].disabled and not buttons["ResetStatsButton"].disabled, "Confirm/Reset enabled after class picked")
 	check(not buttons["StrPlusButton"].disabled and buttons["StrMinusButton"].disabled, "Stat + enabled (10 pt), stat - still disabled at base")
 
 	await _tap_control(buttons["RangerButton"])
 	check(main._selected_class == "ranger" and preview.current_class == "ranger" and preview_label.text == "레인저 · 활", "Touch on RangerButton selects ranger")
+	check(preview.base_sprite_name() == "base_ranger_male", "Ranger male preview uses base_ranger_male")
 	await _tap_control(buttons["MageButton"])
 	check(main._selected_class == "mage" and preview.current_class == "mage" and preview_label.text == "메이지 · 지팡이", "Touch on MageButton selects mage")
+	check(preview.base_sprite_name() == "base_mage_male", "Mage male preview uses base_mage_male")
 
 	# ---------- 성별 · 헤어 스타일 · 머리색 — 실제 터치 ----------
 	await _tap_control(buttons["FemaleButton"])
 	check(main._selected_gender == "female" and preview.gender == "female", "Touch on FemaleButton selects female")
 	check(buttons["FemaleButton"].button_pressed and not buttons["MaleButton"].button_pressed, "Female toggle is pressed")
-	check(buttons["HairStyle1Button"].text == "단발" and buttons["HairStyle4Button"].text == "웨이브", "Female hair styles shown: 단발 ... 웨이브")
+	check(preview.base_sprite_name() == "base_mage_female" and preview.hair_sprite_name() == "hair_f_bob", "Female mage preview uses base_mage_female + hair_f_bob")
+	check(buttons["HairStyle1Button"].text == "보브 컷" and buttons["HairStyle4Button"].text == "글램 웨이브", "Female hair styles shown: 보브 컷 ... 글램 웨이브")
 	await _tap_control(buttons["HairStyle4Button"])
-	check(preview.hair_style == "wave", "Touch on HairStyle4Button selects wave")
+	check(preview.hair_style == "wave" and preview.hair_sprite_name() == "hair_f_wave", "Touch on HairStyle4Button selects wave (hair_f_wave overlay)")
 	await _tap_control(buttons["MaleButton"])
 	check(main._selected_gender == "male" and preview.gender == "male", "Touch on MaleButton selects male back")
-	check(buttons["HairStyle1Button"].text == "숏컷" and buttons["HairStyle2Button"].text == "빡빡이", "Male hair styles shown: 숏컷 · 빡빡이")
+	check(preview.base_sprite_name() == "base_mage_male" and preview.hair_sprite_name() == "hair_m_shortcut", "Male mage preview uses base_mage_male + hair_m_shortcut")
+	check(buttons["HairStyle1Button"].text == "댄디 숏컷" and buttons["HairStyle2Button"].text == "버즈 컷", "Male hair styles shown: 댄디 숏컷 · 버즈 컷")
 	await _tap_control(buttons["HairStyle2Button"])
-	check(preview.hair_style == "buzz", "Touch on HairStyle2Button selects buzz")
+	check(preview.hair_style == "buzz" and preview.hair_sprite_name() == "hair_m_buzz", "Touch on HairStyle2Button selects buzz (hair_m_buzz overlay)")
 	await _tap_control(buttons["HairWhiteButton"])
 	check(preview.hair_color == "white" and buttons["HairWhiteButton"].button_pressed, "Touch on HairWhiteButton selects white hair")
 	await _tap_control(buttons["HairBrownButton"])

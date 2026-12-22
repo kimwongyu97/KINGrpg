@@ -494,6 +494,7 @@ unique_name_in_owner = true
 custom_minimum_size = Vector2(260, 260)
 layout_mode = 2
 mouse_filter = 2
+texture_filter = 1
 script = ExtResource("2_preview")
 
 [node name="PreviewLabel" type="Label" parent="ClassScroll/ClassCenter/ClassView"]
@@ -540,7 +541,7 @@ text = "메이지 · 지팡이"
 layout_mode = 2
 theme_override_colors/font_color = Color(0.654902, 0.709804, 0.847059, 1)
 theme_override_font_sizes/font_size = 18
-text = "직업 · 성별 버튼을 누르면 실루엣이 바로 바뀝니다."
+text = "직업 · 성별 버튼을 누르면 스프라이트가 바로 바뀝니다."
 horizontal_alignment = 1
 
 [node name="NicknameRow" type="HBoxContainer" parent="ClassScroll/ClassCenter/ClassView"]
@@ -606,7 +607,7 @@ theme_override_constants/separation = 8
 alignment = 1
 
 [node name="HairStyleLabel" type="Label" parent="ClassScroll/ClassCenter/ClassView/HairStyleRow"]
-custom_minimum_size = Vector2(100, 0)
+custom_minimum_size = Vector2(72, 0)
 layout_mode = 2
 theme_override_font_sizes/font_size = 20
 text = "헤어"
@@ -614,40 +615,40 @@ vertical_alignment = 1
 
 [node name="HairStyle1Button" type="Button" parent="ClassScroll/ClassCenter/ClassView/HairStyleRow"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(132, 48)
+custom_minimum_size = Vector2(136, 48)
 layout_mode = 2
 toggle_mode = true
 button_pressed = true
 button_group = SubResource("ButtonGroup_hair_style")
-theme_override_font_sizes/font_size = 20
-text = "숏컷"
+theme_override_font_sizes/font_size = 18
+text = "댄디 숏컷"
 
 [node name="HairStyle2Button" type="Button" parent="ClassScroll/ClassCenter/ClassView/HairStyleRow"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(132, 48)
+custom_minimum_size = Vector2(136, 48)
 layout_mode = 2
 toggle_mode = true
 button_group = SubResource("ButtonGroup_hair_style")
-theme_override_font_sizes/font_size = 20
-text = "빡빡이"
+theme_override_font_sizes/font_size = 18
+text = "버즈 컷"
 
 [node name="HairStyle3Button" type="Button" parent="ClassScroll/ClassCenter/ClassView/HairStyleRow"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(132, 48)
+custom_minimum_size = Vector2(136, 48)
 layout_mode = 2
 toggle_mode = true
 button_group = SubResource("ButtonGroup_hair_style")
-theme_override_font_sizes/font_size = 20
-text = "왕파마"
+theme_override_font_sizes/font_size = 18
+text = "볼륨 펌"
 
 [node name="HairStyle4Button" type="Button" parent="ClassScroll/ClassCenter/ClassView/HairStyleRow"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(132, 48)
+custom_minimum_size = Vector2(136, 48)
 layout_mode = 2
 toggle_mode = true
 button_group = SubResource("ButtonGroup_hair_style")
-theme_override_font_sizes/font_size = 20
-text = "가르마"
+theme_override_font_sizes/font_size = 18
+text = "애즈 펌"
 
 [node name="HairColorRow" type="HBoxContainer" parent="ClassScroll/ClassCenter/ClassView"]
 layout_mode = 2

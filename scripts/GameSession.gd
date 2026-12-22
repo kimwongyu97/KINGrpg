@@ -22,21 +22,21 @@ const DEFAULT_HAIR_COLOR := "black"
 const HAIR_STYLE_ORDER_MALE := ["short_cut", "buzz", "super_perm", "part"]
 const HAIR_STYLE_ORDER_FEMALE := ["bob", "straight", "ponytail", "wave"]
 const HAIR_STYLES := {
-	"short_cut": {"label": "숏컷", "gender": "male"},
-	"buzz": {"label": "빡빡이", "gender": "male"},
-	"super_perm": {"label": "왕파마", "gender": "male"},
-	"part": {"label": "가르마", "gender": "male"},
-	"bob": {"label": "단발", "gender": "female"},
-	"straight": {"label": "생머리", "gender": "female"},
-	"ponytail": {"label": "포니테일", "gender": "female"},
-	"wave": {"label": "웨이브", "gender": "female"},
+	"short_cut": {"label": "댄디 숏컷", "gender": "male"},
+	"buzz": {"label": "버즈 컷", "gender": "male"},
+	"super_perm": {"label": "볼륨 펌", "gender": "male"},
+	"part": {"label": "애즈 펌", "gender": "male"},
+	"bob": {"label": "보브 컷", "gender": "female"},
+	"straight": {"label": "실키 롱", "gender": "female"},
+	"ponytail": {"label": "하이 포니테일", "gender": "female"},
+	"wave": {"label": "글램 웨이브", "gender": "female"},
 }
 
 const HAIR_COLOR_ORDER := ["black", "white", "brown"]
 const HAIR_COLORS := {
-	"black": {"label": "검은색", "color": Color(0.16, 0.17, 0.24, 1), "dark_text": false, "button": "HairBlackButton"},
-	"white": {"label": "흰색", "color": Color(0.94, 0.95, 0.98, 1), "dark_text": true, "button": "HairWhiteButton"},
-	"brown": {"label": "갈색", "color": Color(0.5, 0.32, 0.18, 1), "dark_text": false, "button": "HairBrownButton"},
+	"black": {"label": "검은색", "color": Color(0.141176, 0.141176, 0.172549, 1), "dark_text": false, "button": "HairBlackButton"},
+	"white": {"label": "흰색", "color": Color(0.94902, 0.956863, 0.972549, 1), "dark_text": true, "button": "HairWhiteButton"},
+	"brown": {"label": "갈색", "color": Color(0.486275, 0.290196, 0.156863, 1), "dark_text": false, "button": "HairBrownButton"},
 }
 
 const CLASS_INFO := {
