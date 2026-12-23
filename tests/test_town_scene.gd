@@ -458,12 +458,25 @@ func _run() -> void:
 	town.step_player(Vector2.ZERO, 0.016)
 	check(not player.is_walking, "Player stops walking when direction is zero")
 
-	# 분수대 충돌 — 분수 아래에서 위로 계속 걸어도 분수대를 통과하지 못한다.
+	# 분수대 충돌 — 분수대 돌 수반 본체만 막고, 뒤쪽(위쪽) 바깥 타일 링은 지나갈 수 있다.
 	player.position = Vector2(800.0, 1040.0)
 	for i in range(240):
 		town.step_player(Vector2(0.0, -1.0), 0.05)
-	check(player.position.y >= 991.0 - 0.5, "Fountain blocks the player from walking through (y=%.1f)" % player.position.y)
+	# 새 분수대 충돌 박스(ref y 462..604) → 월드 y 721.9..943.75. 수반 아래 모서리(943.75)에서 멈춘다.
+	check(player.position.y >= 943.75 - 0.5, "Fountain basin blocks the player from walking through (y=%.1f)" % player.position.y)
+	check(player.position.y <= 943.75 + 20.0, "Player stops right at the stone basin edge, not out on the shadow ring (y=%.1f)" % player.position.y)
 	check(town.is_walkable(player.position), "Player rests on a walkable tile beside the fountain")
+	# 분수대 바로 뒤(ref 512,448 → 월드 800,700)를 가로질러 걸을 수 있다 — 예전처럼 크게 돌아가지 않는다.
+	var behind_fountain_y: float = 448.0 * 1.5625
+	check(town.is_walkable(Vector2(800.0, behind_fountain_y)), "Tile right behind the fountain (ref 512,448) is walkable")
+	player.position = Vector2(600.0, behind_fountain_y)
+	for i in range(35):
+		town.step_player(Vector2(1.0, 0.0), 0.05)
+	check(player.position.x >= 1090.0 - 0.5 and absf(player.position.y - behind_fountain_y) <= 0.5, "Player walks cleanly across behind the fountain without detour (pos=%s)" % str(player.position))
+	# 돌 수반 한가운데(ref 512,535 → 월드 800,835.9)는 여전히 막혀 있다.
+	check(not town.is_walkable(Vector2(512.0, 535.0) * 1.5625), "Stone basin center (ref 512,535) is still blocked")
+	# 예전에는 막혔던 수반 위쪽 물줄기·바깥 타일 링(ref 512,400)은 이제 통행 가능하다.
+	check(town.is_walkable(Vector2(512.0, 400.0) * 1.5625), "Upper fountain ring above the basin (ref 512,400) is walkable")
 	# 위쪽 성문(지도 위쪽 경계)으로 계속 걸어도 광장 밖으로 나가지 못한다.
 	player.position = Vector2(800.0, 420.0)
 	for i in range(160):
