@@ -11,6 +11,7 @@
 > v0.9 변경: **사냥터 — 슬라임 서식지** 프로토타입 구현 — 마을 사냥터 포탈 → **사냥터 전체 지도(챕터 1~6 × 2구역 = 12개 구역, 슬라임 서식지 오픈 · 나머지 11개 준비 중)** → **슬라임 서식지 1·2·3**(필드 포탈로 1⇄2⇄3 이동 · 시안 링) · 2x 도트 슬라임 진화 계보(초록 → 뿔·독 → 날개 → 네임드 왕슬라임) · 전투/타겟팅/자동 접근/자동사냥 · EXP/레벨업 · 슬라임 젤리 드랍 · 슬라임 도감 탭(16번)
 > v0.10 변경: **사냥터 PK(10% 피해) · 빨강/갈색 닉네임 페널티** 구현 — 사냥터 라이벌 모험가 · PK 피해 = 원시 공격력의 10% · PK 킬 시 빨간 닉네임(1시간 · 몬스터 EXP -30%) · 빨간 상태로 사망 시 갈색 닉네임(사망 시점부터 1시간 · 몬스터 EXP -50%) · 마을은 안전 지대 · 자동사냥은 몬스터만 (17번)
 > v0.11 변경: **가짜 AI 모험가 전면 제거 · Supabase 온라인 접속자(presence) 동기화** — 마을·사냥터의 시뮬레이션 AI 모험가(검성민수 · 궁수하린 · 법사도니 · 초보영수)를 모두 삭제하고, 실제로 접속 중인 유저만 같은 맵(map_id)에 표시 · 위치 보간 이동 · 실제 닉네임/직업/성별/헤어/레벨/PK 상태 그대로 반영 · `supabase/online_presence.sql`(테이블 + RPC 3종) · SQL 미설치 시 404/PGRST202 는 조용히 무시(봇 0명) (15·17·18번)
+> v0.12 변경: **Supabase Realtime WebSocket(Phoenix Channel v1) 0.1초 실시간 동기화** — 마을·사냥터 같은 맵 토픽(`realtime:kingrpg:<map_id>`)에 `phx_join` → 100ms 이동 `broadcast move` · `chat` 말풍선/채팅 · `pk_hit` PvP 피해 · `leave` 즉시 퇴장 · `presence_state`/`presence_diff`(joins·leaves) · 25초 heartbeat · 맵 전환 시 `phx_leave`→새 토픽 `phx_join` · 끊기면 자동 재연결 + 기존 HTTP 폴링(1.5초)으로 폴백 · 실시간 중 HTTP 업서트는 10초 백업 (18번)
 > 이 문서는 지금까지의 기획 세션에서 확정된 시스템을 정리한 초기 기획서입니다.
 > 본문에 "프로토타입 기준"으로 표시한 수치는 미니앱 프로토타입에서 검증한 초안이며, 본 개발에서 밸런스를 다시 조정합니다.
 
@@ -461,7 +462,7 @@
 
 ---
 
-## 18. 온라인 접속자(프레즌스) 동기화 — Supabase (프로토타입 구현)
+## 18. 온라인 접속자(프레즌스) 동기화 — Supabase Realtime WebSocket(0.1초 실시간) + HTTP 폴백 (프로토타입 구현)
 
 > 사용자 요청 원문 — *"에이아이 캐릭은 만들지말고 진짜 접속하는사람만 표시되게 하자"*
 
@@ -477,6 +478,24 @@
   - `fetch_online_players(map_id)` — 결과는 `online_players_fetched(map_id, players)` 시그널로 전달 · 평탄한 플레이어 사전 목록(`account_id · name · class · gender · hair_style · hair_color · level · pk_status · x · y`)으로 정규화
   - `remove_online_presence(account_id)` — 로그아웃 · 캐릭터 선택창 복귀 · 앱 종료 시 호출
   - **SQL 미설치 대응**: 404/PGRST202(함수 없음)을 받으면 오류 팝업/로그 없이 조용히 끄고 빈 목록으로 동작(가짜 봇 0명)
+### 18.1 실시간(Realtime WebSocket) — 0.1초 동기화 (v0.12)
+
+- **전송**: Godot 4.3 내장 `WebSocketPeer` → `wss://<project>.supabase.co/realtime/v1/websocket?apikey=<KEY>&vsn=1.0.0` (`CloudSave.realtime_websocket_url()`) · Phoenix Channel v1 JSON 프로토콜. Supabase SQL 추가 설치 없이 publishable key 로 공개 채널(`realtime:kingrpg:<map_id>`)을 쓴다.
+- **토픽**: 맵마다 하나 — `realtime:kingrpg:town` · `realtime:kingrpg:hunt_<구역>`
+- **채널 입장**: 소켓 OPEN → `phx_join`(`config.broadcast.self=false · ack=false`, `config.presence.key=<account_id>`) → `phx_reply status=ok` → `presence track`(`{account_id, map_id, pos_x, pos_y, char_data, pk_status}`) + 즉시 `move` 브로드캐스트. 25초마다 `phoenix` 토픽 `heartbeat`
+- **발신 브로드캐스트**(`broadcast` 이벤트):
+  - `move` — 이동 중 **0.1초(100ms) 스로틀**(가장 최근 위치만), 정지 순간 · 맵 입장 시 즉시, 서 있는 동안 2초마다 keepalive(+PK 상태·외형 변화 시 presence 재track)
+  - `chat` — `{account_id, nickname, text}` — 같은 맵 실제 접속자 화면에 말풍선 + 채팅 로그 즉시 표시
+  - `pk_hit` — 사냥터에서 실제 접속자 라이벌 타격 시 `{attacker_id, target_id, damage, killed}` — 대상이 나면 피해 적용 · HP 0이면 사망(PK 페널티)까지
+  - `leave` — 맵 전환·로그아웃 시 `{account_id, map_id}` — 상대 목록에서 즉시 제거 (Supabase 의 `presence_diff leaves` 는 서버 동기화로 몇 초 늦게 올 수 있어, 즉시 퇴장용 방송을 함께 보낸다)
+- **수신**:
+  - `presence_state` / `presence_diff` — `joins`·`leaves` 를 `online_players_fetched(map_id, players)` 로 정규화(자기 자신 제외 · 같은 계정의 옛 연결 `phx_ref` 가 나가면 최신 연결은 유지)
+  - `broadcast` `move` → 해당 플레이어 목표 위치 · pk_status · char_data 즉시 갱신 / `chat` → `realtime_chat_received(account_id, nickname, text)` / `pk_hit` → `realtime_pk_hit_received(attacker_id, target_id, damage, killed)` / `leave` → 즉시 제거
+  - 다른 맵 토픽의 프레임은 무시
+- **맵 전환 · 종료**: `realtime_leave_channel()`(맵 전환 — `leave` 방송 + 옛 토픽 `phx_leave`, 소켓 유지 후 새 토픽 `phx_join`) · `realtime_leave()`(로그아웃 · 앱 종료 — `leave` 방송 + `phx_leave` + 소켓 닫기 + `remove_online_presence`)
+- **폴백**: 소켓이 끊기거나 join 이 실패하면 `1 · 2 · 4 · 8 · 15초` 백오프로 재연결하는 동안 기존 HTTP 프레즌스(1.5초 조회 폴링 · 1.2초 업서트)로 계속 동작한다. 실시간 연결 중에는 HTTP 업서트를 **10초 백업**으로만 보낸다.
+- **마을 · 사냥터 연동**: `Town.gd` / `HuntingGround.gd` 가 `online_players_fetched` · `realtime_chat_received` · `realtime_pk_hit_received` · `realtime_connection_changed` 시그널을 연결한다(마을은 안전 지대라 `pk_hit` 무시, 사냥터만 피해 · 사망 적용).
+- **검증**: `tests/test_cloud_save.gd` 9번(WS URL · 토픽 · phx_join/heartbeat/presence track/broadcast move·chat·pk_hit/leave 프레임 · phx_reply ok 후 track+move · presence_state/diff joins·leaves · move/chat/pk_hit/leave 파싱 · 다른 토픽 무시 · 0.1초 스로틀 · 맵 전환 phx_leave→phx_join · Town 통합 폴백/10초 백업/말풍선/즉시 퇴장) · `tests/test_town_scene.gd`(presence_diff · move · chat 말풍선 · leave · 안전 지대) · `tests/test_hunting_ground.gd` 18번(pk_hit 브로드캐스트 · 피격/사망 페널티 · 채팅 말풍선 · move 갱신) · 실서버 `wss://stuhbsmzusivrbbqowzp.supabase.co/realtime/v1/websocket` 에 두 클라이언트로 phx_join→presence→broadcast 를 직접 확인.
 - **마을(Town.gd)**: `presence_map_id() = "town"` · 같은 맵 접속자를 `_other_players`(account_id → TownActor)로 동기화 · 15초 이상 끊긴 접속자는 제거 · 실제 접속자 프로필을 `GameSession.register_online_player` 로 등록해 1:1 거래/정보 보기 상대로 사용 · 게스트(계정 없음)는 프레즌스 동기화를 하지 않는다.
 - **사냥터(HuntingGround.gd)**: `presence_map_id() = "hunt_<구역>"` · 같은 서식지 접속자를 `_rivals` 로 동기화(PK 대상) · 위치 보간 · 서식지가 다르면서로 보이지 않는다.
 - **검증**: `tests/test_town_scene.gd`(타운 기본 0명 · `_apply_online_players` 4명 주입 · 다른 맵 무시 · 외형/닉네임 색/레벨 · 보간 걷기 · 제거/프로필 해제) · `tests/test_hunting_ground.gd` 17번(사냥터 기본 0명 · 실제 접속자 3명 주입 · 구역별 map_id · 외형/레벨/닉네임 색/보간 · PK 전투) · `tests/test_cloud_save.gd` 8번(업서트 본문 · 스로틀 · 조회 정규화 · 제거).

@@ -19,7 +19,13 @@ const MAP_SPRITE_SCALE := 2.0
 const PLAYER_SPEED := 420.0
 const PLAYER_SPAWN_REF := Vector2(512.0, 690.0)
 ## 프레즌스(실제 접속자) — 서버에서 같은 맵의 다른 플레이어를 당겨오는 간격(초).
+## (WebSocket 실시간 연결 중에는 폴링하지 않고 이 값은 끊김 폴백 때만 쓴다.)
 const PRESENCE_FETCH_INTERVAL := 1.5
+## 실시간(WebSocket) 연결 중 HTTP 업서트(kingrpg_upsert_presence) 백업 간격(초).
+const PRESENCE_BACKUP_UPSERT_INTERVAL := 10.0
+## 실시간 연결 중 서 있기만 해도 이 간격(초)마다 move 브로드캐스트(keepalive)를 보낸다 —
+## 원격 만료(15초) 방지 + PK 상태/외형 변화 전파.
+const PRESENCE_IDLE_KEEPALIVE_SECONDS := 2.0
 ## 15초 넘게 프레즌스가 끊긴 원격 플레이어는 화면에서 내린다(서버 유효 시간과 동일).
 const PRESENCE_EXPIRE_SECONDS := 15.0
 ## 원격 플레이어 위치 보간 속도(1/초) — 서버 좌표로 부드럽게 따라간다.
@@ -97,6 +103,11 @@ var _other_players: Dictionary = {}
 ## 프레즌스로 받은 원격 플레이어 최신 데이터 — account_id -> 정규화 사전(x,y,target_pos,seen_at_ms,...)
 var _online_player_data: Dictionary = {}
 var _presence_fetch_timer: float = 0.0
+var _presence_backup_timer: float = 0.0
+## 마지막으로 실시간 move 브로드캐스트에 담은 내 위치.
+var _last_realtime_move_pos: Vector2 = Vector2.INF
+var _realtime_idle_timer: float = 0.0
+var _was_player_moving: bool = false
 var _actor_list: Array = []
 var _walk_rects: Array = []
 var _block_rects: Array = []
@@ -449,27 +460,104 @@ func _presence_logged_in() -> bool:
 	return GameSession != null and GameSession.cloud != null and not GameSession.is_guest() and not str(GameSession.account_id).is_empty()
 
 
-## 씬 진입 시 프레즌스 시그널 연결 · 내 위치 즉시 올리기 · 같은 맵 접속자 바로 당기기.
+## 씬 진입 시 프레즌스 시그널 연결 · 내 위치 즉시 올리기 · 실시간 채널 입장 · 같은 맵 접속자 바로 당기기.
 func _init_presence() -> void:
 	_presence_fetch_timer = PRESENCE_FETCH_INTERVAL
-	if GameSession.cloud != null and GameSession.cloud.has_signal("online_players_fetched"):
-		if not GameSession.cloud.online_players_fetched.is_connected(_on_online_players_fetched):
-			GameSession.cloud.online_players_fetched.connect(_on_online_players_fetched)
+	_presence_backup_timer = 0.0
+	_last_realtime_move_pos = Vector2.INF
+	_realtime_idle_timer = 0.0
+	_was_player_moving = false
+	var cloud: Node = GameSession.cloud
+	if cloud != null:
+		if cloud.has_signal("online_players_fetched") and not cloud.online_players_fetched.is_connected(_on_online_players_fetched):
+			cloud.online_players_fetched.connect(_on_online_players_fetched)
+		if cloud.has_signal("realtime_chat_received") and not cloud.realtime_chat_received.is_connected(_on_realtime_chat_received):
+			cloud.realtime_chat_received.connect(_on_realtime_chat_received)
+		if cloud.has_signal("realtime_pk_hit_received") and not cloud.realtime_pk_hit_received.is_connected(_on_realtime_pk_hit_received):
+			cloud.realtime_pk_hit_received.connect(_on_realtime_pk_hit_received)
+		if cloud.has_signal("realtime_connection_changed") and not cloud.realtime_connection_changed.is_connected(_on_realtime_connection_changed):
+			cloud.realtime_connection_changed.connect(_on_realtime_connection_changed)
 	if _presence_logged_in():
 		_publish_presence(true)
 		GameSession.cloud.fetch_online_players(presence_map_id())
+		_join_realtime_presence()
 
 
-## 매 프레임 — 내 위치를 스로틀 업서트하고, 주기적으로 같은 맵의 실제 접속자를 당겨온다.
+## Supabase Realtime WebSocket 채널(realtime:kingrpg:<map_id>)에 입장한다.
+func _join_realtime_presence() -> void:
+	if not _presence_logged_in() or _player == null:
+		return
+	var character: Dictionary = GameSession.active_character()
+	if character.is_empty():
+		return
+	GameSession.cloud.realtime_join(str(GameSession.account_id), _presence_char_data(character), presence_map_id(), _player.position, GameSession.active_pk_status())
+
+
+## 매 프레임 — 실시간(WebSocket)이면 0.1초 이동 브로드캐스트 + 10초 HTTP 백업,
+## 끊겼으면 기존 HTTP 폴링(1.5초 조회 · 1.2초 업서트)으로 폴백한다.
 func _process_presence(delta: float) -> void:
 	if not _presence_logged_in():
 		return
 	_expire_remote_players()
+	if GameSession.cloud.is_realtime_connected():
+		_broadcast_realtime_move(delta)
+		_presence_backup_timer += delta
+		if _presence_backup_timer >= PRESENCE_BACKUP_UPSERT_INTERVAL:
+			_presence_backup_timer = 0.0
+			_publish_presence(true)
+		_presence_fetch_timer = PRESENCE_FETCH_INTERVAL
+		return
+	_presence_backup_timer = 0.0
 	_publish_presence()
 	_presence_fetch_timer -= delta
 	if _presence_fetch_timer <= 0.0:
 		_presence_fetch_timer = PRESENCE_FETCH_INTERVAL
 		GameSession.cloud.fetch_online_players(presence_map_id())
+
+
+## 실시간 연결 상태 변화 — 끊기면 곧바로 HTTP 폴링 폴백을 시작한다.
+func _on_realtime_connection_changed(connected: bool) -> void:
+	if connected:
+		_presence_fetch_timer = PRESENCE_FETCH_INTERVAL
+		_last_realtime_move_pos = Vector2.INF
+		_realtime_idle_timer = 0.0
+	else:
+		_presence_fetch_timer = 0.0
+
+
+## 0.1초 스로틀 이동 브로드캐스트 — 움직이는 동안 매 프레임 최신 위치를 넘기고(CloudSave 가 100ms 로 끼운다),
+## 멈추는 순간과 서 있는 동안 2초마다 keepalive 를 즉시 보낸다.
+func _broadcast_realtime_move(delta: float) -> void:
+	if not _presence_logged_in() or _player == null:
+		return
+	var character: Dictionary = GameSession.active_character()
+	if character.is_empty():
+		return
+	var pos: Vector2 = _player.position.round()
+	var moving: bool = _player.is_walking
+	var just_stopped: bool = _was_player_moving and not moving
+	_was_player_moving = moving
+	var pos_changed: bool = _last_realtime_move_pos == Vector2.INF or pos.distance_to(_last_realtime_move_pos) >= 1.0
+	if pos_changed or just_stopped:
+		_last_realtime_move_pos = pos
+		_realtime_idle_timer = 0.0
+		GameSession.cloud.realtime_broadcast_move(str(GameSession.account_id), _presence_char_data(character), presence_map_id(), pos, GameSession.active_pk_status(), just_stopped)
+		return
+	_realtime_idle_timer += delta
+	if _realtime_idle_timer >= PRESENCE_IDLE_KEEPALIVE_SECONDS:
+		_realtime_idle_timer = 0.0
+		GameSession.cloud.realtime_broadcast_move(str(GameSession.account_id), _presence_char_data(character), presence_map_id(), pos, GameSession.active_pk_status(), true)
+
+
+func _presence_char_data(character: Dictionary) -> Dictionary:
+	return {
+		"name": GameSession.character_name(character),
+		"class": str(character.get("class", "")),
+		"gender": str(character.get("gender", "male")),
+		"hair_style": str(character.get("hair_style", "")),
+		"hair_color": str(character.get("hair_color", "")),
+		"level": int(character.get("level", 1)),
+	}
 
 
 func _publish_presence(force: bool = false) -> void:
@@ -478,15 +566,7 @@ func _publish_presence(force: bool = false) -> void:
 	var character: Dictionary = GameSession.active_character()
 	if character.is_empty():
 		return
-	var char_data: Dictionary = {
-		"name": GameSession.character_name(character),
-		"class": str(character.get("class", "")),
-		"gender": str(character.get("gender", "male")),
-		"hair_style": str(character.get("hair_style", "")),
-		"hair_color": str(character.get("hair_color", "")),
-		"level": int(character.get("level", 1)),
-	}
-	GameSession.cloud.upsert_online_presence(str(GameSession.account_id), char_data, presence_map_id(), _player.position, GameSession.active_pk_status(), force)
+	GameSession.cloud.upsert_online_presence(str(GameSession.account_id), _presence_char_data(character), presence_map_id(), _player.position, GameSession.active_pk_status(), force)
 
 
 func _on_online_players_fetched(map_id: String, players: Array) -> void:
@@ -495,8 +575,44 @@ func _on_online_players_fetched(map_id: String, players: Array) -> void:
 	_apply_online_players(players)
 
 
-## 로그아웃 · 캐릭터 선택창 복귀 · 앱 종료 시 내 프레즌스 행을 지운다.
-func _leave_presence() -> void:
+## 실시간 채팅 수신 — 그 플레이어의 말풍선(TownActor.say) + 채팅 로그에 바로 표시한다.
+func _on_realtime_chat_received(account_id: String, nickname: String, text: String) -> void:
+	var message: String = text.strip_edges()
+	if message == "" or account_id == str(GameSession.account_id):
+		return
+	var display_name: String = nickname.strip_edges()
+	var actor: TownActor = _find_remote_actor(account_id)
+	if display_name == "" and actor != null:
+		display_name = actor.actor_name
+	if display_name == "":
+		display_name = "모험가"
+	if actor != null:
+		actor.say(message, 4.5)
+	_append_chat("[%s]: %s" % [display_name, message])
+
+
+## 실시간 PK 피해 수신 — 마을(안전 지대)은 무시하고, 사냥터(HuntingGround)가 오버라이드한다.
+func _on_realtime_pk_hit_received(_attacker_id: String, _target_id: String, _damage: int, _killed: bool) -> void:
+	pass
+
+
+## 계정 아이디로 이 씬의 원격 플레이어 액터를 찾는다(사냥터는 라이벌 목록에서 찾도록 오버라이드).
+func _find_remote_actor(account_id: String) -> TownActor:
+	var actor: TownActor = _other_players.get(account_id, null)
+	if actor != null and is_instance_valid(actor):
+		return actor
+	return null
+
+
+## 로그아웃 · 캐릭터 선택창 복귀 · 앱 종료 시 내 프레즌스 행을 지우고 실시간 채널을 닫는다.
+## keep_channel_socket=true(맵 전환)이면 소켓은 유지한 채 현재 토픽만 phx_leave 하고,
+## 다음 씬이 같은 소켓으로 새 맵 토픽에 바로 붙는다.
+func _leave_presence(keep_channel_socket: bool = false) -> void:
+	if GameSession.cloud != null:
+		if keep_channel_socket:
+			GameSession.cloud.realtime_leave_channel()
+		else:
+			GameSession.cloud.realtime_leave()
 	if _presence_logged_in():
 		GameSession.cloud.remove_online_presence(str(GameSession.account_id))
 
@@ -1533,8 +1649,10 @@ func send_chat(text: String) -> void:
 	_chat_edit.text = ""
 	if _player != null:
 		_player.say(message, 4.5)
-	# 채팅을 보내면 프레즌스를 즉시 올린다(스로틀 무시).
+	# 채팅을 보내면 프레즌스를 즉시 올리고(스로틀 무시), 실시간 채팅 브로드캐스트로 같은 맵의 실제 접속자에게 바로 전한다.
 	_publish_presence(true)
+	if _presence_logged_in():
+		GameSession.cloud.realtime_broadcast_chat(str(GameSession.account_id), nickname, message)
 
 
 func _on_back_pressed() -> void:
@@ -2914,6 +3032,8 @@ func _transition_to_scene(scene_path: String, instant: bool = false) -> void:
 	_cancel_auto_approach()
 	if _joystick != null:
 		_joystick.reset()
+	# 맵 전환 — 현재 토픽 phx_leave 후 소켓은 유지한 채 다음 씬이 새 맵 토픽으로 join 한다.
+	_leave_presence(true)
 	if instant or _hud_root == null:
 		GameSession.sync_to_cloud()
 		get_tree().call_deferred("change_scene_to_file", scene_path)

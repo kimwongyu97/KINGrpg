@@ -448,16 +448,19 @@ func logout() -> void:
 	if cloud != null:
 		if not is_guest() and not account_id.is_empty():
 			cloud.remove_online_presence(account_id)
+		cloud.realtime_leave()
 		cloud.clear_auto_login()
 		cloud.cancel_login()
 	reset_session(MODE_GUEST)
 
 
-## 앱 창 닫기 · 종료 시 내 presence 행을 지운다(비동기 fire-and-forget).
+## 앱 창 닫기 · 종료 시 내 presence 행을 지우고 실시간 채널도 정리한다(비동기 fire-and-forget).
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
-		if cloud != null and not is_guest() and not account_id.is_empty():
-			cloud.remove_online_presence(account_id)
+		if cloud != null:
+			cloud.realtime_leave()
+			if not is_guest() and not account_id.is_empty():
+				cloud.remove_online_presence(account_id)
 
 
 func has_offline_backup(account: String, password: String) -> bool:

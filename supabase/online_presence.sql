@@ -11,6 +11,11 @@
 --
 -- 클라이언트(scripts/CloudSave.gd)는 이 RPC 가 아직 없으면 404 를 조용히 무시하고
 -- 아무 것도 표시하지 않습니다. (오류 팝업 없음)
+--
+-- 참고(2026-12-23, v0.12): 0.1초 실시간 이동 · 채팅 · PK · presence 는 Supabase Realtime
+-- 공개 채널(realtime:kingrpg:<map_id>, publishable key)의 broadcast/presence 를 쓰므로
+-- 이 SQL 외에 Realtime 추가 설정이 필요 없습니다. 이 RPC 들은 HTTP 폴백(1.5초 폴링)과
+-- 실시간 연결 중 10초 백업 업서트에 계속 쓰입니다.
 -- =============================================================================
 
 create table if not exists public.kingrpg_presence (

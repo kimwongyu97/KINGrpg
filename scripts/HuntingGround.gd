@@ -891,6 +891,34 @@ func _find_rival_by_account(account_id: String) -> TownActor:
 	return null
 
 
+## 실시간 채팅 말풍선 대상 — 사냥터에서는 라이벌 목록에서 계정을 찾는다.
+func _find_remote_actor(account_id: String) -> TownActor:
+	return _find_rival_by_account(account_id)
+
+
+## 실시간 PK 피해 수신 — 내가 대상이면 피해를 입고 HP 0 이면 사망 처리(PK 페널티 포함)까지 실행한다.
+func _on_realtime_pk_hit_received(attacker_id: String, target_id: String, damage: int, killed: bool) -> void:
+	var my_account: String = str(GameSession.account_id)
+	if my_account == "" or target_id != my_account:
+		return
+	if _player_dead or _player == null:
+		return
+	var character: Dictionary = GameSession.active_character()
+	if character.is_empty():
+		return
+	var attacker: TownActor = _find_rival_by_account(attacker_id)
+	var attacker_name: String = attacker.actor_name if attacker != null else "다른 모험가"
+	var from_pos: Vector2 = attacker.position if attacker != null else _player.position
+	var hit: int = maxi(1, damage)
+	if killed:
+		# 상대가 처치를 확정했으면 내 로컬 HP 차이와 관계없이 HP 0 으로 맞춘다.
+		hit = maxi(hit, int(character.get("hp", 1)))
+	_append_chat("[PK] %s에게 %d 피해!" % [attacker_name, hit])
+	_show_action_hint("⚔️ %s의 공격! -%d HP" % [attacker_name, hit])
+	_apply_damage_to_player(hit, from_pos)
+	_refresh_hud()
+
+
 func _create_remote_rival(data: Dictionary, rival_level: int, world_pos: Vector2) -> TownActor:
 	var actors_root: Node = get_node_or_null("Actors")
 	if actors_root == null:
@@ -1607,6 +1635,10 @@ func _apply_rival_damage(rival: TownActor, dmg: int, is_crit: bool, style: Strin
 	_append_chat("[PK] %s에게 %d 피해! (남은 HP %d/%d)" % [rival.actor_name, dmg, rival.rival_hp, rival.rival_max_hp])
 	if rival.rival_hp <= 0:
 		_kill_rival(rival)
+	# 실시간 PK — 상대(실제 접속자)에게 피해 · 사망을 브로드캐스트해 상대 화면에도 바로 반영한다.
+	if GameSession.cloud != null:
+		var target_id: String = str(rival.get_meta("account_id", rival.remote_account_id))
+		GameSession.cloud.realtime_broadcast_pk_hit(str(GameSession.account_id), target_id, dmg, rival.rival_hp <= 0)
 
 
 ## 라이벌 모험가를 쓰러뜨렸다 — PK 킬: 빨간 닉네임(1시간) · 몬스터 사냥 EXP -30%, 15초 뒤 리스폰.

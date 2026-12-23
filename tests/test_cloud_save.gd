@@ -114,6 +114,39 @@ func _inventory_items_with_id(character: Dictionary, item_id: String) -> Array:
 	return matches
 
 
+
+func _has_account(players: Array, account_id: String) -> bool:
+	for p in players:
+		if typeof(p) == TYPE_DICTIONARY and str(p.get("account_id", "")) == account_id:
+			return true
+	return false
+
+
+func _count_realtime_frames(outbox: Array, kind: String, event_name: String) -> int:
+	var n: int = 0
+	for f in outbox:
+		if typeof(f) != TYPE_DICTIONARY:
+			continue
+		if kind == "broadcast":
+			var payload: Dictionary = f.get("payload", {})
+			if str(f.get("event", "")) == "broadcast" and str(payload.get("event", "")) == event_name:
+				n += 1
+		elif str(f.get("event", "")) == kind:
+			n += 1
+	return n
+
+
+func _last_realtime_payload(outbox: Array, kind: String, event_name: String) -> Dictionary:
+	var last: Dictionary = {}
+	for f in outbox:
+		if typeof(f) != TYPE_DICTIONARY:
+			continue
+		var payload: Dictionary = f.get("payload", {})
+		if kind == "broadcast" and str(f.get("event", "")) == "broadcast" and str(payload.get("event", "")) == event_name:
+			last = payload.get("payload", {})
+	return last
+
+
 func _remove_file(path: String) -> void:
 	if FileAccess.file_exists(path):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
@@ -665,6 +698,258 @@ func _run() -> void:
 	check(removes.size() == 1 and str(removes[0].get("p_account", "")) == "wongyu", "remove_online_presence calls kingrpg_remove_presence with the account")
 	cloud.presence_throttle_seconds = cloud.PRESENCE_THROTTLE_SECONDS
 	check(is_equal_approx(cloud.PRESENCE_THROTTLE_SECONDS, 1.2) and is_equal_approx(cloud.PRESENCE_ONLINE_WINDOW_SECONDS, 15.0), "Presence throttle is ~1.2s and the online window is 15s")
+
+
+	# =====================================================================
+	# 9) Supabase Realtime WebSocket (Phoenix Channel v1) — 0.1초 실시간 동기화
+	# =====================================================================
+	cloud.realtime_outbox.clear()
+	cloud.realtime_leave()
+	cloud.realtime_outbox.clear()
+
+	# 9-a) WebSocket URL · 토픽 · 프레임 빌더
+	check(cloud.realtime_websocket_url() == "wss://stuhbsmzusivrbbqowzp.supabase.co/realtime/v1/websocket?apikey=sb_publishable_cFkQ1-TEASOnQROXpdeQnw_4zsIhYS8&vsn=1.0.0", "Realtime WebSocket URL is wss://<project>/realtime/v1/websocket?apikey=<key>&vsn=1.0.0 (%s)" % cloud.realtime_websocket_url())
+	check(cloud.realtime_websocket_url("https://example.supabase.co/", "anon-key") == "wss://example.supabase.co/realtime/v1/websocket?apikey=anon-key&vsn=1.0.0", "Realtime URL converts https:// to wss:// and strips a trailing slash")
+	check(cloud.realtime_websocket_url("http://localhost:54321", "k") == "ws://localhost:54321/realtime/v1/websocket?apikey=k&vsn=1.0.0", "Realtime URL converts http:// to ws:// for local dev")
+	check(cloud.realtime_topic("town") == "realtime:kingrpg:town" and cloud.realtime_topic("hunt_1") == "realtime:kingrpg:hunt_1", "Realtime topic is realtime:kingrpg:<map_id> (town · hunt_1)")
+	check(is_equal_approx(cloud.REALTIME_MOVE_INTERVAL_SECONDS, 0.1) and is_equal_approx(cloud.REALTIME_HEARTBEAT_SECONDS, 25.0), "Realtime constants: 0.1s move throttle · 25s heartbeat")
+
+	var rt_join: Dictionary = cloud.build_realtime_join_frame("town", "wongyu", "7")
+	check(str(rt_join.get("topic", "")) == "realtime:kingrpg:town" and str(rt_join.get("event", "")) == "phx_join" and str(rt_join.get("ref", "")) == "7", "phx_join frame targets realtime:kingrpg:town with ref")
+	var rt_cfg: Dictionary = rt_join.get("payload", {}).get("config", {})
+	check(typeof(rt_cfg.get("broadcast", null)) == TYPE_DICTIONARY and bool(rt_cfg["broadcast"].get("self", true)) == false and bool(rt_cfg["broadcast"].get("ack", true)) == false, "phx_join config sets broadcast.self=false and broadcast.ack=false")
+	check(str(rt_cfg.get("presence", {}).get("key", "")) == "wongyu", "phx_join config sets presence.key to the account id")
+
+	var rt_hb: Dictionary = cloud.build_realtime_heartbeat_frame("8")
+	check(str(rt_hb.get("topic", "")) == "phoenix" and str(rt_hb.get("event", "")) == "heartbeat" and str(rt_hb.get("ref", "")) == "8" and (rt_hb.get("payload", null) as Dictionary).is_empty(), "heartbeat frame goes to the phoenix topic with an empty payload")
+
+	var rt_char := {"name": "원규", "class": "warrior", "gender": "male", "hair_style": "short_cut", "hair_color": "brown", "level": 12}
+	var rt_self_state: Dictionary = cloud.build_realtime_self_state("wongyu", rt_char, "town", Vector2(1600.5, 2156.0), "red")
+	var rt_track: Dictionary = cloud.build_realtime_presence_track_frame("town", rt_self_state, "3")
+	var rt_track_payload: Dictionary = rt_track.get("payload", {})
+	check(str(rt_track.get("event", "")) == "presence" and str(rt_track_payload.get("type", "")) == "presence" and str(rt_track_payload.get("event", "")) == "track", "presence track frame uses event=presence with type=presence event=track")
+	var rt_track_state: Dictionary = rt_track_payload.get("payload", {})
+	check(str(rt_track_state.get("account_id", "")) == "wongyu" and str(rt_track_state.get("map_id", "")) == "town" and is_equal_approx(float(rt_track_state.get("pos_x", 0.0)), 1600.5) and is_equal_approx(float(rt_track_state.get("pos_y", 0.0)), 2156.0) and str(rt_track_state.get("pk_status", "")) == "red" and str(rt_track_state.get("char_data", {}).get("name", "")) == "원규", "presence track payload carries account_id/map_id/pos/char_data/pk_status")
+
+	var rt_move: Dictionary = cloud.build_realtime_broadcast_frame("town", "move", rt_self_state, "4")
+	check(str(rt_move.get("event", "")) == "broadcast" and str(rt_move.get("payload", {}).get("type", "")) == "broadcast" and str(rt_move.get("payload", {}).get("event", "")) == "move", "broadcast move frame uses the Phoenix broadcast envelope")
+	check(is_equal_approx(float(rt_move.get("payload", {}).get("payload", {}).get("pos_x", 0.0)), 1600.5), "broadcast move payload carries the position")
+	var rt_chat_frame: Dictionary = cloud.build_realtime_broadcast_frame("town", "chat", {"account_id": "wongyu", "nickname": "원규", "text": "안녕"}, "5")
+	check(str(rt_chat_frame.get("payload", {}).get("event", "")) == "chat" and str(rt_chat_frame.get("payload", {}).get("payload", {}).get("text", "")) == "안녕", "broadcast chat frame carries {account_id, nickname, text}")
+	var rt_pk_frame: Dictionary = cloud.build_realtime_broadcast_frame("hunt_1", "pk_hit", {"attacker_id": "wongyu", "target_id": "friend01", "damage": 17, "killed": true}, "6")
+	check(str(rt_pk_frame.get("topic", "")) == "realtime:kingrpg:hunt_1" and str(rt_pk_frame.get("payload", {}).get("event", "")) == "pk_hit" and int(rt_pk_frame.get("payload", {}).get("payload", {}).get("damage", 0)) == 17 and bool(rt_pk_frame.get("payload", {}).get("payload", {}).get("killed", false)) == true, "broadcast pk_hit frame carries {attacker_id, target_id, damage, killed} on the hunt_1 topic")
+	var rt_leave_frame: Dictionary = cloud.build_realtime_leave_frame("town", "9")
+	check(str(rt_leave_frame.get("topic", "")) == "realtime:kingrpg:town" and str(rt_leave_frame.get("event", "")) == "phx_leave" and str(rt_leave_frame.get("ref", "")) == "9", "phx_leave frame targets the channel topic")
+
+	# 9-b) phx_join → phx_reply(ok) → presence track + 즉시 move
+	cloud.realtime_outbox.clear()
+	cloud.realtime_join("wongyu", rt_char, "town", Vector2(1600.0, 2156.0), "normal")
+	check(cloud.realtime_map_id() == "town" and not cloud.is_realtime_connected(), "realtime_join opens the channel but is not connected until phx_reply ok")
+	check(cloud.realtime_outbox.size() == 1 and str(cloud.realtime_outbox[0].get("event", "")) == "phx_join" and str(cloud.realtime_outbox[0].get("topic", "")) == "realtime:kingrpg:town", "first realtime frame is phx_join on realtime:kingrpg:town")
+	var rt_join_ref: String = cloud.realtime_join_ref()
+	check(rt_join_ref != "" and str(cloud.realtime_outbox[0].get("ref", "")) == rt_join_ref, "phx_join frame carries the pending join ref")
+	check(not cloud.realtime_broadcast_move("wongyu", rt_char, "town", Vector2(1.0, 2.0), "normal", true), "move broadcast is rejected before the channel joined (HTTP polling stays in charge)")
+	check(not cloud.realtime_broadcast_chat("wongyu", "원규", "hi") and not cloud.realtime_broadcast_pk_hit("wongyu", "friend01", 5, false), "chat/pk broadcasts are rejected before the channel joined")
+	check(not cloud.handle_realtime_message_text("[1, 2, 3]"), "non-object realtime frame text is ignored")
+
+	var rt_conn_signals: Array = []
+	var on_rt_conn = func(connected: bool): rt_conn_signals.append(connected)
+	cloud.realtime_connection_changed.connect(on_rt_conn)
+	cloud.handle_realtime_message_text(JSON.stringify({"topic": "realtime:kingrpg:town", "event": "phx_reply", "ref": rt_join_ref, "payload": {"status": "ok", "response": {}}}))
+	check(cloud.is_realtime_connected() and rt_conn_signals == [true], "phx_reply ok joins the channel and emits realtime_connection_changed(true)")
+	var rt_after_join: Array = cloud.realtime_outbox.slice(1)
+	var rt_tracks: Array = rt_after_join.filter(func(f): return str(f.get("event", "")) == "presence")
+	var rt_join_moves: Array = rt_after_join.filter(func(f): return str(f.get("event", "")) == "broadcast" and str(f.get("payload", {}).get("event", "")) == "move")
+	check(rt_tracks.size() == 1 and str(rt_tracks[0].get("payload", {}).get("event", "")) == "track", "after join the client sends presence track")
+	var rt_track_joined_payload: Dictionary = rt_tracks[0].get("payload", {}).get("payload", {}) if rt_tracks.size() > 0 else {}
+	check(str(rt_track_joined_payload.get("account_id", "")) == "wongyu" and str(rt_track_joined_payload.get("char_data", {}).get("class", "")) == "warrior", "the presence track after join sends the player's account + char_data")
+	check(rt_join_moves.size() == 1 and is_equal_approx(float(rt_join_moves[0].get("payload", {}).get("payload", {}).get("pos_y", 0.0)), 2156.0), "after join the client broadcasts its move immediately")
+
+	# 9-c) 수신 — presence_state · presence_diff(joins/leaves) · broadcast(move/chat/pk_hit/leave)
+	var online_events: Array = []
+	var on_online = func(mid, ps): online_events.append({"map_id": mid, "players": ps})
+	cloud.online_players_fetched.connect(on_online)
+	cloud.handle_realtime_message_text(JSON.stringify({
+		"topic": "realtime:kingrpg:town", "event": "presence_state", "ref": null,
+		"payload": {
+			"wongyu": {"metas": [{"phx_ref": "ref_self", "account_id": "wongyu", "map_id": "town", "pos_x": 1600.0, "pos_y": 2156.0, "pk_status": "normal", "char_data": {"name": "원규", "class": "warrior", "level": 12}}]},
+			"friend01": {"metas": [{"phx_ref": "ref_f1", "account_id": "friend01", "map_id": "town", "pos_x": 111.0, "pos_y": 222.0, "pk_status": "red", "char_data": {"name": "접속친구", "class": "ranger", "gender": "female", "hair_style": "ponytail", "hair_color": "black", "level": 9}}]},
+		},
+	}))
+	check(online_events.size() == 1 and str(online_events.back().get("map_id", "")) == "town", "presence_state emits online_players_fetched for the current map")
+	var st_players: Array = online_events.back().get("players", [])
+	check(st_players.size() == 1 and str(st_players[0].get("account_id", "")) == "friend01" and str(st_players[0].get("name", "")) == "접속친구" and is_equal_approx(float(st_players[0].get("x", 0.0)), 111.0) and is_equal_approx(float(st_players[0].get("y", 0.0)), 222.0) and str(st_players[0].get("pk_status", "")) == "red", "presence_state players normalize with position/pk_status and exclude self")
+	cloud.handle_realtime_message_text(JSON.stringify({
+		"topic": "realtime:kingrpg:town", "event": "presence_diff", "ref": null,
+		"payload": {"joins": {"friend02": {"metas": [{"phx_ref": "ref_f2", "account_id": "friend02", "map_id": "town", "pos_x": 333.0, "pos_y": 444.0, "pk_status": "normal", "char_data": {"name": "다른친구", "class": "mage", "gender": "female", "hair_style": "wave", "hair_color": "white", "level": 4}}]}}, "leaves": {}},
+	}))
+	var diff_players: Array = online_events.back().get("players", [])
+	check(diff_players.size() == 2 and _has_account(diff_players, "friend01") and _has_account(diff_players, "friend02"), "presence_diff joins adds the joining player to the list (count %d)" % diff_players.size())
+	cloud.handle_realtime_message_text(JSON.stringify({"topic": "realtime:kingrpg:town", "event": "presence_diff", "ref": null, "payload": {"joins": {}, "leaves": {"friend01": {"metas": [{"phx_ref": "ref_f1", "account_id": "friend01"}]}}}}))
+	var left_players: Array = online_events.back().get("players", [])
+	check(left_players.size() == 1 and _has_account(left_players, "friend02") and not _has_account(left_players, "friend01"), "presence_diff leaves removes the leaving player immediately")
+	cloud.handle_realtime_message_text(JSON.stringify({"topic": "realtime:kingrpg:town", "event": "presence_diff", "ref": null, "payload": {"joins": {}, "leaves": {"friend02": {"metas": [{"phx_ref": "ref_old_connection", "account_id": "friend02"}]}}}}))
+	check(_has_account(online_events.back().get("players", []), "friend02"), "a leave diff for an older phx_ref keeps the player's newer connection")
+	cloud.handle_realtime_message_text(JSON.stringify({"topic": "realtime:kingrpg:town", "event": "broadcast", "payload": {"type": "broadcast", "event": "move", "payload": {"account_id": "friend02", "map_id": "town", "pos_x": 777.5, "pos_y": 888.0, "pk_status": "brown", "char_data": {"name": "다른친구", "class": "mage", "gender": "female", "hair_style": "wave", "hair_color": "white", "level": 4}}}}))
+	var moved_players: Array = online_events.back().get("players", [])
+	var moved_ok: bool = false
+	for p in moved_players:
+		if str(p.get("account_id", "")) == "friend02" and is_equal_approx(float(p.get("x", 0.0)), 777.5) and is_equal_approx(float(p.get("y", 0.0)), 888.0) and str(p.get("pk_status", "")) == "brown":
+			moved_ok = true
+	check(moved_ok, "broadcast move updates that player's position and pk_status immediately")
+	var events_before_other_topic: int = online_events.size()
+	cloud.handle_realtime_message_text(JSON.stringify({"topic": "realtime:kingrpg:hunt_2", "event": "broadcast", "payload": {"type": "broadcast", "event": "move", "payload": {"account_id": "friend02", "map_id": "hunt_2", "pos_x": 1.0, "pos_y": 2.0}}}))
+	check(online_events.size() == events_before_other_topic, "frames for another map topic are ignored")
+
+	var chat_signals: Array = []
+	var on_rt_chat = func(aid, nick, text): chat_signals.append([aid, nick, text])
+	cloud.realtime_chat_received.connect(on_rt_chat)
+	cloud.handle_realtime_message_text(JSON.stringify({"topic": "realtime:kingrpg:town", "event": "broadcast", "payload": {"type": "broadcast", "event": "chat", "payload": {"account_id": "friend02", "nickname": "다른친구", "text": "안녕하세요"}}}))
+	check(chat_signals.size() == 1 and chat_signals[0][0] == "friend02" and chat_signals[0][1] == "다른친구" and chat_signals[0][2] == "안녕하세요", "broadcast chat emits realtime_chat_received(account_id, nickname, text)")
+	cloud.handle_realtime_message_text(JSON.stringify({"topic": "realtime:kingrpg:town", "event": "broadcast", "payload": {"type": "broadcast", "event": "chat", "payload": {"account_id": "wongyu", "nickname": "원규", "text": "self echo"}}}))
+	check(chat_signals.size() == 1, "a chat broadcast from my own account is ignored")
+
+	var pk_signals: Array = []
+	var on_rt_pk = func(atk, tgt, dmg, killed): pk_signals.append([atk, tgt, dmg, killed])
+	cloud.realtime_pk_hit_received.connect(on_rt_pk)
+	cloud.handle_realtime_message_text(JSON.stringify({"topic": "realtime:kingrpg:town", "event": "broadcast", "payload": {"type": "broadcast", "event": "pk_hit", "payload": {"attacker_id": "friend02", "target_id": "wongyu", "damage": 17, "killed": false}}}))
+	check(pk_signals.size() == 1 and pk_signals[0][0] == "friend02" and pk_signals[0][1] == "wongyu" and int(pk_signals[0][2]) == 17 and pk_signals[0][3] == false, "broadcast pk_hit emits realtime_pk_hit_received(attacker_id, target_id, damage, killed)")
+
+	cloud.handle_realtime_message_text(JSON.stringify({"topic": "realtime:kingrpg:town", "event": "broadcast", "payload": {"type": "broadcast", "event": "leave", "payload": {"account_id": "friend02", "map_id": "town"}}}))
+	check((online_events.back().get("players", []) as Array).is_empty(), "broadcast leave removes the player immediately (map change / logout)")
+
+	# 9-d) 발신 — 0.1초 이동 스로틀 · 채팅 · PK 브로드캐스트
+	cloud.realtime_outbox.clear()
+	check(cloud.realtime_broadcast_move("wongyu", rt_char, "town", Vector2(10.0, 10.0), "normal", true), "force move broadcast succeeds while connected")
+	check(_count_realtime_frames(cloud.realtime_outbox, "broadcast", "move") == 1 and is_equal_approx(float(_last_realtime_payload(cloud.realtime_outbox, "broadcast", "move").get("pos_x", 0.0)), 10.0), "force move broadcast is sent immediately with its position")
+	check(cloud.realtime_broadcast_move("wongyu", rt_char, "town", Vector2(20.0, 20.0), "normal", false), "move broadcast inside the throttle window is accepted")
+	check(_count_realtime_frames(cloud.realtime_outbox, "broadcast", "move") == 1, "move broadcast inside the 0.1s window is queued, not sent immediately")
+	await _wait_seconds(0.25)
+	check(_count_realtime_frames(cloud.realtime_outbox, "broadcast", "move") == 2 and is_equal_approx(float(_last_realtime_payload(cloud.realtime_outbox, "broadcast", "move").get("pos_x", 0.0)), 20.0), "queued move flushes after 0.1s with the latest position")
+	cloud.realtime_outbox.clear()
+	check(cloud.realtime_broadcast_chat("wongyu", "원규", "안녕") and _count_realtime_frames(cloud.realtime_outbox, "broadcast", "chat") == 1, "realtime_broadcast_chat sends a chat broadcast frame")
+	var sent_chat: Dictionary = _last_realtime_payload(cloud.realtime_outbox, "broadcast", "chat")
+	check(str(sent_chat.get("account_id", "")) == "wongyu" and str(sent_chat.get("nickname", "")) == "원규" and str(sent_chat.get("text", "")) == "안녕", "chat broadcast payload is {account_id, nickname, text}")
+	check(not cloud.realtime_broadcast_chat("wongyu", "원규", "   "), "blank chat is not broadcast")
+	cloud.realtime_outbox.clear()
+	check(cloud.realtime_broadcast_pk_hit("wongyu", "friend01", 23, true) and _count_realtime_frames(cloud.realtime_outbox, "broadcast", "pk_hit") == 1, "realtime_broadcast_pk_hit sends a pk_hit broadcast frame")
+	var sent_pk: Dictionary = _last_realtime_payload(cloud.realtime_outbox, "broadcast", "pk_hit")
+	check(str(sent_pk.get("attacker_id", "")) == "wongyu" and str(sent_pk.get("target_id", "")) == "friend01" and int(sent_pk.get("damage", 0)) == 23 and bool(sent_pk.get("killed", false)) == true, "pk_hit payload is {attacker_id, target_id, damage, killed}")
+
+	# 9-e) 맵 전환 — 옛 토픽 leave 브로드캐스트 + phx_leave 후 새 토픽 phx_join (같은 소켓)
+	cloud.realtime_outbox.clear()
+	cloud.realtime_switch_map("wongyu", rt_char, "hunt_1", Vector2(500.0, 600.0), "normal")
+	check(str(cloud.realtime_map_id()) == "hunt_1" and not cloud.is_realtime_connected(), "realtime_switch_map switches to hunt_1 and waits for the new phx_reply")
+	check(_count_realtime_frames(cloud.realtime_outbox, "broadcast", "leave") == 1, "map switch broadcasts leave on the old topic so peers drop the player instantly")
+	var leave_bc_payload: Dictionary = _last_realtime_payload(cloud.realtime_outbox, "broadcast", "leave")
+	check(str(leave_bc_payload.get("account_id", "")) == "wongyu" and str(leave_bc_payload.get("map_id", "")) == "town", "leave broadcast names the leaving account and old map")
+	check(_count_realtime_frames(cloud.realtime_outbox, "phx_leave", "") == 1 and _count_realtime_frames(cloud.realtime_outbox, "phx_join", "") == 1, "map switch sends phx_leave (old topic) then phx_join (new topic)")
+	var sw_order_ok: bool = false
+	var sw_join_topic: String = ""
+	var saw_leave: bool = false
+	for f in cloud.realtime_outbox:
+		if str(f.get("event", "")) == "phx_leave" and str(f.get("topic", "")) == "realtime:kingrpg:town":
+			saw_leave = true
+		if saw_leave and str(f.get("event", "")) == "phx_join" and str(f.get("topic", "")) == "realtime:kingrpg:hunt_1":
+			sw_order_ok = true
+			sw_join_topic = str(f.get("topic", ""))
+	check(sw_order_ok and sw_join_topic == "realtime:kingrpg:hunt_1", "phx_leave of the old topic precedes phx_join of realtime:kingrpg:hunt_1")
+	var hunt_join_ref: String = cloud.realtime_join_ref()
+	cloud.handle_realtime_message_text(JSON.stringify({"topic": "realtime:kingrpg:hunt_1", "event": "phx_reply", "ref": hunt_join_ref, "payload": {"status": "ok", "response": {}}}))
+	check(cloud.is_realtime_connected() and cloud.realtime_map_id() == "hunt_1" and (cloud.realtime_players() as Array).is_empty(), "new phx_reply ok joins hunt_1 with an empty player list")
+
+	# 9-f) 종료 — leave 브로드캐스트 + phx_leave + 연결 해제
+	cloud.realtime_outbox.clear()
+	cloud.realtime_leave()
+	check(not cloud.is_realtime_connected() and cloud.realtime_map_id() == "" and rt_conn_signals.size() >= 2 and rt_conn_signals[0] == true and rt_conn_signals.back() == false, "realtime_leave disconnects and emits realtime_connection_changed(false)")
+	check(_count_realtime_frames(cloud.realtime_outbox, "broadcast", "leave") == 1 and _count_realtime_frames(cloud.realtime_outbox, "phx_leave", "") == 1, "realtime_leave broadcasts leave and sends phx_leave before closing")
+	check(not cloud.realtime_broadcast_move("wongyu", rt_char, "hunt_1", Vector2(1.0, 2.0), "normal", true) and not cloud.realtime_broadcast_chat("wongyu", "원규", "hi"), "after leave, broadcasts are rejected (fallback polling takes over)")
+	cloud.realtime_connection_changed.disconnect(on_rt_conn)
+	cloud.online_players_fetched.disconnect(on_online)
+	cloud.realtime_chat_received.disconnect(on_rt_chat)
+	cloud.realtime_pk_hit_received.disconnect(on_rt_pk)
+
+	# 9-g) Town 통합 — 실시간 연결 중 HTTP 폴링 중단 · 10초 백업 업서트 · move/chat/leave 즉시 반영
+	cloud.rpc_mock = func(rpc_name, body):
+		if rpc_name == "kingrpg_upsert_presence":
+			presence_state["upserts"].append(body.duplicate(true))
+			return {}
+		if rpc_name == "kingrpg_get_online_players":
+			presence_state["fetches"].append(body.duplicate(true))
+			return (presence_state["rows"] as Array).duplicate(true)
+		if rpc_name == "kingrpg_remove_presence":
+			presence_state["removes"].append(body.duplicate(true))
+			return {}
+		if rpc_name == "kingrpg_save_data":
+			return {"ok": true}
+		return {}
+	gs.reset_session(gs.MODE_CLOUD)
+	gs.account_id = "wongyu"
+	gs.pass_hash = "hash"
+	presence_state["upserts"].clear()
+	presence_state["fetches"].clear()
+	presence_state["removes"].clear()
+	cloud.realtime_outbox.clear()
+	check(gs.create_character(0, "원규", "male", "warrior", "short_cut", "brown", {"str": 12, "vit": 10, "int": 7, "dex": 8, "mp": 7, "luk": 8}), "cloud character created for the realtime Town integration")
+	check(gs.enter_game(0), "cloud character enters the game for the realtime Town integration")
+	var rt_town: Node = load("res://scenes/Town.tscn").instantiate()
+	root.add_child(rt_town)
+	await _wait(4)
+	rt_town.set_process(false)
+	check(rt_town.presence_map_id() == "town" and str(cloud.realtime_map_id()) == "town" and not cloud.is_realtime_connected(), "entering Town in cloud mode opens realtime:kingrpg:town (connected only after phx_reply ok)")
+	check(cloud.realtime_outbox.size() >= 1 and str(cloud.realtime_outbox[0].get("topic", "")) == "realtime:kingrpg:town" and str(cloud.realtime_outbox[0].get("event", "")) == "phx_join", "Town's entry sends phx_join on the town topic")
+	var fallback_fetches_before: int = (presence_state["fetches"] as Array).size()
+	rt_town._process_presence(1.6)
+	await _wait(2)
+	check((presence_state["fetches"] as Array).size() == fallback_fetches_before + 1, "fallback: while the realtime socket is not joined, Town polls kingrpg_get_online_players over HTTP")
+	var town_join_ref: String = cloud.realtime_join_ref()
+	cloud.handle_realtime_message_text(JSON.stringify({"topic": "realtime:kingrpg:town", "event": "phx_reply", "ref": town_join_ref, "payload": {"status": "ok", "response": {}}}))
+	check(cloud.is_realtime_connected(), "phx_reply ok makes the Town realtime channel live")
+	var rt_fetches_before: int = (presence_state["fetches"] as Array).size()
+	for i in range(3):
+		rt_town._process_presence(0.2)
+	await _wait(2)
+	check((presence_state["fetches"] as Array).size() == rt_fetches_before, "while the realtime channel is live, Town stops HTTP presence polling")
+	var upserts_before: int = (presence_state["upserts"] as Array).size()
+	rt_town._process_presence(10.5)
+	check((presence_state["upserts"] as Array).size() == upserts_before + 1, "while the realtime channel is live, HTTP presence upsert runs only as a ~10s backup")
+	var move_count_before: int = _count_realtime_frames(cloud.realtime_outbox, "broadcast", "move")
+	var rt_start_pos: Vector2 = rt_town.player_actor().position
+	rt_town.player_actor().position = rt_start_pos + Vector2(24.0, 0.0)
+	rt_town._process_presence(0.05)
+	await _wait_seconds(0.25)
+	check(_count_realtime_frames(cloud.realtime_outbox, "broadcast", "move") >= move_count_before + 1, "moving in Town broadcasts a realtime move frame")
+	var rt_move_payload: Dictionary = _last_realtime_payload(cloud.realtime_outbox, "broadcast", "move")
+	check(is_equal_approx(float(rt_move_payload.get("pos_x", 0.0)), float(rt_start_pos.x + 24.0)), "the move broadcast carries the player's current position (%.1f)" % float(rt_move_payload.get("pos_x", 0.0)))
+	cloud.handle_realtime_message_text(JSON.stringify({
+		"topic": "realtime:kingrpg:town", "event": "presence_state", "ref": null,
+		"payload": {"friend01": {"metas": [{"phx_ref": "town_ref_f1", "account_id": "friend01", "map_id": "town", "pos_x": 1400.0, "pos_y": 2000.0, "pk_status": "red", "char_data": {"name": "접속친구", "class": "ranger", "gender": "female", "hair_style": "ponytail", "hair_color": "black", "level": 9}}]}},
+	}))
+	await _wait(2)
+	check(rt_town.other_players().has("friend01") and rt_town.other_player_actor("friend01") != null, "presence_state adds a real remote player to Town via online_players_fetched")
+	cloud.handle_realtime_message_text(JSON.stringify({"topic": "realtime:kingrpg:town", "event": "broadcast", "payload": {"type": "broadcast", "event": "chat", "payload": {"account_id": "friend01", "nickname": "접속친구", "text": "광장에서 만나요"}}}))
+	await _wait(2)
+	var rt_actor = rt_town.other_player_actor("friend01")
+	check(rt_actor != null and rt_actor.has_bubble() and rt_actor.bubble_text() == "광장에서 만나요", "realtime chat shows a speech bubble on the remote TownActor")
+	check("\n".join(rt_town.chat_history()).contains("[접속친구]: 광장에서 만나요"), "realtime chat appends to the Town chat log")
+	cloud.handle_realtime_message_text(JSON.stringify({"topic": "realtime:kingrpg:town", "event": "broadcast", "payload": {"type": "broadcast", "event": "move", "payload": {"account_id": "friend01", "map_id": "town", "pos_x": 1700.0, "pos_y": 2100.0, "pk_status": "normal", "char_data": {"name": "접속친구", "class": "ranger", "gender": "female", "hair_style": "ponytail", "hair_color": "black", "level": 9}}}}))
+	await _wait(2)
+	var rt_target_pos: Vector2 = rt_town._online_player_data.get("friend01", {}).get("target_pos", Vector2.ZERO)
+	check(is_equal_approx(rt_target_pos.x, 1700.0) and is_equal_approx(rt_target_pos.y, 2100.0), "broadcast move updates the remote player's target position in Town")
+	cloud.handle_realtime_message_text(JSON.stringify({"topic": "realtime:kingrpg:town", "event": "broadcast", "payload": {"type": "broadcast", "event": "leave", "payload": {"account_id": "friend01", "map_id": "town"}}}))
+	await _wait(2)
+	check(not rt_town.other_players().has("friend01"), "broadcast leave removes the remote player from Town immediately")
+	cloud.realtime_outbox.clear()
+	rt_town.send_chat("실시간 채팅!")
+	check(_count_realtime_frames(cloud.realtime_outbox, "broadcast", "chat") == 1, "Town send_chat broadcasts a realtime chat frame")
+	var rt_sent_chat: Dictionary = _last_realtime_payload(cloud.realtime_outbox, "broadcast", "chat")
+	check(str(rt_sent_chat.get("account_id", "")) == "wongyu" and str(rt_sent_chat.get("nickname", "")) == "원규" and str(rt_sent_chat.get("text", "")) == "실시간 채팅!", "Town chat broadcast carries account_id/nickname/text")
+	cloud.realtime_outbox.clear()
+	rt_town._leave_presence(true)
+	check(_count_realtime_frames(cloud.realtime_outbox, "broadcast", "leave") == 1 and _count_realtime_frames(cloud.realtime_outbox, "phx_leave", "") == 1 and cloud.realtime_map_id() == "" and not cloud.is_realtime_connected(), "Town map-switch leave sends leave broadcast + phx_leave and clears the channel")
+	rt_town.queue_free()
+	await _wait(2)
+	check((presence_state["removes"] as Array).size() >= 1, "leaving Town also removes the HTTP presence row")
 
 	# 정리
 	gs.reset_session(gs.MODE_GUEST)

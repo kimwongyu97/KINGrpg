@@ -151,6 +151,20 @@ func _check_tappable(control: Control, name: String) -> void:
 	check(rect.position.x >= 0.0 and rect.position.y >= 0.0 and rect.end.x <= VIEWPORT_SIZE.x + 0.5 and rect.end.y <= VIEWPORT_SIZE.y + 0.5, "%s fits inside the 720x1280 viewport (%s)" % [name, str(rect)])
 
 
+
+func _realtime_broadcast_frames(outbox: Array, event_name: String) -> Array:
+	var frames: Array = []
+	for f in outbox:
+		if typeof(f) != TYPE_DICTIONARY:
+			continue
+		if str(f.get("event", "")) != "broadcast":
+			continue
+		var payload: Dictionary = f.get("payload", {})
+		if str(payload.get("event", "")) == event_name and str(payload.get("type", "")) == "broadcast":
+			frames.append(f)
+	return frames
+
+
 func _actor_screen_pos(actor: Node) -> Vector2:
 	var hit_offset: Vector2 = actor.hit_center() - actor.global_position
 	return actor.get_global_transform_with_canvas() * hit_offset
@@ -2686,6 +2700,101 @@ func _run() -> void:
 	check(mk.fx_layer().projectile_count() == 0 and mk.fx_layer().burst_count() > 0, "Magic missile PK impact spawns a magic burst")
 	check(not mk._attack_rival(mv), "Mage PK attack is rejected during the 2.2s cooldown")
 	gs.set_pk_now_override(-1.0)
+
+
+	# =====================================================================
+	# 18) 실시간(WebSocket) PK · 채팅 연동 — pk_hit 브로드캐스트 · 피격/사망 · 말풍선
+	# =====================================================================
+	var cloud: Node = gs.cloud
+	var saved_account: String = gs.account_id
+	gs.account_id = "acc_me"
+	cloud.rpc_mock = func(rpc_name, body):
+		return {}
+	cloud.realtime_outbox.clear()
+	cloud.realtime_leave()
+	cloud.realtime_outbox.clear()
+	check(not cloud.is_realtime_connected() and cloud.realtime_map_id() == "", "realtime channel starts disconnected for the hunting ground checks")
+	var rt_self_char := {"name": gs.character_name(gs.active_character()), "class": "mage", "gender": "male", "hair_style": "short_cut", "hair_color": "brown", "level": maxi(1, int(gs.active_character().get("level", 1)))}
+	cloud.realtime_join("acc_me", rt_self_char, "hunt_1", mk.player_actor().position, "normal")
+	var rt_join_ref: String = cloud.realtime_join_ref()
+	check(str(cloud.realtime_map_id()) == "hunt_1" and not cloud.is_realtime_connected(), "realtime_join targets hunt_1 and waits for phx_reply ok")
+	check(str(cloud.realtime_outbox[0].get("topic", "")) == "realtime:kingrpg:hunt_1", "hunting ground channel topic is realtime:kingrpg:hunt_1")
+	cloud.handle_realtime_message_text(JSON.stringify({"topic": "realtime:kingrpg:hunt_1", "event": "phx_reply", "ref": rt_join_ref, "payload": {"status": "ok", "response": {}}}))
+	check(cloud.is_realtime_connected() and cloud.realtime_map_id() == "hunt_1", "mock realtime channel joins realtime:kingrpg:hunt_1")
+
+	# 라이벌 배치 — 실시간 채팅/이동/피격 대상
+	var rt_rival_pos: Vector2 = mk._find_nearest_walkable(mk.player_actor().position + Vector2(90.0, 0.0))
+	var rt_other_pos: Vector2 = mk._find_nearest_walkable(mk.player_actor().position + Vector2(0.0, 90.0))
+	mk._apply_online_players([
+		_remote_rival_payload("acc_harin", "접속하린", "ranger", "female", "ponytail", "black", 12, "normal", rt_rival_pos),
+		_remote_rival_payload("acc_minsu", "접속민수", "warrior", "male", "short_cut", "brown", 8, "normal", rt_other_pos),
+	])
+	var rt_rival = mk._find_rival_by_account("acc_harin")
+	check(rt_rival != null and mk._find_remote_actor("acc_harin") == rt_rival, "HuntingGround resolves a remote actor by account id from its rivals")
+
+	# PK 피해 → pk_hit 브로드캐스트 (공격자 · 대상 · 피해 · killed)
+	cloud.realtime_outbox.clear()
+	rt_rival.rival_hp = rt_rival.rival_max_hp
+	mk._apply_rival_damage(rt_rival, 25, false, "melee")
+	var pk_frames: Array = _realtime_broadcast_frames(cloud.realtime_outbox, "pk_hit")
+	check(pk_frames.size() == 1, "applying PK damage broadcasts one pk_hit frame (got %d)" % pk_frames.size())
+	if pk_frames.size() == 1:
+		var pk_body: Dictionary = pk_frames[0].get("payload", {}).get("payload", {})
+		check(str(pk_frames[0].get("topic", "")) == "realtime:kingrpg:hunt_1", "pk_hit broadcast goes to realtime:kingrpg:hunt_1")
+		check(str(pk_body.get("attacker_id", "")) == "acc_me" and str(pk_body.get("target_id", "")) == "acc_harin" and int(pk_body.get("damage", 0)) == 25 and bool(pk_body.get("killed", false)) == false, "pk_hit payload carries attacker acc_me · target acc_harin · damage 25 · killed false")
+	cloud.realtime_outbox.clear()
+	rt_rival.rival_hp = 5
+	mk._apply_rival_damage(rt_rival, 12, false, "melee")
+	pk_frames = _realtime_broadcast_frames(cloud.realtime_outbox, "pk_hit")
+	check(pk_frames.size() == 1 and bool(pk_frames[0].get("payload", {}).get("payload", {}).get("killed", false)) == true and int(pk_frames[0].get("payload", {}).get("payload", {}).get("damage", 0)) == 12, "the killing blow broadcasts pk_hit with killed=true")
+
+	# 이동 브로드캐스트 → 라이벌 목표 좌표 · pk_status 즉시 갱신 (시그널 경유)
+	var rt_move_target: Vector2 = mk._find_nearest_walkable(rt_rival.position + Vector2(40.0, 0.0))
+	cloud.handle_realtime_message_text(JSON.stringify({"topic": "realtime:kingrpg:hunt_1", "event": "broadcast", "payload": {"type": "broadcast", "event": "move", "payload": {"account_id": "acc_harin", "map_id": "hunt_1", "pos_x": rt_move_target.x, "pos_y": rt_move_target.y, "pk_status": "red", "char_data": {"name": "접속하린", "class": "ranger", "gender": "female", "hair_style": "ponytail", "hair_color": "black", "level": 12}}}}))
+	await _wait(1)
+	var rt_target_pos: Vector2 = mk._online_player_data.get("acc_harin", {}).get("target_pos", Vector2.ZERO)
+	check(rt_target_pos.distance_to(rt_move_target) <= 1.0 and rt_rival.pk_status == "red", "realtime move updates the rival's target position and pk_status in HuntingGround")
+	check(rt_rival.get_instance_id() == mk._find_rival_by_account("acc_harin").get_instance_id(), "realtime updates reuse the existing rival actor")
+
+	# 피격 — target_id == 내 계정이면 피해를 입고 HP가 준다 (시그널 경유)
+	gs.active_character()["pk_status"] = "normal"
+	gs.active_character()["pk_penalty_until"] = 0
+	gs.active_character()["max_hp"] = 300
+	gs.active_character()["hp"] = 200
+	mk._player_dead = false
+	cloud.handle_realtime_message_text(JSON.stringify({"topic": "realtime:kingrpg:hunt_1", "event": "broadcast", "payload": {"type": "broadcast", "event": "pk_hit", "payload": {"attacker_id": "acc_harin", "target_id": "acc_me", "damage": 20, "killed": false}}}))
+	check(int(gs.active_character().get("hp", 0)) == 180, "incoming pk_hit targeting me applies the damage (HP 200 → %d)" % int(gs.active_character().get("hp", 0)))
+	check("\n".join(mk.chat_history()).contains("[PK] 접속하린에게 20 피해!"), "incoming pk_hit logs [PK] 접속하린에게 20 피해! in the chat")
+	cloud.handle_realtime_message_text(JSON.stringify({"topic": "realtime:kingrpg:hunt_1", "event": "broadcast", "payload": {"type": "broadcast", "event": "pk_hit", "payload": {"attacker_id": "acc_harin", "target_id": "acc_minsu", "damage": 50, "killed": true}}}))
+	check(int(gs.active_character().get("hp", 0)) == 180, "incoming pk_hit for another target is ignored")
+
+	# killed=true — 빨간 닉네임 상태로 사망하면 갈색 닉네임(1시간 · EXP -50%)까지 적용
+	gs.set_pk_now_override(-1.0)
+	gs.on_pk_kill()
+	check(gs.active_pk_status() == "red", "attacker status is red before the lethal pk_hit arrives")
+	gs.active_character()["hp"] = 15
+	cloud.handle_realtime_message_text(JSON.stringify({"topic": "realtime:kingrpg:hunt_1", "event": "broadcast", "payload": {"type": "broadcast", "event": "pk_hit", "payload": {"attacker_id": "acc_harin", "target_id": "acc_me", "damage": 12, "killed": true}}}))
+	check(mk.is_player_dead(), "lethal pk_hit kills the player")
+	check(gs.active_pk_status() == "brown", "dying from a lethal pk_hit while red applies the brown nickname penalty")
+	check("\n".join(mk.chat_history()).contains("빨간 닉네임 상태로 쓰러졌습니다"), "the PK death chat explains the brown nickname penalty")
+	check(int(gs.active_character().get("hp", 0)) == int(round(float(gs.active_character().get("max_hp", 100)) * mk.DEATH_REVIVE_HP_RATIO)), "PK death revives with the same 50%% HP rule as other deaths")
+
+	# 실시간 채팅 수신 — 라이벌 말풍선 + 채팅 로그 (시그널 경유)
+	cloud.handle_realtime_message_text(JSON.stringify({"topic": "realtime:kingrpg:hunt_1", "event": "broadcast", "payload": {"type": "broadcast", "event": "chat", "payload": {"account_id": "acc_harin", "nickname": "접속하린", "text": "사냥 같이해요"}}}))
+	check(rt_rival.has_bubble() and rt_rival.bubble_text() == "사냥 같이해요", "realtime chat shows the speech bubble on the hunting rival")
+	check("\n".join(mk.chat_history()).contains("[접속하린]: 사냥 같이해요"), "realtime chat appends to the hunting chat log")
+
+	# 정리 — 세션/클라우드 상태 원복
+	gs.active_character()["pk_status"] = "normal"
+	gs.active_character()["pk_penalty_until"] = 0
+	gs.set_pk_now_override(-1.0)
+	mk._player_dead = false
+	mk._death_timer = 0.0
+	cloud.realtime_leave()
+	cloud.realtime_outbox.clear()
+	cloud.rpc_mock = Callable()
+	gs.account_id = saved_account
+
 
 	_finish()
 

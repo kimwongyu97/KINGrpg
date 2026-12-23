@@ -1997,6 +1997,46 @@ func _run() -> void:
 	pk_ch["pk_status"] = "normal"
 	pk_ch["pk_penalty_until"] = 0
 
+
+	# =====================================================================
+	# 실시간(WebSocket) 마을 동기화 — presence_diff · broadcast move/chat/leave
+	# =====================================================================
+	var realtime_cloud: Node = gs.cloud
+	realtime_cloud.rpc_mock = func(rpc_name, body):
+		return {}
+	realtime_cloud.realtime_outbox.clear()
+	realtime_cloud.realtime_leave()
+	realtime_cloud.realtime_outbox.clear()
+	var rt_char := {"name": "원규", "class": "warrior", "gender": "male", "hair_style": "short_cut", "hair_color": "brown", "level": int(pk_ch.get("level", 1))}
+	realtime_cloud.realtime_join("acc_me", rt_char, "town", pk_player.position, "normal")
+	var town_join_ref: String = realtime_cloud.realtime_join_ref()
+	check(str(realtime_cloud.realtime_map_id()) == "town" and not realtime_cloud.is_realtime_connected(), "Town realtime_join targets realtime:kingrpg:town and waits for phx_reply ok")
+	realtime_cloud.handle_realtime_message_text(JSON.stringify({"topic": "realtime:kingrpg:town", "event": "phx_reply", "ref": town_join_ref, "payload": {"status": "ok", "response": {}}}))
+	check(realtime_cloud.is_realtime_connected() and realtime_cloud.realtime_map_id() == "town", "mock realtime channel joins realtime:kingrpg:town for the Town scene")
+	realtime_cloud.handle_realtime_message_text(JSON.stringify({"topic": "realtime:kingrpg:town", "event": "presence_diff", "ref": null, "payload": {"joins": {"acc_rt_harin": {"metas": [{"phx_ref": "rt_ref_harin", "account_id": "acc_rt_harin", "map_id": "town", "pos_x": 1500.0, "pos_y": 2100.0, "pk_status": "normal", "char_data": {"name": "실시간하린", "class": "ranger", "gender": "female", "hair_style": "ponytail", "hair_color": "black", "level": 11}}]}}, "leaves": {}}}))
+	await _wait(2)
+	check(pk_town.other_players().has("acc_rt_harin") and pk_town.other_player_actor("acc_rt_harin") != null, "realtime presence_diff join adds the player to Town immediately")
+	var rt_harin = pk_town.other_player_actor("acc_rt_harin")
+	realtime_cloud.handle_realtime_message_text(JSON.stringify({"topic": "realtime:kingrpg:town", "event": "broadcast", "payload": {"type": "broadcast", "event": "chat", "payload": {"account_id": "acc_rt_harin", "nickname": "실시간하린", "text": "반가워요"}}}))
+	await _wait(1)
+	check(rt_harin != null and rt_harin.has_bubble() and rt_harin.bubble_text() == "반가워요", "realtime chat displays the speech bubble on the remote TownActor")
+	check("\n".join(pk_town.chat_history()).contains("[실시간하린]: 반가워요"), "realtime chat appends to the Town chat log")
+	realtime_cloud.handle_realtime_message_text(JSON.stringify({"topic": "realtime:kingrpg:town", "event": "broadcast", "payload": {"type": "broadcast", "event": "move", "payload": {"account_id": "acc_rt_harin", "map_id": "town", "pos_x": 1700.0, "pos_y": 2200.0, "pk_status": "red", "char_data": {"name": "실시간하린", "class": "ranger", "gender": "female", "hair_style": "ponytail", "hair_color": "black", "level": 11}}}}))
+	await _wait(1)
+	var rt_town_target: Vector2 = pk_town._online_player_data.get("acc_rt_harin", {}).get("target_pos", Vector2.ZERO)
+	check(is_equal_approx(rt_town_target.x, 1700.0) and is_equal_approx(rt_town_target.y, 2200.0) and rt_harin != null and rt_harin.pk_status == "red", "realtime move updates the remote player's target position and pk_status in Town")
+	realtime_cloud.handle_realtime_message_text(JSON.stringify({"topic": "realtime:kingrpg:town", "event": "presence_diff", "ref": null, "payload": {"joins": {}, "leaves": {"acc_rt_harin": {"metas": [{"phx_ref": "rt_ref_harin", "account_id": "acc_rt_harin"}]}}}}))
+	await _wait(2)
+	check(not pk_town.other_players().has("acc_rt_harin"), "realtime presence_diff leave removes the player from Town immediately")
+	var hp_before_town_pk: int = int(pk_ch.get("hp", 0))
+	realtime_cloud.handle_realtime_message_text(JSON.stringify({"topic": "realtime:kingrpg:town", "event": "broadcast", "payload": {"type": "broadcast", "event": "pk_hit", "payload": {"attacker_id": "acc_rt_harin", "target_id": "acc_me", "damage": 99, "killed": false}}}))
+	await _wait(1)
+	check(int(pk_ch.get("hp", 0)) == hp_before_town_pk, "Town is a safe zone — pk_hit broadcasts do not hurt the player in the plaza")
+	realtime_cloud.realtime_leave()
+	check(not realtime_cloud.is_realtime_connected() and realtime_cloud.realtime_map_id() == "", "realtime_leave closes the Town channel")
+	realtime_cloud.realtime_outbox.clear()
+	realtime_cloud.rpc_mock = Callable()
+
 	_finish()
 
 
