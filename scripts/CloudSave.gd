@@ -298,10 +298,13 @@ func _normalize_login_response(parsed: Dictionary) -> Dictionary:
 
 func _login_transport_error(detail: String) -> Dictionary:
 	print("KINGrpg cloud login failed: %s" % detail)
+	var message: String = "네트워크 오류 — 다시 시도해 주세요."
+	if detail != "":
+		message = "%s (%s)" % [message, detail]
 	return {
 		"ok": false,
 		"error_code": "network_error",
-		"message": "네트워크 오류 — 다시 시도해 주세요.",
+		"message": message,
 	}
 
 
