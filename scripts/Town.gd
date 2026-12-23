@@ -2252,7 +2252,8 @@ func _build_stats_tab(parent: VBoxContainer) -> Control:
 		cell.add_child(value_label)
 		_stat_value_labels[stat_key] = value_label
 
-	var note := _make_label("기본 7/7/7/7/7 + 초기 보너스 10pt\n레벨업 시 최대 HP +20 · 최대 MP +10 (스탯 · 공격력은 오르지 않음)\nLv.50 이후 누적 레벨 성장 시 스탯 포인트 획득 (준비 중)", 15, C_TEXT_DIM)
+	var note := _make_label("기본 7/7/7/7/7/7 + 초기 보너스 10pt\n레벨업 시 최대 HP: 체력(VIT) ±1 (25%/50%/25%) · 최대 MP: 마나(MP) ±1 (25%/50%/25%) 상승 (스탯 · 공격력은 오르지 않음)\nLv.50 이후 누적 레벨 성장 시 스탯 포인트 획득 (준비 중)", 15, C_TEXT_DIM)
+	note.name = "StatsNoteLabel"
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_child(note)

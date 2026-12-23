@@ -13,7 +13,7 @@ extends SceneTree
 ##  - 구역별 몬스터 구성 · 난이도 차등(초록 → 뿔·독 → 날개 + 네임드 왕슬라임)
 ##  - 몬스터 배회 · 피격 어그로 · 반격 · 리스폰
 ##  - 터치 타겟팅(빨간 링) · 재터치 공격 · 멀티터치(조이스틱 + 둘째 손가락) · [공격] 자동 타겟팅/자동 접근/취소
-##  - 공격 피해 · 크리티컬 · 플로팅 데미지 · 처치 EXP/골드/드랍/도감 · 레벨업(최대 HP/MP만 상승 · 스탯/공격력 불변 + 완전 회복) · 9개 구역 4배 스폰(28/32/25) 균등 배치
+##  - 공격 피해 · 크리티컬 · 플로팅 데미지 · 처치 EXP/골드/드랍/도감 · 레벨업(최대 HP/MP 스탯 기반 확률 성장 ±1 25%/50%/25% · 스탯/공격력 불변 + 완전 회복) · 9개 구역 4배 스폰(28/32/25) 균등 배치
 ##  - 자동사냥 토글 · 조이스틱 수동 개입 시 일시정지/재개 · HP 25% 이하 자동 중지
 ##  - HUD(EXP 바 · 구역명 · ☰ 메뉴 통합 모달 · 몬스터 도감 탭 · 사냥터 안내 탭)
 ##  - 시안 필드 포탈로 서식지 1→2→3→2→1 이동 · 도착 포탈 앞 스폰 · 상태 유지 · 마을 귀환(포탈/기절)
@@ -859,6 +859,7 @@ func _run() -> void:
 	check((_find(hunting, "SettingsTab") as Control).is_visible_in_tree(), "안내·설정 tab opens")
 	var guide_body: Label = _find(hunting, "GuideBody") as Label
 	check(guide_body != null and guide_body.text.contains("사냥터 지도") and guide_body.text.contains("슬라임 서식지 1") and guide_body.text.contains("돼지 서식지 1") and guide_body.text.contains("멧돼지 서식지 1") and guide_body.text.contains("자동사냥"), "Hunting guide explains field map, all three regions and auto-hunt")
+	check(guide_body != null and guide_body.text.contains("체력(VIT) 스탯 ±1(25%/50%/25%)") and guide_body.text.contains("마나(MP) 스탯 ±1(25%/50%/25%)"), "Hunting guide explains stat-based ±1 (25%%/50%%/25%%) level-up HP/MP growth (%s)" % (guide_body.text if guide_body != null else "<null>"))
 	var field_map_open_button: Button = _find(hunting, "FieldMapOpenButton") as Button
 	_check_tappable(field_map_open_button, "FieldMapOpenButton")
 	await _tap_control(field_map_open_button)
@@ -1090,14 +1091,18 @@ func _run() -> void:
 	check(all_walkable, "Roaming monsters never walk through obstacles")
 	check(within_home, "Roaming monsters stay near their home area")
 
-	# (j) 레벨업 — 경험치 · 최대 HP/MP +20/+10 · HP/MP 완전 회복 · HUD 갱신 (스탯·공격력은 그대로)
+	# (j) 레벨업 — 경험치 · 스탯 기반 확률 성장(최대 HP: 체력(VIT) ±1 · 최대 MP: 마나(MP) ±1, 25%/50%/25%) · HP/MP 완전 회복 · HUD 갱신 (스탯·공격력은 그대로)
 	var atk_before_levelup: float = gs.character_attack_power(ch)
 	var stats_before_levelup: Dictionary = (ch.get("stats", {}) as Dictionary).duplicate()
+	var vit_stat: int = int((ch.get("stats", {}) as Dictionary).get("vit", 7))
+	var mp_stat: int = int((ch.get("stats", {}) as Dictionary).get("mp", 7))
 	ch["exp"] = gs.exp_to_next_level(1) - 5
 	ch["hp"] = 30
 	ch["max_hp"] = 220
 	ch["max_mana"] = 75
 	ch["mana"] = 10
+	ch["hp_bonus_from_levels"] = 0
+	ch["mp_bonus_from_levels"] = 0
 	hunting._refresh_hud()
 	check(exp_label.text == "115/120", "EXP bar shows 115/120 before the level-up kill (%s)" % exp_label.text)
 	var mob_lvl = monsters[1]
@@ -1110,25 +1115,36 @@ func _run() -> void:
 	hunting._attack_monster(mob_lvl)
 	check(int(ch.get("level", 1)) == 2, "Killing a slime at 115 EXP levels up to Lv.2 (lv=%d)" % int(ch.get("level", 1)))
 	check(int(ch.get("exp", 0)) == 115 + 22 - 120, "Carry-over EXP 17 after level-up (%d)" % int(ch.get("exp", 0)))
-	check(int(ch.get("max_hp", 0)) == 240 and int(ch.get("hp", 0)) == 240, "Level-up: max HP 220→240 and HP fully restored")
-	check(int(ch.get("max_mana", 0)) == 85 and int(ch.get("mana", 0)) == 85, "Level-up: max MP 75→85 and MP fully restored")
+	var hp_gained: int = int(ch.get("max_hp", 0)) - 220
+	var mp_gained: int = int(ch.get("max_mana", 0)) - 75
+	check(hp_gained >= vit_stat - 1 and hp_gained <= vit_stat + 1, "Level-up: max HP rose by the rolled VIT ±1 growth (%d; VIT %d)" % [hp_gained, vit_stat])
+	check(mp_gained >= mp_stat - 1 and mp_gained <= mp_stat + 1, "Level-up: max MP rose by the rolled MP ±1 growth (%d; MP %d)" % [mp_gained, mp_stat])
+	var max_hp_after_lvl: int = int(ch.get("max_hp", 0))
+	var max_mp_after_lvl: int = int(ch.get("max_mana", 0))
+	check(int(ch.get("hp", 0)) == max_hp_after_lvl and int(ch.get("mana", 0)) == max_mp_after_lvl, "Level-up fully restores HP (%d/%d) and MP (%d/%d)" % [int(ch.get("hp", 0)), max_hp_after_lvl, int(ch.get("mana", 0)), max_mp_after_lvl])
+	check(int(ch.get("hp_bonus_from_levels", -1)) == hp_gained and int(ch.get("mp_bonus_from_levels", -1)) == mp_gained, "Cumulative level-up HP/MP bonus fields record the rolled gains (HP +%d · MP +%d)" % [int(ch.get("hp_bonus_from_levels", 0)), int(ch.get("mp_bonus_from_levels", 0))])
 	check(is_equal_approx(gs.character_attack_power(ch), atk_before_levelup) and (ch.get("stats", {}) as Dictionary) == stats_before_levelup, "Level-up changes neither stats nor attack power (%.1f stays %.1f) — only max HP/MP rise" % [atk_before_levelup, gs.character_attack_power(ch)])
-	check(level_label.text == "Lv.2" and hp_label.text == "240/240" and exp_label.text == "17/200", "HUD updates after level-up: Lv.2 · 240/240 · EXP 17/200")
+	check(level_label.text == "Lv.2" and hp_label.text == "%d/%d" % [max_hp_after_lvl, max_hp_after_lvl] and exp_label.text == "17/200", "HUD updates after level-up: Lv.2 · %d/%d · EXP 17/200" % [max_hp_after_lvl, max_hp_after_lvl])
 	check(int(exp_bar.max_value) == 200 and int(exp_bar.value) == 17, "EXP bar max/value updated to 17/200")
-	check(hunting.chat_history()[hunting.chat_history().size() - 1].contains("레벨업") or hunting.chat_history()[hunting.chat_history().size() - 2].contains("레벨업"), "Level-up message is logged")
+	var levelup_chat: String = ""
+	for i in range(hunting.chat_history().size() - 1, -1, -1):
+		if str(hunting.chat_history()[i]).contains("레벨업"):
+			levelup_chat = str(hunting.chat_history()[i])
+			break
+	check(levelup_chat.contains("최대 HP +%d" % hp_gained) and levelup_chat.contains("최대 MP +%d" % mp_gained) and levelup_chat.contains("완전 회복"), "Level-up log shows the exact rolled gains (%s)" % levelup_chat)
 	check(player.has_bubble() and player.bubble_text().contains("레벨 업"), "Player says 레벨 업 speech bubble")
 
 	# =====================================================================
 	# 8) 자동사냥 토글 · 조이스틱 일시정지/재개 · HP 25% 자동 중지
 	# =====================================================================
 	# HP 낮으면 시작 자체가 안 된다
-	ch["hp"] = 20  # 240 의 8%
+	ch["hp"] = 20  # max_hp 의 8% 수준 (자동사냥 최소 HP 미만)
 	hunting._refresh_hud()
 	await _tap_control(auto_button)
 	await _wait(2)
 	check(not hunting.is_auto_hunting(), "Auto-hunt refuses to start at low HP (8%)")
 	check(hunting.action_hint_text().contains("HP가 낮아"), "Low-HP hint shown (%s)" % hunting.action_hint_text())
-	ch["hp"] = 240
+	ch["hp"] = int(ch.get("max_hp", 240))
 	hunting._refresh_hud()
 	# 정상 시작 — 멀리 있는 몬스터에게 다가가 공격한다
 	var mob_auto = monsters[2]
@@ -1962,6 +1978,108 @@ func _run() -> void:
 	check(not hm._attack_monster(hm_mob), "Mage attack rejected during 2.2s cooldown")
 	hm._player_attack_cd = maxf(0.0, hm._player_attack_cd - 2.2)
 	check(hm._attack_monster(hm_mob), "Mage can attack again after 2.2s at 2.2s per attack")
+
+	# =====================================================================
+	# 16) 스탯 기반 확률 성장 — roll_stat_growth 경계값 · 25/50/25 분포 · gain_exp 적용 · 세이브/로드 유지
+	# =====================================================================
+	var roll_cases := [
+		[7, 0.0, 6], [7, 0.2499, 6], [7, 0.25, 7], [7, 0.5, 7], [7, 0.7499, 7], [7, 0.75, 8], [7, 0.9999, 8],
+		[10, 0.0, 9], [10, 0.2499, 9], [10, 0.25, 10], [10, 0.7499, 10], [10, 0.75, 11], [10, 0.9999, 11],
+		[1, 0.1, 1], [1, 0.5, 1], [1, 0.9, 2],
+	]
+	var roll_cases_ok: bool = true
+	for c in roll_cases:
+		var got_growth: int = gs.roll_stat_growth(int(c[0]), float(c[1]))
+		if got_growth != int(c[2]):
+			roll_cases_ok = false
+			check(false, "roll_stat_growth(%d, %.4f) = %d (expected %d)" % [int(c[0]), float(c[1]), got_growth, int(c[2])])
+	check(roll_cases_ok, "roll_stat_growth: stat 7 → 6 (<0.25) / 7 (0.25..0.749) / 8 (≥0.75) · stat 10 → 9/10/11 · floor 1")
+	check(gs.roll_stat_growth(7) >= 6 and gs.roll_stat_growth(7) <= 8 and gs.roll_stat_growth(10) >= 9 and gs.roll_stat_growth(10) <= 11, "roll_stat_growth without an explicit roll stays within stat ±1")
+
+	seed(20261223)
+	var low_7: int = 0
+	var mid_7: int = 0
+	var high_7: int = 0
+	for i in range(4000):
+		var rolled_7: int = gs.roll_stat_growth(7)
+		if rolled_7 == 6:
+			low_7 += 1
+		elif rolled_7 == 7:
+			mid_7 += 1
+		elif rolled_7 == 8:
+			high_7 += 1
+	check(low_7 + mid_7 + high_7 == 4000 and low_7 >= 850 and low_7 <= 1150 and mid_7 >= 1800 and mid_7 <= 2200 and high_7 >= 850 and high_7 <= 1150, "roll_stat_growth(7) over 4000 rolls is 25/50/25 (6:%d 7:%d 8:%d)" % [low_7, mid_7, high_7])
+	var low_10: int = 0
+	var mid_10: int = 0
+	var high_10: int = 0
+	for i in range(4000):
+		var rolled_10: int = gs.roll_stat_growth(10)
+		if rolled_10 == 9:
+			low_10 += 1
+		elif rolled_10 == 10:
+			mid_10 += 1
+		elif rolled_10 == 11:
+			high_10 += 1
+	check(low_10 + mid_10 + high_10 == 4000 and low_10 >= 850 and low_10 <= 1150 and mid_10 >= 1800 and mid_10 <= 2200 and high_10 >= 850 and high_10 <= 1150, "roll_stat_growth(10) over 4000 rolls is 25/50/25 (9:%d 10:%d 11:%d)" % [low_10, mid_10, high_10])
+
+	# gain_exp — 시드 고정으로 굴림값을 예측해 실제 적용값과 정확히 대조한다 (전역 randf() 두 번 = HP 굴림, MP 굴림).
+	var growth_slot: int = gs.active_slot
+	var growth_ch: Dictionary = gs.active_character()
+	growth_ch["level"] = 1
+	growth_ch["exp"] = 0
+	growth_ch["stats"] = {"str": 7, "vit": 10, "int": 12, "dex": 7, "mp": 10, "luk": 7}
+	growth_ch["max_hp"] = 170
+	growth_ch["hp"] = 170
+	growth_ch["max_mana"] = 70
+	growth_ch["mana"] = 70
+	growth_ch["hp_bonus_from_levels"] = 0
+	growth_ch["mp_bonus_from_levels"] = 0
+	var growth_stats_before: Dictionary = (growth_ch["stats"] as Dictionary).duplicate()
+	var growth_atk_before: float = gs.character_attack_power(growth_ch)
+	var growth_seed: int = 424242
+	seed(growth_seed)
+	var growth_roll_hp: float = randf()
+	var growth_roll_mp: float = randf()
+	var expect_hp_gain: int = 9 if growth_roll_hp < 0.25 else (10 if growth_roll_hp < 0.75 else 11)
+	var expect_mp_gain: int = 9 if growth_roll_mp < 0.25 else (10 if growth_roll_mp < 0.75 else 11)
+	seed(growth_seed)
+	var growth_result: Dictionary = gs.gain_exp(gs.exp_to_next_level(1))
+	check(bool(growth_result.get("leveled_up", false)) and int(growth_result.get("levels_gained", 0)) == 1 and int(growth_result.get("new_level", 0)) == 2, "gain_exp levels VIT/MP 10 character from Lv.1 to Lv.2")
+	check(int(growth_result.get("hp_gained", -1)) == expect_hp_gain and int(growth_result.get("mp_gained", -1)) == expect_mp_gain, "gain_exp returns the rolled gains for VIT/MP 10 (HP +%d · MP +%d, expected +%d/+%d)" % [int(growth_result.get("hp_gained", -1)), int(growth_result.get("mp_gained", -1)), expect_hp_gain, expect_mp_gain])
+	check(int(growth_ch["max_hp"]) == 170 + expect_hp_gain and int(growth_ch["hp"]) == int(growth_ch["max_hp"]), "gain_exp applies rolled max HP (+%d) and fully restores HP (%d)" % [expect_hp_gain, int(growth_ch["hp"])])
+	check(int(growth_ch["max_mana"]) == 70 + expect_mp_gain and int(growth_ch["mana"]) == int(growth_ch["max_mana"]), "gain_exp applies rolled max MP (+%d) and fully restores MP (%d)" % [expect_mp_gain, int(growth_ch["mana"])])
+	check(int(growth_ch.get("hp_bonus_from_levels", -1)) == expect_hp_gain and int(growth_ch.get("mp_bonus_from_levels", -1)) == expect_mp_gain, "gain_exp accumulates hp_bonus_from_levels / mp_bonus_from_levels")
+	check((growth_ch["stats"] as Dictionary) == growth_stats_before and is_equal_approx(gs.character_attack_power(growth_ch), growth_atk_before), "gain_exp leaves stats and attack power unchanged (%.1f → %.1f)" % [growth_atk_before, gs.character_attack_power(growth_ch)])
+
+	# 한 번에 2레벨 — 오른 레벨 수만큼 굴려 합산한다.
+	var multi_hp_before: int = int(growth_ch["max_hp"])
+	var multi_mp_before: int = int(growth_ch["max_mana"])
+	var multi_bonus_hp_before: int = int(growth_ch["hp_bonus_from_levels"])
+	var multi_bonus_mp_before: int = int(growth_ch["mp_bonus_from_levels"])
+	var multi_exp: int = gs.exp_to_next_level(2) + gs.exp_to_next_level(3)
+	var multi_result: Dictionary = gs.gain_exp(multi_exp)
+	var multi_hp_gain: int = int(multi_result.get("hp_gained", 0))
+	var multi_mp_gain: int = int(multi_result.get("mp_gained", 0))
+	check(int(multi_result.get("levels_gained", 0)) == 2, "gain_exp can grant two levels at once (%d)" % int(multi_result.get("levels_gained", 0)))
+	check(multi_hp_gain >= 18 and multi_hp_gain <= 22 and multi_mp_gain >= 18 and multi_mp_gain <= 22, "Two level-ups roll VIT/MP 10 ±1 twice (HP +%d · MP +%d)" % [multi_hp_gain, multi_mp_gain])
+	check(int(growth_ch["max_hp"]) == multi_hp_before + multi_hp_gain and int(growth_ch["max_mana"]) == multi_mp_before + multi_mp_gain, "Two level-ups add both rolls to max HP/MP (%d · %d)" % [int(growth_ch["max_hp"]), int(growth_ch["max_mana"])])
+	check(int(growth_ch["hp_bonus_from_levels"]) == multi_bonus_hp_before + multi_hp_gain and int(growth_ch["mp_bonus_from_levels"]) == multi_bonus_mp_before + multi_mp_gain, "Cumulative level-up bonuses sum every rolled level")
+
+	# 클라우드 세이브와 같은 JSON 왕복(숫자 float 변환)을 거쳐도 굴림으로 오른 최대 HP/MP와 누적 보너스가 그대로 유지된다.
+	var saved_growth: Dictionary = growth_ch
+	var saved_level: int = int(saved_growth["level"])
+	var saved_max_hp: int = int(saved_growth["max_hp"])
+	var saved_max_mana: int = int(saved_growth["max_mana"])
+	var saved_hp_bonus: int = int(saved_growth["hp_bonus_from_levels"])
+	var saved_mp_bonus: int = int(saved_growth["mp_bonus_from_levels"])
+	var growth_save_json = JSON.parse_string(JSON.stringify(gs.export_save_data()))
+	check(typeof(growth_save_json) == TYPE_DICTIONARY and gs.import_save_data(growth_save_json), "Save data with rolled level-up HP/MP survives export → JSON → import")
+	gs.set_active_slot(growth_slot)
+	var reloaded_ch: Dictionary = gs.character_in_slot(growth_slot)
+	check(int(reloaded_ch.get("level", 0)) == saved_level and int(reloaded_ch.get("max_hp", 0)) == saved_max_hp and int(reloaded_ch.get("hp", 0)) == saved_max_hp, "Reloaded character keeps rolled max HP %d and full HP (Lv.%d)" % [int(reloaded_ch.get("max_hp", 0)), int(reloaded_ch.get("level", 0))])
+	check(int(reloaded_ch.get("max_mana", 0)) == saved_max_mana and int(reloaded_ch.get("mana", 0)) == saved_max_mana, "Reloaded character keeps rolled max MP %d and full MP" % int(reloaded_ch.get("max_mana", 0)))
+	check(int(reloaded_ch.get("hp_bonus_from_levels", -1)) == saved_hp_bonus and int(reloaded_ch.get("mp_bonus_from_levels", -1)) == saved_mp_bonus, "Reloaded character keeps cumulative level-up bonuses (HP +%d · MP +%d)" % [int(reloaded_ch.get("hp_bonus_from_levels", 0)), int(reloaded_ch.get("mp_bonus_from_levels", 0))])
+	check(is_equal_approx(gs.character_attack_power(reloaded_ch), growth_atk_before) and (reloaded_ch.get("stats", {}) as Dictionary) == growth_stats_before, "Reloaded character still has unchanged stats and attack power")
 
 	_finish()
 

@@ -1149,6 +1149,8 @@ func _run() -> void:
 	check(stats_joined.contains("힘") and stats_joined.contains("체력") and stats_joined.contains("지능") and stats_joined.contains("민첩") and stats_joined.contains("마나") and stats_joined.contains("행운"), "Stats tab labels 힘·체력·지능·민첩·마나·행운")
 	var stats_header: Label = _find(town, "StatsHeaderLabel")
 	check(stats_header != null and stats_header.text.contains("원규") and stats_header.text.contains("Lv.1"), "Stats tab header shows nickname and Lv.1")
+	var stats_note: Label = _find(town, "StatsNoteLabel")
+	check(stats_note != null and stats_note.text.contains("체력(VIT) ±1") and stats_note.text.contains("마나(MP) ±1") and stats_note.text.contains("25%/50%/25%") and not stats_note.text.contains("+20"), "Stats tab note shows stat-based ±1 (25%%/50%%/25%%) level-up HP/MP growth (%s)" % (stats_note.text if stats_note != null else "<null>"))
 
 	await _tap_control(_find(town, "MenuTab_codex"))
 	check(codex_tab.is_visible_in_tree() and not stats_tab.is_visible_in_tree(), "Tapping 📖 도감 switches the menu to the codex tab")
