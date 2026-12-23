@@ -19,11 +19,13 @@ const HUNT_SCALE := 3200.0 / 533.0
 const ATTACK_RANGE := 125.0
 ## 원거리 공격 사거리 — 레인저(활 화살) · 메이지(매직미사일).
 const RANGED_ATTACK_RANGE := 360.0
-## 직업별 초당 공격속도(APS) — 사용자 지정: 전사 1.2 · 궁수 1.7 · 법사 2.2.
-const CLASS_ATTACK_APS := {"warrior": 1.2, "novice": 1.2, "ranger": 1.7, "mage": 2.2}
+## 직업별 공격 간격(초/공격) — 사용자 지정: 전사·노비스 1.2초 · 궁수 1.7초 · 법사 2.2초에 1번.
+## (초당 공격 횟수 APS 가 아니라 '한 번 공격하고 다음 공격까지 기다리는 초'다.)
+const CLASS_ATTACK_INTERVAL := {"warrior": 1.2, "novice": 1.2, "ranger": 1.7, "mage": 2.2}
 ## 직업별 기본 공격 스타일 — melee(검) · bow(활+화살) · magic(지팡이+매직미사일).
 const CLASS_ATTACK_STYLE := {"warrior": "melee", "novice": "melee", "ranger": "bow", "mage": "magic"}
-const ATTACK_COOLDOWN := 1.0 / 1.2
+## 기본(전사) 공격 간격 — 직업별 공격력 계수의 기준값. 더 느린 직업일수록 한 방이 그만큼 무겁다.
+const ATTACK_COOLDOWN := 1.2
 const MONSTER_ATTACK_RANGE := 100.0
 ## 자동 접근은 공격 사거리의 이 비율 안에 들어오면 멈추고 공격한다.
 const APPROACH_STOP_RATIO := 0.82
@@ -74,7 +76,7 @@ const SPECIES := {
 	},
 	"slime_king": {
 		"name": "왕슬라임", "sprite": "monster_slime_king", "tier": "네임드",
-		"level": 11, "max_hp": 320, "atk": 29, "def": 6, "exp": 260, "gold": 180,
+		"level": 11, "max_hp": 320, "atk": 29, "def": 6, "exp": 430, "gold": 180,
 		"speed": 36.0, "scale": 1.55, "attack_interval": 1.9, "named": true,
 		"drops": [{"id": "slime_crown", "chance": 1.0, "count": 1}, {"id": "dark_gel", "chance": 1.0, "count": 2}, {"id": "potion_hp", "chance": 0.6, "count": 2}],
 		"desc": "황금 왕관을 쓴 네임드 슬라임. 서식지 3 안쪽 호숫가를 지킨다.",
@@ -96,14 +98,14 @@ const SPECIES := {
 	},
 	"pig_armor": {
 		"name": "흙갑옷 돼지", "sprite": "monster_pig_armor", "tier": "진화 2",
-		"level": 17, "max_hp": 360, "atk": 46, "def": 10, "exp": 340, "gold": 180,
+		"level": 17, "max_hp": 270, "atk": 46, "def": 10, "exp": 340, "gold": 180,
 		"speed": 44.0, "scale": 1.28, "attack_interval": 1.75,
 		"drops": [{"id": "pig_mud_plate", "chance": 0.55, "count": 1}, {"id": "pig_spotted_hide", "chance": 0.2, "count": 1}, {"id": "potion_hp", "chance": 0.14, "count": 1}],
 		"desc": "말라붙은 흙 투구와 갑옷을 두른 거대 돼지. 들이받기가 묵직하다.",
 	},
 	"pig_king": {
 		"name": "황금 돼지", "sprite": "monster_pig_king", "tier": "네임드",
-		"level": 19, "max_hp": 700, "atk": 60, "def": 14, "exp": 650, "gold": 450,
+		"level": 19, "max_hp": 560, "atk": 60, "def": 14, "exp": 1500, "gold": 450,
 		"speed": 38.0, "scale": 1.55, "attack_interval": 1.9, "named": true,
 		"drops": [{"id": "golden_piggy", "chance": 1.0, "count": 1}, {"id": "pig_mud_plate", "chance": 1.0, "count": 2}, {"id": "potion_hp", "chance": 0.6, "count": 2}],
 		"desc": "황금 왕관과 금화 오라를 두른 네임드 돼지. 서식지 3 북쪽 마당을 지킨다.",
@@ -111,28 +113,28 @@ const SPECIES := {
 	# --- 멧돼지 서식지 (Lv.20~27) — 기본 → 진화 1 → 진화 2 → 네임드 ---
 	"boar_basic": {
 		"name": "멧돼지", "sprite": "monster_boar", "tier": "기본",
-		"level": 20, "max_hp": 420, "atk": 53, "def": 11, "exp": 430, "gold": 220,
+		"level": 20, "max_hp": 240, "atk": 53, "def": 11, "exp": 430, "gold": 220,
 		"speed": 52.0, "scale": 1.02, "attack_interval": 1.65,
 		"drops": [{"id": "boar_bristle", "chance": 0.55, "count": 1}, {"id": "potion_hp", "chance": 0.1, "count": 1}],
 		"desc": "흙먼지 벌판을 달리는 갈색 멧돼지. 작은 엄니를 드러내고 돌진한다.",
 	},
 	"boar_tusk": {
 		"name": "엄니 멧돼지", "sprite": "monster_boar_tusk", "tier": "진화 1",
-		"level": 23, "max_hp": 600, "atk": 68, "def": 15, "exp": 630, "gold": 320,
+		"level": 23, "max_hp": 320, "atk": 68, "def": 15, "exp": 630, "gold": 320,
 		"speed": 54.0, "scale": 1.18, "attack_interval": 1.6,
 		"drops": [{"id": "boar_tusk", "chance": 0.55, "count": 1}, {"id": "boar_bristle", "chance": 0.25, "count": 1}, {"id": "potion_hp", "chance": 0.12, "count": 1}],
 		"desc": "거대한 엄니와 갈기가 돋은 진화 1 멧돼지. 돌진 사거리가 길다.",
 	},
 	"boar_armor": {
 		"name": "철갑 멧돼지", "sprite": "monster_boar_armor", "tier": "진화 2",
-		"level": 25, "max_hp": 820, "atk": 82, "def": 20, "exp": 850, "gold": 430,
+		"level": 25, "max_hp": 380, "atk": 82, "def": 20, "exp": 850, "gold": 430,
 		"speed": 44.0, "scale": 1.32, "attack_interval": 1.75,
 		"drops": [{"id": "boar_red_mane", "chance": 0.55, "count": 1}, {"id": "boar_tusk", "chance": 0.22, "count": 1}, {"id": "potion_mp", "chance": 0.12, "count": 1}],
 		"desc": "판금 갑옷과 등 가시를 두른 중갑 멧돼지. 붉은 눈이 번뜩인다.",
 	},
 	"boar_king": {
 		"name": "대왕 멧돼지", "sprite": "monster_boar_king", "tier": "네임드",
-		"level": 27, "max_hp": 1300, "atk": 105, "def": 26, "exp": 1500, "gold": 980,
+		"level": 27, "max_hp": 640, "atk": 105, "def": 26, "exp": 3800, "gold": 980,
 		"speed": 40.0, "scale": 1.55, "attack_interval": 1.9, "named": true,
 		"drops": [{"id": "king_boar_tusk", "chance": 1.0, "count": 1}, {"id": "boar_red_mane", "chance": 1.0, "count": 2}, {"id": "potion_hp", "chance": 0.6, "count": 2}],
 		"desc": "황금 엄니와 왕관, 붉은 갈기와 오라를 두른 네임드 멧돼지. 숲속 소굴 깊은 곳을 지킨다.",
@@ -458,18 +460,26 @@ func zone_name() -> String:
 
 
 # ---------------------------------------------------------------------------
-# 직업별 기본 공격 스타일 · 사거리 · 공격속도(APS)
+# 직업별 기본 공격 스타일 · 사거리 · 공격 간격(초/공격) · 공격력 계수
 # ---------------------------------------------------------------------------
 static func class_attack_style(class_id: String) -> String:
 	return str(CLASS_ATTACK_STYLE.get(class_id, "melee"))
 
 
-static func class_attack_aps(class_id: String) -> float:
-	return float(CLASS_ATTACK_APS.get(class_id, 1.2))
+## 직업별 공격 간격(초) — 이 시간이 지나야 다음 공격이 나간다.
+static func class_attack_interval(class_id: String) -> float:
+	return float(CLASS_ATTACK_INTERVAL.get(class_id, ATTACK_COOLDOWN))
 
 
+## 공격 쿨다운(초) = 공격 간격. 수동 [공격] · 탭 공격 · [자동사냥] 모두 이 값을 쓴다.
 static func class_attack_cooldown(class_id: String) -> float:
-	return 1.0 / class_attack_aps(class_id)
+	return class_attack_interval(class_id)
+
+
+## 직업별 공격력 계수 — 공격 간격이 기본(1.2초)보다 긴 직업은 한 방을 그만큼 키워
+## 세 직업의 초당 피해량(DPS)이 비슷하게 유지된다 (궁수 1.7/1.2 ≈ 1.42배 · 법사 2.2/1.2 ≈ 1.83배).
+static func class_damage_scale(class_id: String) -> float:
+	return class_attack_interval(class_id) / ATTACK_COOLDOWN
 
 
 static func class_attack_range(class_id: String) -> float:
@@ -489,12 +499,16 @@ func player_attack_style() -> String:
 	return class_attack_style(player_class_id())
 
 
-func player_attack_aps() -> float:
-	return class_attack_aps(player_class_id())
+func player_attack_interval() -> float:
+	return class_attack_interval(player_class_id())
 
 
 func player_attack_cooldown() -> float:
 	return class_attack_cooldown(player_class_id())
+
+
+func player_damage_scale() -> float:
+	return class_damage_scale(player_class_id())
 
 
 func player_attack_range() -> float:
@@ -975,7 +989,8 @@ func _handle_player_death() -> void:
 
 
 ## 기본 공격 1회 — 직업별 방식(근접 검 / 궁수 화살 / 법사 매직미사일)으로 공격한다.
-## 공격속도(APS)는 전사 1.2 · 궁수 1.7 · 법사 2.2 로 직업마다 다르다.
+## 공격 간격(초/공격)은 전사·노비스 1.2 · 궁수 1.7 · 법사 2.2 로 직업마다 다르고,
+## 간격이 긴 직업은 한 방이 그만큼 무겁다(class_damage_scale).
 ## 원거리 직업은 투사체를 날려 명중 시점에 피해를 주고, 근접 직업은 즉시 피해를 준다.
 func _attack_monster(monster: TownActor) -> bool:
 	if monster == null or not is_instance_valid(monster) or not monster.monster_is_alive() or _player_dead or _player == null:
@@ -997,7 +1012,7 @@ func _attack_monster(monster: TownActor) -> bool:
 	# 직업별 공격 모션 — 검 휘두름 / 활 겨눔·시위 / 지팡이 시전
 	_player.play_attack_motion(attack_dir, style)
 
-	var power: float = GameSession.character_attack_power(character)
+	var power: float = GameSession.character_attack_power(character) * class_damage_scale(class_id)
 	var stats: Dictionary = character.get("stats", {})
 	var luk: int = int(stats.get("luk", GameSession.BASE_STAT_VALUE))
 	var crit_chance: float = clampf(0.05 + float(luk) * 0.004, 0.0, 0.4)
@@ -1380,7 +1395,7 @@ func _add_badge_extra_rows(info_box: VBoxContainer) -> void:
 	exp_row.add_child(_make_label("EXP", 14, Color(1.0, 0.86, 0.45, 1.0)))
 	_exp_bar = _make_bar("EXPBar", Color(0.98, 0.78, 0.28, 1.0), Color(0.2, 0.17, 0.12, 1.0), 190.0, 13.0)
 	exp_row.add_child(_exp_bar)
-	_exp_label = _make_label("0/60", 14, C_TEXT)
+	_exp_label = _make_label("0/%d" % GameSession.exp_to_next_level(1), 14, C_TEXT)
 	_exp_label.name = "EXPLabel"
 	exp_row.add_child(_exp_label)
 	# EXP 줄이 붙어 길어진 배지 높이를 맞춘다.
@@ -1638,6 +1653,7 @@ func _build_settings_tab(parent: VBoxContainer) -> Control:
 		"🗺️ 사냥터 지도 — 마을 사냥터 포탈(또는 아래 [사냥터 지도 보기])에서 전체 12개 구역 중 입장할 곳을 고릅니다. (현재 3개 구역 오픈 · 나머지 9개 구역은 준비 중)",
 		"🌀 시안색 필드 포탈을 터치하면 이웃 서식지 · 마을로 이동합니다.",
 		"⚔️ [공격] — 대상이 없으면 가장 가까운 몬스터를 자동 타겟팅(빨간 링)하고, 사거리 밖이면 다가가 공격합니다.",
+		"⏱️ 공격 간격 — 전사·노비스 1.2초 · 궁수 1.7초 · 법사 2.2초에 1회 (간격이 긴 직업일수록 한 방이 무겁습니다).",
 		"👆 몬스터를 직접 터치해 선택하고, 대상인 몬스터를 다시 터치하면 공격합니다.",
 		"🎯 [타겟] — 가까운 순서대로 몬스터를 바꿔 선택합니다.",
 		"🤖 [자동사냥] — 가장 가까운 몬스터를 찾아가 자동으로 공격합니다. 조이스틱을 잡으면 잠시 멈추고 놓으면 다시 이어서 사냥합니다. HP가 25% 이하가 되면 자동으로 꺼집니다.",

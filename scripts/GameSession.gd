@@ -162,9 +162,18 @@ const ITEM_INFO := {
 ## ---------------------------------------------------------------------------
 ## 성장 · 전투 · 도감 (슬라임 서식지 사냥)
 ## ---------------------------------------------------------------------------
-## 레벨업에 필요한 경험치 — Lv.1: 60, Lv.2: 105, Lv.3: 150 ... (+45씩 증가)
-const EXP_BASE := 60
-const EXP_PER_LEVEL := 45
+## 레벨업에 필요한 경험치 — 〈아이모〉(TWOM) 2배속 페이싱 곡선 (엄격 증가).
+## Lv.1→2 120 · Lv.2→3 200 · ... · Lv.11→12 3,200 · Lv.19→20 20,000 · Lv.27→28 75,000.
+## 각 구간의 목표 처치 수(기준 몹):
+##   Lv.1→2 초록 슬라임 6마리 · Lv.2→5 초록/뿔 슬라임 8~15마리 · Lv.5→11 슬라임 20~34마리
+##   Lv.12→19 돼지 40~59마리 · Lv.20→27 멧돼지 69~110마리
+## Lv.28 이상(미공개 구역)은 Lv.27 값에서 매 레벨 ×1.1 로 이어서 오른다.
+const EXP_CURVE := [
+	120, 200, 250, 320, 1000, 1350, 1500, 1900, 2300, 2800, 3200,
+	5100, 7000, 8000, 9000, 10000, 13500, 15000, 20000,
+	30000, 34000, 39000, 43000, 47000, 58000, 65000, 75000,
+]
+const EXP_CURVE_TAIL_GROWTH := 1.1
 const MAX_LEVEL := 50
 ## 직업별 주 공격 스탯 — 워리어 힘 · 레인저 민첩 · 메이지 지능.
 const CLASS_ATTACK_STAT := {"warrior": "str", "ranger": "dex", "mage": "int"}
@@ -1015,7 +1024,11 @@ func active_gold() -> int:
 ## 성장 · 전투 · 도감
 ## ---------------------------------------------------------------------------
 func exp_to_next_level(level: int) -> int:
-	return EXP_BASE + maxi(level - 1, 0) * EXP_PER_LEVEL
+	var lv: int = maxi(level, 1)
+	if lv <= EXP_CURVE.size():
+		return int(EXP_CURVE[lv - 1])
+	var last: float = float(EXP_CURVE[EXP_CURVE.size() - 1])
+	return int(round(last * pow(EXP_CURVE_TAIL_GROWTH, float(lv - EXP_CURVE.size()))))
 
 
 ## 경험치를 넣고 레벨업을 처리한다. 레벨업 시 최대 HP +20 · 최대 MP +10 과 함께 HP/MP 완전 회복.

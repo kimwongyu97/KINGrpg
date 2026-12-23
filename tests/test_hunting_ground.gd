@@ -247,6 +247,20 @@ func _total_exp(gs: Node, ch: Dictionary) -> int:
 	return total
 
 
+func _kills_to_level(need: int, mob_exp: int) -> int:
+	return int(ceil(float(need) / float(mob_exp)))
+
+
+## 기본 스탯(주 스탯 7) + 견습생 무기 + 직업별 공격력 계수로 몬스터 1마리를 잡는 공격 횟수.
+func _hits_to_kill(hunting: Node, species_id: String, class_id: String) -> int:
+	var species: Dictionary = hunting.SPECIES[species_id]
+	var weapon_bonus: int = 3 if class_id == "ranger" else 4
+	var base_power: float = 7.0 * 1.6 + float(int(species["level"])) * 2.0 + float(weapon_bonus)
+	var power: float = base_power * hunting.class_damage_scale(class_id)
+	var dmg: int = maxi(1, int(round(power - float(species.get("def", 0)))))
+	return int(ceil(float(int(species["max_hp"])) / float(dmg)))
+
+
 func _alpha_mask_64(sprite_path: String) -> Dictionary:
 	var tex = load(sprite_path)
 	if tex == null:
@@ -432,7 +446,16 @@ func _run() -> void:
 	check(gs.enter_game(0), "GameSession.enter_game(0)")
 	var ch: Dictionary = gs.active_character()
 	check(int(ch.get("exp", -1)) == 0 and typeof(ch.get("codex", null)) == TYPE_DICTIONARY, "Character starts with exp 0 and codex {}")
-	check(gs.exp_to_next_level(1) == 60 and gs.exp_to_next_level(2) == 105, "EXP curve: Lv.1→60, Lv.2→105")
+	check(gs.exp_to_next_level(1) == 120 and gs.exp_to_next_level(2) == 200 and gs.exp_to_next_level(27) == 75000, "TWOM 2× EXP curve anchors: Lv.1→120, Lv.2→200, Lv.27→75,000")
+	var exp_curve_monotonic: bool = true
+	var exp_curve_prev: int = 0
+	for lv in range(1, gs.MAX_LEVEL):
+		var exp_need: int = gs.exp_to_next_level(lv)
+		if exp_need <= exp_curve_prev:
+			exp_curve_monotonic = false
+		exp_curve_prev = exp_need
+	check(exp_curve_monotonic, "TWOM 2× EXP curve is strictly increasing across Lv.1→49 (Lv.49 %d)" % gs.exp_to_next_level(49))
+	check(gs.exp_to_next_level(28) == 82500 and gs.exp_to_next_level(30) == int(round(75000.0 * 1.1 * 1.1 * 1.1)), "Beyond Lv.27 the EXP curve keeps rising ×1.1 per level (Lv.28→82,500, Lv.30 %d)" % gs.exp_to_next_level(30))
 	check(is_equal_approx(gs.character_attack_power(gs.active_character()), 12.0 * 1.6 + 2.0 + 4.0), "Warrior attack power = STR*1.6 + level*2 + weapon 4 (%.1f)" % gs.character_attack_power(gs.active_character()))
 	check(is_equal_approx(gs.character_defense(gs.active_character()), 3.0), "Starter defense = top 2 + shoes 1 = 3 (%.1f)" % gs.character_defense(gs.active_character()))
 	check(gs.is_field_region_open("slime") and gs.is_field_region_open("pig") and gs.is_field_region_open("boar") and not gs.is_field_region_open("skeleton"), "Field region table: slime · pig · boar open, skeleton locked")
@@ -662,7 +685,7 @@ func _run() -> void:
 	check(int(hp_bar.max_value) == 220 and int(hp_bar.value) == 220 and hp_label.text == "220/220", "HUD HP bar 220/220")
 	check(int(mp_bar.max_value) == 75 and int(mp_bar.value) == 75 and mp_label.text == "75/75", "HUD MP bar 75/75")
 	check(gold_label.text.contains("5,000"), "HUD gold 5,000 G (%s)" % gold_label.text)
-	check(exp_bar != null and int(exp_bar.max_value) == 60 and int(exp_bar.value) == 0 and exp_label.text == "0/60", "HUD EXP bar 0/60")
+	check(exp_bar != null and int(exp_bar.max_value) == 120 and int(exp_bar.value) == 0 and exp_label.text == "0/120", "HUD EXP bar 0/120")
 	check(hunting.exp_bar() == exp_bar and hunting.exp_label() == exp_label, "HuntingGround exposes EXP bar accessors")
 	check(stage_label != null and stage_label.text.contains("슬라임 서식지 1") and stage_label.text.contains("이끼 숲 입구"), "Stage label shows 슬라임 서식지 1 — 이끼 숲 입구 (%s)" % (stage_label.text if stage_label != null else "<null>"))
 	check(hunting.stage_label() == stage_label, "stage_label() accessor")
@@ -694,7 +717,64 @@ func _run() -> void:
 	check(hunting.SPECIES["slime_horn"]["level"] > hunting.SPECIES["slime_green"]["level"] and hunting.SPECIES["slime_horn"]["max_hp"] > hunting.SPECIES["slime_green"]["max_hp"], "뿔 슬라임 is stronger than 초록 슬라임")
 	check(hunting.SPECIES["slime_poison"]["exp"] > hunting.SPECIES["slime_horn"]["exp"], "독 슬라임 gives more EXP than 뿔 슬라임")
 	check(hunting.SPECIES["slime_wing"]["level"] > hunting.SPECIES["slime_poison"]["level"] and hunting.SPECIES["slime_wing"]["exp"] > hunting.SPECIES["slime_poison"]["exp"], "날개 슬라임 (진화 2) is stronger than 진화 1")
-	check(hunting.SPECIES["slime_king"]["named"] == true and hunting.SPECIES["slime_king"]["exp"] == 260 and hunting.SPECIES["slime_king"]["gold"] == 180 and hunting.SPECIES["slime_king"]["max_hp"] == 320, "네임드 왕슬라임 has the biggest HP/EXP/gold rewards")
+	check(hunting.SPECIES["slime_king"]["named"] == true and hunting.SPECIES["slime_king"]["exp"] == 430 and hunting.SPECIES["slime_king"]["gold"] == 180 and hunting.SPECIES["slime_king"]["max_hp"] == 320, "네임드 왕슬라임 has the biggest HP/EXP/gold rewards")
+
+	# =====================================================================
+	# 5-b) 〈아이모〉 2배속 EXP 페이싱 — 레벨업 처치 수 밴드 · 몬스터 EXP 곡선 · 처치 호흡
+	# =====================================================================
+	var kills_1_2: int = _kills_to_level(gs.exp_to_next_level(1), 22)
+	check(kills_1_2 >= 5 and kills_1_2 <= 6, "Lv.1→2: 5~6 초록 슬라임 (got %d)" % kills_1_2)
+	for lv in [2, 3]:
+		var k_green: int = _kills_to_level(gs.exp_to_next_level(lv), 22)
+		check(k_green >= 8 and k_green <= 15, "Lv.%d→%d: 8~15 초록 슬라임 (got %d)" % [lv, lv + 1, k_green])
+	var k_lv4: int = _kills_to_level(gs.exp_to_next_level(4), 40)
+	check(k_lv4 >= 8 and k_lv4 <= 15, "Lv.4→5: 8~15 뿔 슬라임 (got %d)" % k_lv4)
+	for lv in [5, 6, 7]:
+		var k_poison: int = _kills_to_level(gs.exp_to_next_level(lv), 50)
+		check(k_poison >= 20 and k_poison <= 35, "Lv.%d→%d: 20~35 독 슬라임 (got %d)" % [lv, lv + 1, k_poison])
+	for lv in [8, 9, 10, 11]:
+		var k_wing: int = _kills_to_level(gs.exp_to_next_level(lv), 95)
+		check(k_wing >= 20 and k_wing <= 35, "Lv.%d→%d: 20~35 날개 슬라임 (got %d)" % [lv, lv + 1, k_wing])
+	for lv in [12, 13]:
+		var k_pink: int = _kills_to_level(gs.exp_to_next_level(lv), 130)
+		check(k_pink >= 35 and k_pink <= 65, "Lv.%d→%d: 35~65 분홍 돼지 (got %d)" % [lv, lv + 1, k_pink])
+	for lv in [14, 15, 16]:
+		var k_spotted: int = _kills_to_level(gs.exp_to_next_level(lv), 200)
+		check(k_spotted >= 35 and k_spotted <= 65, "Lv.%d→%d: 35~65 점박이 돼지 (got %d)" % [lv, lv + 1, k_spotted])
+	for lv in [17, 18, 19]:
+		var k_pig_armor: int = _kills_to_level(gs.exp_to_next_level(lv), 340)
+		check(k_pig_armor >= 35 and k_pig_armor <= 65, "Lv.%d→%d: 35~65 흙갑옷 돼지 (got %d)" % [lv, lv + 1, k_pig_armor])
+	for lv in [20, 21, 22, 23]:
+		var k_boar: int = _kills_to_level(gs.exp_to_next_level(lv), 430)
+		check(k_boar >= 65 and k_boar <= 110, "Lv.%d→%d: 65~110 멧돼지 (got %d)" % [lv, lv + 1, k_boar])
+	var k_tusk: int = _kills_to_level(gs.exp_to_next_level(24), 630)
+	check(k_tusk >= 65 and k_tusk <= 110, "Lv.24→25: 65~110 엄니 멧돼지 (got %d)" % k_tusk)
+	for lv in [25, 26, 27]:
+		var k_boar_armor: int = _kills_to_level(gs.exp_to_next_level(lv), 850)
+		check(k_boar_armor >= 65 and k_boar_armor <= 110, "Lv.%d→%d: 65~110 철갑 멧돼지 (got %d)" % [lv, lv + 1, k_boar_armor])
+	for boss_pair in [["slime_king", "slime_wing"], ["pig_king", "pig_armor"], ["boar_king", "boar_armor"]]:
+		var boss_exp: int = int(hunting.SPECIES[boss_pair[0]]["exp"])
+		var normal_exp: int = int(hunting.SPECIES[boss_pair[1]]["exp"])
+		var boss_ratio: float = float(boss_exp) / float(normal_exp)
+		check(boss_ratio >= 4.0 and boss_ratio <= 5.0, "Named %s gives %.2f× the zone's normal mob EXP (4~5× juicy bonus)" % [boss_pair[0], boss_ratio])
+	var exp_ladder: Array = ["slime_green", "slime_horn", "slime_poison", "slime_wing", "pig_pink", "pig_spotted", "pig_armor", "boar_basic", "boar_tusk", "boar_armor"]
+	var ladder_ok: bool = true
+	for i in range(1, exp_ladder.size()):
+		if int(hunting.SPECIES[exp_ladder[i]]["exp"]) <= int(hunting.SPECIES[exp_ladder[i - 1]]["exp"]):
+			ladder_ok = false
+	check(ladder_ok, "Normal monster EXP rises strictly across Slime → Pig → Boar (22 → 40 → 50 → 95 → 130 → 200 → 340 → 430 → 630 → 850)")
+	for sid in ["slime_green", "slime_horn", "slime_poison", "slime_wing", "pig_pink", "pig_spotted", "pig_armor", "boar_basic", "boar_tusk", "boar_armor"]:
+		for cls in ["warrior", "ranger", "mage"]:
+			var nh: int = _hits_to_kill(hunting, str(sid), str(cls))
+			check(nh >= 2 and nh <= 9, "%s %s kills in %d hits (2~9 — crisp)" % [str(sid), str(cls), nh])
+	for sid in ["slime_king", "pig_king", "boar_king"]:
+		for cls in ["warrior", "ranger", "mage"]:
+			var bh: int = _hits_to_kill(hunting, str(sid), str(cls))
+			check(bh >= 6 and bh <= 16, "Named %s %s kills in %d hits (6~16 — chunky)" % [str(sid), str(cls), bh])
+	check(is_equal_approx(hunting.class_damage_scale("warrior"), 1.0) and is_equal_approx(hunting.class_damage_scale("ranger"), 1.7 / 1.2) and is_equal_approx(hunting.class_damage_scale("mage"), 2.2 / 1.2), "Class damage scale: warrior 1.0 · ranger %.3f · mage %.3f" % [hunting.class_damage_scale("ranger"), hunting.class_damage_scale("mage")])
+	for cls in ["warrior", "ranger", "mage"]:
+		var cls_dps: float = 17.2 * hunting.class_damage_scale(cls) / hunting.class_attack_interval(cls)
+		check(is_equal_approx(cls_dps, 17.2 / 1.2), "%s DPS equals warrior DPS (%.2f/s)" % [cls, cls_dps])
 
 	# =====================================================================
 	# 6) ☰ 메뉴 통합 모달 — 가방 · 스탯 · 몬스터 도감 · 사냥터 안내·설정
@@ -775,7 +855,8 @@ func _run() -> void:
 	check(dmg1 >= 20 and dmg1 <= 58, "Damage derived from stats/weapon with variance (dmg=%d, normal ~24 / crit ~48)" % dmg1)
 	check(hunting.fx_layer().float_count() > 0 and hunting.fx_layer().last_damage_text().contains(str(dmg1)), "Floating damage number spawned (%s)" % hunting.fx_layer().last_damage_text())
 	check(mob.monster_aggro > 0.0, "Hit slime becomes aggroed")
-	check(hunting._player_attack_cd > 0.0, "Attack cooldown starts (~0.8s)")
+	check(is_equal_approx(hunting._player_attack_cd, 1.2), "Tap-to-attack sets the warrior's 1.2s attack cooldown (%.3f)" % hunting._player_attack_cd)
+	check(hunting._player_attack_cd > 0.0, "Attack cooldown starts (~1.2s for warrior)")
 	check(not hunting._attack_monster(mob), "Attack is rejected while on cooldown")
 	hunting._player_attack_cd = 0.0
 	hunting.fx_layer().clear_all()
@@ -827,6 +908,7 @@ func _run() -> void:
 	var end_dist: float = player.position.distance_to(mob.position)
 	check(end_dist < start_dist and end_dist <= 125.0 + 1.0, "Auto-approach walks into melee attack range 125px (%.0f → %.0f)" % [start_dist, end_dist])
 	check(mob.monster_hp < hp_before_button, "[공격] auto-approach attacks once in range (hp %d)" % mob.monster_hp)
+	check(hunting._player_attack_cd > 0.0 and hunting._player_attack_cd <= 1.2, "[공격] puts the warrior on the 1.2s attack cooldown (%.3f left when in range)" % hunting._player_attack_cd)
 	check(not hunting.is_auto_approaching(), "Auto-approach ends after the attack")
 	hunting._player_attack_cd = 0.0
 	hunting.fx_layer().clear_all()
@@ -963,7 +1045,7 @@ func _run() -> void:
 	ch["max_mana"] = 75
 	ch["mana"] = 10
 	hunting._refresh_hud()
-	check(exp_label.text == "55/60", "EXP bar shows 55/60 before the level-up kill (%s)" % exp_label.text)
+	check(exp_label.text == "115/120", "EXP bar shows 115/120 before the level-up kill (%s)" % exp_label.text)
 	var mob_lvl = monsters[1]
 	_freeze_monsters(hunting, [mob_lvl])
 	_place_player(hunting, _L(150, 420))
@@ -972,12 +1054,12 @@ func _run() -> void:
 	mob_lvl.monster_max_hp = 42
 	hunting._player_attack_cd = 0.0
 	hunting._attack_monster(mob_lvl)
-	check(int(ch.get("level", 1)) == 2, "Killing a slime at 55 EXP levels up to Lv.2 (lv=%d)" % int(ch.get("level", 1)))
-	check(int(ch.get("exp", 0)) == 55 + 22 - 60, "Carry-over EXP 17 after level-up (%d)" % int(ch.get("exp", 0)))
+	check(int(ch.get("level", 1)) == 2, "Killing a slime at 115 EXP levels up to Lv.2 (lv=%d)" % int(ch.get("level", 1)))
+	check(int(ch.get("exp", 0)) == 115 + 22 - 120, "Carry-over EXP 17 after level-up (%d)" % int(ch.get("exp", 0)))
 	check(int(ch.get("max_hp", 0)) == 240 and int(ch.get("hp", 0)) == 240, "Level-up: max HP 220→240 and HP fully restored")
 	check(int(ch.get("max_mana", 0)) == 85 and int(ch.get("mana", 0)) == 85, "Level-up: max MP 75→85 and MP fully restored")
-	check(level_label.text == "Lv.2" and hp_label.text == "240/240" and exp_label.text == "17/105", "HUD updates after level-up: Lv.2 · 240/240 · EXP 17/105")
-	check(int(exp_bar.max_value) == 105 and int(exp_bar.value) == 17, "EXP bar max/value updated to 17/105")
+	check(level_label.text == "Lv.2" and hp_label.text == "240/240" and exp_label.text == "17/200", "HUD updates after level-up: Lv.2 · 240/240 · EXP 17/200")
+	check(int(exp_bar.max_value) == 200 and int(exp_bar.value) == 17, "EXP bar max/value updated to 17/200")
 	check(hunting.chat_history()[hunting.chat_history().size() - 1].contains("레벨업") or hunting.chat_history()[hunting.chat_history().size() - 2].contains("레벨업"), "Level-up message is logged")
 	check(player.has_bubble() and player.bubble_text().contains("레벨 업"), "Player says 레벨 업 speech bubble")
 
@@ -1016,6 +1098,12 @@ func _run() -> void:
 			break
 	check(player.position.distance_to(mob_auto.position) < dist_before_auto and auto_dmg_seen, "Auto-hunt walks to the nearest slime and attacks it (hp %d)" % mob_auto.monster_hp)
 	check(hunting.target_actor() == mob_auto and mob_auto.is_targeted, "Auto-hunt targets the slime with the red ring")
+	check(is_equal_approx(hunting._player_attack_cd, 1.2), "Auto-hunt attack starts the warrior's 1.2s cooldown (%.3f)" % hunting._player_attack_cd)
+	var hp_after_auto_hit: int = mob_auto.monster_hp
+	_step(hunting, 0.05, 10)
+	check(mob_auto.monster_hp == hp_after_auto_hit, "Auto-hunt does not swing again before the 1.2s interval passes (hp %d)" % mob_auto.monster_hp)
+	_step(hunting, 0.05, 20)
+	check(mob_auto.monster_hp < hp_after_auto_hit, "Auto-hunt swings again once the 1.2s interval has passed (hp %d)" % mob_auto.monster_hp)
 	check(hunting.is_auto_hunting(), "Auto-hunt stays ON after attacking")
 	# 수동 조이스틱 → 그 순간은 수동 이동, 토글은 유지, 놓으면 다시 이어서 사냥
 	var pos_auto_pause: Vector2 = player.position
@@ -1313,7 +1401,7 @@ func _run() -> void:
 			pig1_all_basic = false
 	check(pig1_all_basic, "돼지 서식지 1 spawns only basic 분홍 돼지 (Lv.12 · 150 HP · scale 0.7)")
 	check(pig1.SPECIES["pig_pink"]["level"] == 12 and pig1.SPECIES["pig_spotted"]["level"] == 14 and pig1.SPECIES["pig_armor"]["level"] == 17 and pig1.SPECIES["pig_king"]["level"] == 19, "Pig line levels: 12 → 14 → 17 → named 19")
-	check(pig1.SPECIES["pig_king"]["named"] == true and pig1.SPECIES["pig_king"]["max_hp"] == 700 and pig1.SPECIES["pig_king"]["exp"] == 650 and pig1.SPECIES["pig_king"]["gold"] == 450 and pig1.SPECIES["pig_king"]["scale"] == 1.55, "Named 황금 돼지: 700 HP · 650 EXP · 450 G · scale 1.55")
+	check(pig1.SPECIES["pig_king"]["named"] == true and pig1.SPECIES["pig_king"]["max_hp"] == 560 and pig1.SPECIES["pig_king"]["exp"] == 1500 and pig1.SPECIES["pig_king"]["gold"] == 450 and pig1.SPECIES["pig_king"]["scale"] == 1.55, "Named 황금 돼지: 560 HP · 1500 EXP · 450 G · scale 1.55")
 	# 돼지 기본 몹 처치 — EXP/골드/도감/로그
 	var pig_mob = pig1_mobs[0]
 	_place_player(pig1, _L(266, 420))
@@ -1409,7 +1497,7 @@ func _run() -> void:
 	check(pig3.monster_actors().size() == 7 and pig3_armor == 6 and pig3_kings.size() == 1, "돼지 서식지 3 spawns 6 흙갑옷 돼지 + 1 named 황금 돼지")
 	var pig_king = pig3_kings[0]
 	check(pig_king.actor_name == "황금 돼지" and pig_king.monster_named and pig_king.monster_type_id == "pig_king" and is_equal_approx(pig_king.monster_scale, 1.55 * 0.7), "Named pig is 황금 돼지 with scale 1.55×0.7")
-	check(pig_king.monster_max_hp == 700 and pig_king.monster_hp == 700 and pig_king.position.distance_to(_L(266, 122)) <= 8.0 and pig3.is_walkable(pig_king.position), "황금 돼지 guards the north royal yard with 700 HP")
+	check(pig_king.monster_max_hp == 560 and pig_king.monster_hp == 560 and pig_king.position.distance_to(_L(266, 122)) <= 8.0 and pig3.is_walkable(pig_king.position), "황금 돼지 guards the north royal yard with 560 HP")
 	check(_state_snapshot(gs) == snap_pig_zone2, "HP/EXP/gold/inventory/codex persist across 돼지 2→3")
 	# 네임드 황금 돼지 처치
 	_place_player(pig3, pig_king.position + Vector2(-100.0, 0.0))
@@ -1421,7 +1509,7 @@ func _run() -> void:
 	var golden_before: int = _inventory_count(gs, "golden_piggy")
 	var mud_before: int = _inventory_count(gs, "pig_mud_plate")
 	pig3._attack_monster(pig_king)
-	check(pig_king.monster_state == "dying" and _total_exp(gs, ch) - pig_king_exp_before == 650, "황금 돼지 kill grants +650 EXP")
+	check(pig_king.monster_state == "dying" and _total_exp(gs, ch) - pig_king_exp_before == 1500, "황금 돼지 kill grants +1500 EXP")
 	var pig_king_gold_gain: int = int(ch.get("gold", 0)) - pig_king_gold_before
 	check(pig_king_gold_gain >= 405 and pig_king_gold_gain <= 517, "황금 돼지 grants ~450 gold (got %d)" % pig_king_gold_gain)
 	check(gs.codex_kill_count("pig_king") == 1 and _inventory_count(gs, "golden_piggy") == golden_before + 1 and _inventory_count(gs, "pig_mud_plate") == mud_before + 2, "황금 돼지 guarantees 황금 저금통 조각 + 2 흙갑옷 조각 and codex entry")
@@ -1467,11 +1555,11 @@ func _run() -> void:
 	var boar1_mobs: Array = boar1.monster_actors()
 	var boar1_all_basic: bool = true
 	for m in boar1_mobs:
-		if m.monster_type_id != "boar_basic" or m.actor_name != "멧돼지" or m.monster_max_hp != 420 or m.monster_named or not boar1.is_walkable(m.position):
+		if m.monster_type_id != "boar_basic" or m.actor_name != "멧돼지" or m.monster_max_hp != 240 or m.monster_named or not boar1.is_walkable(m.position):
 			boar1_all_basic = false
-	check(boar1_mobs.size() == 7 and boar1_all_basic, "멧돼지 서식지 1 spawns 7 basic 멧돼지 (Lv.20 · 420 HP)")
+	check(boar1_mobs.size() == 7 and boar1_all_basic, "멧돼지 서식지 1 spawns 7 basic 멧돼지 (Lv.20 · 240 HP)")
 	check(boar1.SPECIES["boar_basic"]["level"] == 20 and boar1.SPECIES["boar_tusk"]["level"] == 23 and boar1.SPECIES["boar_armor"]["level"] == 25 and boar1.SPECIES["boar_king"]["level"] == 27, "Boar line levels: 20 → 23 → 25 → named 27")
-	check(boar1.SPECIES["boar_king"]["named"] == true and boar1.SPECIES["boar_king"]["max_hp"] == 1300 and boar1.SPECIES["boar_king"]["exp"] == 1500 and boar1.SPECIES["boar_king"]["gold"] == 980 and boar1.SPECIES["boar_king"]["scale"] == 1.55, "Named 대왕 멧돼지: 1300 HP · 1500 EXP · 980 G · scale 1.55")
+	check(boar1.SPECIES["boar_king"]["named"] == true and boar1.SPECIES["boar_king"]["max_hp"] == 640 and boar1.SPECIES["boar_king"]["exp"] == 3800 and boar1.SPECIES["boar_king"]["gold"] == 980 and boar1.SPECIES["boar_king"]["scale"] == 1.55, "Named 대왕 멧돼지: 640 HP · 3800 EXP · 980 G · scale 1.55")
 	# 기본 멧돼지 처치
 	var boar_mob = boar1_mobs[0]
 	_place_player(boar1, _L(266, 430))
@@ -1557,7 +1645,7 @@ func _run() -> void:
 	check(boar3.monster_actors().size() == 7 and boar3_armor == 6 and boar3_kings.size() == 1, "멧돼지 서식지 3 spawns 6 철갑 멧돼지 + 1 named 대왕 멧돼지")
 	var boar_king = boar3_kings[0]
 	check(boar_king.actor_name == "대왕 멧돼지" and boar_king.monster_named and boar_king.monster_type_id == "boar_king" and is_equal_approx(boar_king.monster_scale, 1.55 * 0.7), "Named boar is 대왕 멧돼지 with scale 1.55×0.7")
-	check(boar_king.monster_max_hp == 1300 and boar_king.monster_hp == 1300 and boar_king.position.distance_to(_L(266, 122)) <= 8.0 and boar3.is_walkable(boar_king.position), "대왕 멧돼지 guards the northern den with 1300 HP")
+	check(boar_king.monster_max_hp == 640 and boar_king.monster_hp == 640 and boar_king.position.distance_to(_L(266, 122)) <= 8.0 and boar3.is_walkable(boar_king.position), "대왕 멧돼지 guards the northern den with 640 HP")
 	check(_state_snapshot(gs) == snap_boar_zone2, "HP/EXP/gold/inventory/codex persist across 멧돼지 2→3")
 	# 네임드 대왕 멧돼지 처치
 	_place_player(boar3, boar_king.position + Vector2(-100.0, 0.0))
@@ -1569,7 +1657,7 @@ func _run() -> void:
 	var king_tusk_before: int = _inventory_count(gs, "king_boar_tusk")
 	var red_mane_before: int = _inventory_count(gs, "boar_red_mane")
 	boar3._attack_monster(boar_king)
-	check(boar_king.monster_state == "dying" and _total_exp(gs, ch) - boar_king_exp_before == 1500, "대왕 멧돼지 kill grants +1500 EXP")
+	check(boar_king.monster_state == "dying" and _total_exp(gs, ch) - boar_king_exp_before == 3800, "대왕 멧돼지 kill grants +3800 EXP")
 	var boar_king_gold_gain: int = int(ch.get("gold", 0)) - boar_king_gold_before
 	check(boar_king_gold_gain >= 882 and boar_king_gold_gain <= 1127, "대왕 멧돼지 grants ~980 gold (got %d)" % boar_king_gold_gain)
 	check(gs.codex_kill_count("boar_king") == 1 and _inventory_count(gs, "king_boar_tusk") == king_tusk_before + 1 and _inventory_count(gs, "boar_red_mane") == red_mane_before + 2, "대왕 멧돼지 guarantees 대왕의 엄니 + 2 붉은 갈기 and codex entry")
@@ -1679,8 +1767,8 @@ func _run() -> void:
 	await _wait(2)
 	check(mt.target_actor() == mt_mob and mt_mob.monster_hp < 500, "Second-finger tap on ⚔️ 공격 attacks the nearest monster while the joystick is held")
 	check(mt_player.is_attack_motion_active() and mt_player.attack_motion_style() == "melee", "Warrior attack starts the melee sword-swing motion")
-	check(is_equal_approx(mt._player_attack_cd, 1.0 / 1.2) and is_equal_approx(mt.player_attack_aps(), 1.2) and mt.player_attack_range() == 125.0, "Warrior APS 1.2 -> cooldown ~0.833s, melee range 125px")
-	check(is_equal_approx(mt._player_attack_cd, 0.833333) and mt._player_attack_cd > 0.8 and mt._player_attack_cd < 0.86, "Warrior attack cooldown is ~0.833s (%.3f)" % mt._player_attack_cd)
+	check(is_equal_approx(mt._player_attack_cd, 1.2) and is_equal_approx(mt.player_attack_interval(), 1.2) and mt.player_attack_range() == 125.0, "Warrior attack interval 1.2s -> cooldown 1.2s, melee range 125px")
+	check(is_equal_approx(mt._player_attack_cd, 1.2) and mt._player_attack_cd > 1.15 and mt._player_attack_cd < 1.25, "Warrior attack cooldown is 1.2s (%.3f)" % mt._player_attack_cd)
 	# ☰ 메뉴 — 둘째 손가락으로 열면 잡고 있던 조이스틱이 해제된다
 	var menu_center: Vector2 = mt_menu.get_global_rect().get_center()
 	_touch_down(1, menu_center)
@@ -1724,14 +1812,14 @@ func _run() -> void:
 	if mt != null:
 		mt.set_process(false)
 
-	# --- 15-b) 레인저(궁수) — 활 화살 원거리 공격 (~360px) · 1.7 APS · 활 모션 ---
+	# --- 15-b) 레인저(궁수) — 활 화살 원거리 공격 (~360px) · 1.7초/공격 · 활 모션 ---
 	var ranger_stats := {"str": 7, "vit": 7, "int": 7, "dex": 12, "mp": 7, "luk": 7}
 	check(gs.create_character(1, "하린", "female", "ranger", "ponytail", "black", ranger_stats), "GameSession ranger character created in slot 1")
 	gs.enter_game(1)
 	var hr: Node = await _open_hunting_fresh(gs, 1)
 	hr.set_process(false)
 	check(hr.player_attack_style() == "bow" and hr.player_attack_range() == 360.0, "Ranger uses bow style with 360px ranged range")
-	check(is_equal_approx(hr.player_attack_aps(), 1.7) and is_equal_approx(hr.player_attack_cooldown(), 1.0 / 1.7), "Ranger attack speed 1.7 APS -> cooldown ~0.588s (%.4f)" % hr.player_attack_cooldown())
+	check(is_equal_approx(hr.player_attack_interval(), 1.7) and is_equal_approx(hr.player_attack_cooldown(), 1.7), "Ranger attack interval 1.7s -> cooldown 1.7s (%.4f)" % hr.player_attack_cooldown())
 	var hr_mob = hr.monster_actors()[0]
 	_freeze_monsters(hr, [hr_mob])
 	hr_mob.monster_max_hp = 500
@@ -1750,7 +1838,7 @@ func _run() -> void:
 	check(hr_mob.monster_hp == 500, "Arrow damage is applied on impact, not at launch")
 	check(hr.fx_layer().projectile_count() == 1 and hr.fx_layer().projectile_kinds().has("arrow"), "Ranger launched a visible arrow projectile")
 	check(hr.player_actor().is_attack_motion_active() and hr.player_actor().attack_motion_style() == "bow", "Ranger attack starts the bow-draw/fire motion")
-	check(is_equal_approx(hr._player_attack_cd, 1.0 / 1.7), "Ranger cooldown set to ~0.588s")
+	check(is_equal_approx(hr._player_attack_cd, 1.7), "Ranger cooldown set to 1.7s")
 	check(not hr._attack_monster(hr_mob), "Ranger attack rejected while on cooldown")
 	hr._player_attack_cd = 0.0
 	for i in range(12):
@@ -1782,14 +1870,14 @@ func _run() -> void:
 	check(hr.player_actor().position.distance_to(hr_mob.position) >= 200.0, "Ranger auto-hunt stops at range instead of walking into melee (dist %.0f)" % hr.player_actor().position.distance_to(hr_mob.position))
 	hr._set_auto_hunt(false)
 
-	# --- 15-c) 메이지(법사) — 매직미사일 원거리 공격 · 2.2 APS · 지팡이 시전 모션 ---
+	# --- 15-c) 메이지(법사) — 매직미사일 원거리 공격 · 2.2초/공격 · 지팡이 시전 모션 ---
 	var mage_stats := {"str": 7, "vit": 7, "int": 12, "dex": 7, "mp": 7, "luk": 7}
 	check(gs.create_character(2, "도니", "female", "mage", "wave", "white", mage_stats), "GameSession mage character created in slot 2")
 	gs.enter_game(2)
 	var hm: Node = await _open_hunting_fresh(gs, 1)
 	hm.set_process(false)
 	check(hm.player_attack_style() == "magic" and hm.player_attack_range() == 360.0, "Mage uses magic style with 360px ranged range")
-	check(is_equal_approx(hm.player_attack_aps(), 2.2) and is_equal_approx(hm.player_attack_cooldown(), 1.0 / 2.2), "Mage attack speed 2.2 APS -> cooldown ~0.455s (%.4f)" % hm.player_attack_cooldown())
+	check(is_equal_approx(hm.player_attack_interval(), 2.2) and is_equal_approx(hm.player_attack_cooldown(), 2.2), "Mage attack interval 2.2s -> cooldown 2.2s (%.4f)" % hm.player_attack_cooldown())
 	var hm_mob = hm.monster_actors()[0]
 	_freeze_monsters(hm, [hm_mob])
 	hm_mob.monster_max_hp = 500
@@ -1804,7 +1892,7 @@ func _run() -> void:
 	check(hm_fired, "Mage fires a magic missile from 300px")
 	check(hm.fx_layer().projectile_count() == 1 and hm.fx_layer().projectile_kinds().has("magic_missile"), "Mage launched a visible magic missile projectile")
 	check(hm.player_actor().is_attack_motion_active() and hm.player_actor().attack_motion_style() == "magic", "Mage attack starts the staff-cast motion")
-	check(is_equal_approx(hm._player_attack_cd, 1.0 / 2.2), "Mage cooldown set to ~0.455s")
+	check(is_equal_approx(hm._player_attack_cd, 2.2), "Mage cooldown set to 2.2s")
 	check(hm_mob.monster_hp == 500, "Magic missile damage is applied on impact, not at launch")
 	hm._player_attack_cd = 0.0
 	for i in range(12):
@@ -1816,9 +1904,9 @@ func _run() -> void:
 	hm._player_attack_cd = 0.0
 	hm_mob.monster_hp = 500
 	hm._attack_monster(hm_mob)
-	check(not hm._attack_monster(hm_mob), "Mage attack rejected during 0.455s cooldown")
-	hm._player_attack_cd = maxf(0.0, hm._player_attack_cd - 0.46)
-	check(hm._attack_monster(hm_mob), "Mage can attack again after ~0.455s at 2.2 APS")
+	check(not hm._attack_monster(hm_mob), "Mage attack rejected during 2.2s cooldown")
+	hm._player_attack_cd = maxf(0.0, hm._player_attack_cd - 2.2)
+	check(hm._attack_monster(hm_mob), "Mage can attack again after 2.2s at 2.2s per attack")
 
 	_finish()
 
