@@ -10,6 +10,10 @@ extends Node2D
 
 const SPRITE_SIZE := 128
 const SPRITE_DIR := "res://assets/sprites/"
+const MONSTER_SPRITE_DIR := "res://assets/sprites/monsters/"
+const MONSTER_DEATH_DURATION := 0.45
+const NAMED_NAME_COLOR := Color(1.0, 0.86, 0.36, 1.0)
+const NAMED_BAR_COLOR := Color(0.98, 0.74, 0.22, 1.0)
 
 # --- 걷기 모션 (클래식 2D 픽셀 MMORPG 4프레임 사이클, ~9 FPS) ---
 # 0: 왼발 접지(뒤) · 1: 통과(오른발 들며 앞으로) · 2: 오른발 접지(뒤) · 3: 통과(왼발 들며 앞으로)
@@ -54,7 +58,7 @@ const TAG_BY_NPC_KIND := {
 	"shop": "[잡화상점]",
 	"smith": "[대장장이]",
 	"exchange": "[거래소]",
-	"portal": "[곧 오픈]",
+	"portal": "[사냥터]",
 }
 
 # --- 발밑 타겟 링 색상 (대상 유형별) ---
@@ -82,6 +86,31 @@ var is_player: bool = false
 var npc_title: String = ""
 
 var is_enemy: bool = false
+
+# --- 몬스터 (사냥터) ---
+## monster_state: "alive" | "dying" (쓰러지는 연출) | "dead" (리스폰 대기)
+var is_monster: bool = false
+var monster_type_id: String = ""
+var monster_sprite_name: String = ""
+var monster_hp: int = 0
+var monster_max_hp: int = 0
+var monster_state: String = "alive"
+var monster_scale: float = 1.0
+var monster_named: bool = false
+var monster_aggro: float = 0.0
+var monster_attack_cd: float = 0.0
+var monster_move_dir: Vector2 = Vector2.ZERO
+var monster_move_timer: float = 0.0
+var monster_home: Vector2 = Vector2.ZERO
+var monster_respawn_timer: float = 0.0
+var monster_flash: float = 0.0
+var monster_dying_time: float = 0.0
+var monster_knock: Vector2 = Vector2.ZERO
+var monster_bob_phase: float = 0.0
+## 포탈 이름표 둘째 줄(태그) — 사냥터 포탈은 "[이동]" 같은 라벨을 직접 지정한다.
+var portal_tag: String = ""
+## 피격 플래시(플레이어 · 몬스터 공용) 남은 시간.
+var _hit_flash: float = 0.0
 
 ## 현재 대상으로 선택되어 발밑 타겟 링이 표시되는지.
 var is_targeted: bool = false
@@ -154,10 +183,100 @@ func configure_as_partner(data: Dictionary) -> void:
 	queue_redraw()
 
 
-## 상호작용·자동 타겟팅 대상이 될 수 있는지 (플레이어 자신은 제외).
+## 사냥터 몬스터(슬라임)로 설정 — 2x 도트 몬스터 스프라이트를 그리고 빨간 타겟 링 대상이 된다.
+func configure_as_monster(type_id: String, display_name: String, sprite_name: String, max_hp: int, sprite_scale: float = 1.0, named: bool = false) -> void:
+	actor_name = display_name
+	monster_type_id = type_id
+	monster_sprite_name = sprite_name
+	monster_max_hp = maxi(max_hp, 1)
+	monster_hp = monster_max_hp
+	monster_scale = sprite_scale
+	monster_named = named
+	monster_state = "alive"
+	monster_flash = 0.0
+	monster_dying_time = 0.0
+	monster_aggro = 0.0
+	monster_attack_cd = 0.0
+	monster_respawn_timer = 0.0
+	monster_move_dir = Vector2.ZERO
+	monster_knock = Vector2.ZERO
+	is_monster = true
+	is_enemy = true
+	is_player = false
+	is_npc = false
+	is_portal = false
+	npc_kind = ""
+	npc_title = ""
+	class_id = ""
+	queue_redraw()
+
+
+## 사냥터 포탈 — 이름표 첫 줄(예: "포탈 → 슬라임 서식지 2")과 태그(예: "[귀환]")를 직접 지정한다.
+func configure_as_portal(title_text: String, tag_text: String = "[이동]") -> void:
+	actor_name = title_text
+	npc_title = title_text
+	portal_tag = tag_text
+	is_npc = true
+	is_portal = true
+	is_player = false
+	is_enemy = false
+	is_monster = false
+	npc_kind = "portal"
+	queue_redraw()
+
+
+## 몬스터가 아직 살아있어 타겟·공격 대상이 될 수 있는지.
+func monster_is_alive() -> bool:
+	return is_monster and monster_state == "alive"
+
+
+## 피격 플래시를 켠다 — 몬스터는 흰빛으로 번쩍, 플레이어는 붉게 번쩍.
+func flash_hit(duration: float = 0.16) -> void:
+	_hit_flash = duration
+	if is_monster:
+		monster_flash = duration
+	queue_redraw()
+
+
+## 몬스터 사망 연출 시작 — 짧게 부풀며 사라진 뒤 "dead" 상태로 리스폰을 기다린다.
+func start_monster_death() -> void:
+	if not is_monster:
+		return
+	monster_state = "dying"
+	monster_dying_time = 0.0
+	monster_aggro = 0.0
+	monster_move_dir = Vector2.ZERO
+	monster_knock = Vector2.ZERO
+	monster_flash = 0.0
+	set_walking(false)
+	queue_redraw()
+
+
+## 리스폰 — 같은 자리에서 다시 살아난다.
+func revive_monster(max_hp: int = -1) -> void:
+	if max_hp > 0:
+		monster_max_hp = max_hp
+	monster_hp = monster_max_hp
+	monster_state = "alive"
+	monster_dying_time = 0.0
+	monster_flash = 0.0
+	monster_aggro = 0.0
+	monster_attack_cd = 0.0
+	monster_move_dir = Vector2.ZERO
+	monster_knock = Vector2.ZERO
+	monster_respawn_timer = 0.0
+	set_targeted(false)
+	queue_redraw()
+
+
+## 상호작용·자동 타겟팅 대상이 될 수 있는지 (플레이어 자신 · 죽은 몬스터는 제외).
 ## 향후 사냥터 몬스터도 is_enemy 로 표시해 같은 대상 탐색에 그대로 쓴다.
 func is_targetable() -> bool:
-	return not is_player
+	if is_player:
+		return false
+	if is_monster:
+		return monster_state == "alive"
+	return true
 
 
 ## 이 액터 유형의 기본 타겟 링 색상.
@@ -197,7 +316,11 @@ func nameplate_text() -> String:
 
 ## 머리 위 이름표 둘째 줄 ([직업] 또는 NPC 태그).
 func roleplate_text() -> String:
+	if is_monster:
+		return ""
 	if is_npc:
+		if is_portal and portal_tag != "":
+			return portal_tag
 		return str(TAG_BY_NPC_KIND.get(npc_kind, ""))
 	if GameSession.CLASS_INFO.has(class_id):
 		return "[%s]" % str(GameSession.CLASS_INFO[class_id]["name"])
@@ -380,7 +503,11 @@ func hit_center() -> Vector2:
 
 
 func hit_radius() -> float:
-	return 84.0 if is_portal else 68.0
+	if is_portal:
+		return 84.0
+	if is_monster:
+		return 68.0 * maxf(monster_scale, 0.85)
+	return 68.0
 
 
 func _sprite_texture(sprite_name: String) -> Texture2D:
@@ -391,6 +518,20 @@ func _sprite_texture(sprite_name: String) -> Texture2D:
 	if ResourceLoader.exists(path):
 		tex = load(path) as Texture2D
 	_textures[sprite_name] = tex
+	return tex
+
+
+func _monster_texture() -> Texture2D:
+	if monster_sprite_name == "":
+		return null
+	var key: String = "monster:" + monster_sprite_name
+	if _textures.has(key):
+		return _textures[key]
+	var path: String = MONSTER_SPRITE_DIR + monster_sprite_name + ".png"
+	var tex: Texture2D = null
+	if ResourceLoader.exists(path):
+		tex = load(path) as Texture2D
+	_textures[key] = tex
 	return tex
 
 
@@ -560,6 +701,15 @@ func has_walk_frames() -> bool:
 
 func _process(delta: float) -> void:
 	_time += delta
+	if _hit_flash > 0.0:
+		_hit_flash = maxf(0.0, _hit_flash - delta)
+	if is_monster:
+		if monster_flash > 0.0:
+			monster_flash = maxf(0.0, monster_flash - delta)
+		if monster_state == "dying":
+			monster_dying_time += delta
+			if monster_dying_time >= MONSTER_DEATH_DURATION:
+				monster_state = "dead"
 	if _bubble_time > 0.0:
 		_bubble_time -= delta
 		if _bubble_time <= 0.0:
@@ -573,6 +723,9 @@ func _process(delta: float) -> void:
 
 
 func _draw() -> void:
+	if is_monster:
+		_draw_monster()
+		return
 	if is_portal:
 		_draw_target_ring(-2.0)
 		_draw_portal()
@@ -612,11 +765,14 @@ func _draw() -> void:
 
 	draw_set_transform(pivot, tilt_rad, Vector2(flip, 1.0))
 	var base_tex: Texture2D = current_base_texture()
+	var sprite_mod: Color = Color(1.0, 1.0, 1.0, 1.0)
+	if _hit_flash > 0.0:
+		sprite_mod = Color(2.8, 2.0, 2.0, 1.0)
 	if base_tex != null:
-		draw_texture_rect(base_tex, sprite_rect, false)
+		draw_texture_rect(base_tex, sprite_rect, false, sprite_mod)
 	var hair_tex: Texture2D = hair_texture()
 	if hair_tex != null:
-		draw_texture_rect(hair_tex, sprite_rect, false)
+		draw_texture_rect(hair_tex, sprite_rect, false, sprite_mod)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	# 다른 모험가·NPC 위쪽의 은은한 표식 (교류 가능 표시)
@@ -627,6 +783,68 @@ func _draw() -> void:
 
 	_draw_nameplate(-124.0)
 	_draw_bubble(-148.0)
+
+
+## 몬스터 그리기 — 2x 도트 몬스터 스프라이트(발밑 그림자 · 둥둥 숨쉬기 · 피격 플래시 · 쓰러짐 연출 · 이름표/HP 바).
+func _draw_monster() -> void:
+	_draw_target_ring(-4.0)
+	if monster_state == "dead":
+		return
+	var tex: Texture2D = _monster_texture()
+	var dying: bool = monster_state == "dying"
+	var t: float = clampf(monster_dying_time / MONSTER_DEATH_DURATION, 0.0, 1.0) if dying else 0.0
+	var alpha: float = (1.0 - t) if dying else 1.0
+	var pop: float = 1.0 + 0.18 * sin(t * PI)
+	var breathe: float = sin(_time * 3.0 + monster_bob_phase)
+	var bob: float = round(breathe * 1.8)
+	var sx: float = monster_scale * pop * (1.0 + 0.035 * breathe)
+	var sy: float = monster_scale * pop * (1.0 - 0.035 * breathe)
+	# 네임드 오라 — 황금빛 링이 맥동한다.
+	if monster_named and not dying:
+		var pulse: float = 0.5 + 0.5 * sin(_time * 3.4)
+		draw_set_transform(Vector2(0.0, -6.0), 0.0, Vector2(1.0, 0.42))
+		draw_circle(Vector2.ZERO, 58.0 + 6.0 * pulse, Color(1.0, 0.82, 0.3, 0.16 + 0.10 * pulse))
+		draw_arc(Vector2.ZERO, 60.0 + 4.0 * pulse, 0.0, TAU, 40, Color(1.0, 0.85, 0.35, 0.82), 4.0, true)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# 발밑 그림자
+	draw_set_transform(Vector2(0.0, -4.0), 0.0, Vector2(monster_scale, 0.42 * monster_scale))
+	draw_circle(Vector2.ZERO, 34.0, Color(0.05, 0.04, 0.08, 0.30 * alpha))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if tex != null:
+		var flip: float = -1.0 if facing < 0 else 1.0
+		draw_set_transform(Vector2(0.0, -4.0), 0.0, Vector2(flip * sx, sy))
+		var mod: Color = Color(1.0, 1.0, 1.0, alpha)
+		if monster_flash > 0.0:
+			mod = Color(3.0, 2.5, 2.5, alpha)
+		draw_texture_rect(tex, Rect2(-64.0, -104.0 + bob, 128.0, 128.0), false, mod)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if not dying:
+		_draw_monster_plate(alpha)
+
+
+## 몬스터 머리 위 이름표 + HP 바 — 네임드는 황금 이름표 · 「네임드」 태그 · 금테 HP 바로 구분한다.
+func _draw_monster_plate(alpha: float) -> void:
+	var font: Font = ThemeDB.fallback_font
+	if font == null:
+		return
+	var top_y: float = -4.0 - 104.0 * monster_scale
+	if monster_named:
+		_draw_centered_text(font, "👑 " + actor_name, top_y - 40.0, 18, Color(NAMED_NAME_COLOR.r, NAMED_NAME_COLOR.g, NAMED_NAME_COLOR.b, alpha))
+		_draw_centered_text(font, "[네임드]", top_y - 22.0, 13, Color(1.0, 0.72, 0.32, alpha))
+	else:
+		_draw_centered_text(font, actor_name, top_y - 20.0, 14, Color(0.98, 0.98, 1.0, alpha))
+	if not (monster_named or is_targeted or monster_hp < monster_max_hp):
+		return
+	var bar_w: float = 84.0 if monster_named else 58.0
+	var bar_h: float = 10.0 if monster_named else 8.0
+	var bx: float = -bar_w * 0.5
+	var by: float = (top_y - 16.0) if monster_named else (top_y - 14.0)
+	draw_rect(Rect2(bx - 2.0, by - 2.0, bar_w + 4.0, bar_h + 4.0), Color(0.06, 0.06, 0.12, 0.92 * alpha))
+	if monster_named:
+		draw_rect(Rect2(bx - 2.0, by - 2.0, bar_w + 4.0, bar_h + 4.0), Color(1.0, 0.82, 0.32, 0.9 * alpha), false, 2.0)
+	var ratio: float = clampf(float(monster_hp) / float(maxi(monster_max_hp, 1)), 0.0, 1.0)
+	var fill: Color = Color(NAMED_BAR_COLOR.r, NAMED_BAR_COLOR.g, NAMED_BAR_COLOR.b, alpha) if monster_named else Color(0.92, 0.26, 0.3, alpha)
+	draw_rect(Rect2(bx, by, bar_w * ratio, bar_h), fill)
 
 
 ## 발밑 타겟 링 — 대상으로 선택된 캐릭터의 발밑 땅에 유형별 색 링과 회전 포인터를 그린다.
@@ -700,7 +918,7 @@ func _draw_nameplate(baseline_y: float) -> void:
 
 
 func _draw_centered_text(font: Font, text: String, baseline_y: float, font_size: int, color: Color) -> void:
-	var width: float = 260.0
+	var width: float = 380.0
 	var x: float = -width * 0.5
 	var outline: Color = Color(0.04, 0.04, 0.08, 0.95)
 	for off in [Vector2(-2, 0), Vector2(2, 0), Vector2(0, -2), Vector2(0, 2), Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:

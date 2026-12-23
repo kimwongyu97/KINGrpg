@@ -9,6 +9,8 @@ extends Node2D
 
 const MAIN_SCENE := "res://scenes/Main.tscn"
 const TITLE_SCENE := "res://scenes/Title.tscn"
+const HUNTING_GROUND_SCENE := "res://scenes/HuntingGround.tscn"
+const FADE_DURATION := 0.18
 const MAP_SIZE := Vector2(1600.0, 1600.0)
 const WORLD_SCALE := 1.5625  # 1024 레퍼런스 좌표 → 1600 월드 좌표
 const PLAYER_SPEED := 285.0
@@ -117,6 +119,8 @@ var _auto_approach_time: float = 0.0
 
 # --- HUD ---
 var _hud_root: Control = null
+var _fade_rect: ColorRect = null
+var _transitioning: bool = false
 var _portrait: CharacterPortrait = null
 var _player_name_label: Label = null
 var _class_name_label: Label = null
@@ -143,6 +147,11 @@ var _cloud_status_label: Label = null
 
 # --- 모달 ---
 var _open_overlay: Control = null
+# 사냥터 전체 지도 모달(구역 선택) — 마을 사냥터 포탈에서 열린다. 챕터 1~6 × 2구역 = 12개.
+var _field_map_modal: Control = null
+var _field_map_close_button: Button = null
+var _field_map_status_label: Label = null
+var _field_region_buttons: Dictionary = {}
 # 통합 메뉴 모달(☰ 메뉴) — 탭: 가방 · 스탯 · 도감 · 안내·설정
 var _menu_modal: Control = null
 var _menu_close_button: Button = null
@@ -487,6 +496,9 @@ func _process(delta: float) -> void:
 				_action_hint_label.visible = false
 	if _player != null:
 		var dir: Vector2 = Vector2.ZERO
+		if _transitioning:
+			_update_camera()
+			return
 		if _joystick != null and not _is_modal_open():
 			dir = _joystick.direction
 		if dir != Vector2.ZERO:
@@ -977,6 +989,9 @@ func _build_hud() -> void:
 	bottom_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	badge_box.add_child(bottom_row)
 
+	# 사냥터 HUD 가 배지에 EXP 바 같은 추가 줄을 붙일 수 있는 확장 지점 (마을은 비어 있음).
+	_add_badge_extra_rows(info_box)
+
 	_gold_label = _make_label("🪙 5,000 G", 21, C_GOLD)
 	_gold_label.name = "GoldLabel"
 	_gold_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1067,7 +1082,7 @@ func _build_hud() -> void:
 	_chat_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_chat_edit.custom_minimum_size = Vector2(0.0, 52.0)
 	_chat_edit.max_length = 60
-	_chat_edit.placeholder_text = "채팅 입력 — 마을 사람들과 대화하기"
+	_chat_edit.placeholder_text = _chat_placeholder_text()
 	_chat_edit.add_theme_font_size_override("font_size", 20)
 	_chat_edit.add_theme_color_override("font_color", C_TEXT)
 	_chat_edit.add_theme_color_override("font_placeholder_color", Color(0.6, 0.66, 0.8, 0.75))
@@ -1089,6 +1104,7 @@ func _build_hud() -> void:
 	_build_player_menu()
 	_build_player_info_modal()
 	_build_trade_modal()
+	_build_field_map_modal()
 	# 메뉴 버튼은 가장 마지막에 올려(z_index 200) 메뉴 모달이 열려 있어도 다시 눌러 닫을 수 있다.
 	_build_menu_button()
 
@@ -1227,6 +1243,7 @@ func _refresh_hud() -> void:
 	if _portrait != null:
 		_portrait.set_character_data(character)
 	_refresh_cloud_ui()
+	_refresh_badge_extra()
 
 
 func _append_chat(line: String) -> void:
@@ -1368,7 +1385,7 @@ func _show_overlay(overlay: Control) -> void:
 
 
 func _close_all_modals() -> void:
-	for overlay in [_menu_modal, _npc_dialog, _player_menu, _player_info_modal, _trade_modal]:
+	for overlay in [_menu_modal, _npc_dialog, _player_menu, _player_info_modal, _trade_modal, _field_map_modal]:
 		if overlay != null:
 			overlay.visible = false
 	_open_overlay = null
@@ -1482,6 +1499,8 @@ func _select_menu_tab(tab_id: String) -> void:
 			_refresh_bag_modal()
 		"stats":
 			_refresh_stats_modal()
+		"codex":
+			_refresh_codex_tab()
 		"settings":
 			_refresh_settings_tab()
 
@@ -2298,7 +2317,7 @@ func _build_settings_tab(parent: VBoxContainer) -> Control:
 		"🏪 잡화상인 (광장 북서쪽) — 물약 · 초보 장비 구매",
 		"⚒ 대장장이 (광장 북동쪽) — 장비 강화 (준비 중)",
 		"💰 거래소 관리인 (광장 동쪽) — 유저 거래소 (준비 중)",
-		"🌀 사냥터 포탈 (북쪽 성문 앞) — 사냥터 입구 (곧 오픈)",
+		"🌀 사냥터 포탈 (북쪽 성문 앞) — 사냥터 지도에서 구역 선택 (챕터 1 슬라임 서식지 오픈)",
 		"👥 다른 모험가를 터치 → 1:1 거래 신청 / 정보 보기",
 		"",
 		"🕹️ 왼쪽 아래를 드래그하면 이동합니다.",
@@ -2385,6 +2404,10 @@ func _build_npc_dialog() -> void:
 func _open_npc_dialog(kind: String) -> void:
 	if _npc_dialog == null:
 		return
+	if kind == "portal":
+		# 사냥터 포탈 → 사냥터 전체 지도(구역 선택) 모달을 바로 연다.
+		open_field_map()
+		return
 	_npc_dialog_kind = kind
 	_npc_dialog_status.text = ""
 	_clear_container(_npc_dialog_list)
@@ -2424,14 +2447,263 @@ func _open_npc_dialog(kind: String) -> void:
 			if scroll != null:
 				scroll.custom_minimum_size = Vector2(0.0, 0.0)
 		"portal":
+			# 사냥터 포탈은 _open_npc_dialog 첫머리에서 사냥터 지도 모달로 빠진다.
 			_npc_dialog_title.text = "🌀 사냥터 포탈"
-			_npc_dialog_body.text = "사냥터 준비 중 / 곧 오픈!\n\n챕터 1 · 초원 사냥터가 곧 열립니다.\n자동사냥 · 파밍을 기대해 주세요!"
-			if scroll != null:
-				scroll.custom_minimum_size = Vector2(0.0, 0.0)
+			_npc_dialog_body.text = ""
 		_:
 			_npc_dialog_title.text = "NPC"
 			_npc_dialog_body.text = ""
 	_show_overlay(_npc_dialog)
+
+
+# ---------------------------------------------------------------------------
+# 🗺️ 사냥터 전체 지도 모달 — 챕터 1~6 × 2구역 = 12개 구역 선택 (현재 슬라임 서식지만 오픈)
+# ---------------------------------------------------------------------------
+func _build_field_map_modal() -> void:
+	var built: Dictionary = _create_overlay("FieldMapModal", C_DARK_BG, C_DARK_BORDER, 688.0)
+	_field_map_modal = built["overlay"]
+	var content: VBoxContainer = built["content"]
+
+	var dim: ColorRect = _field_map_modal.find_child("Dim", true, false) as ColorRect
+	if dim != null:
+		dim.gui_input.connect(_on_field_map_dim_gui_input)
+
+	var header: Dictionary = _make_header_row(content, "🗺️ 사냥터 지도", C_GOLD, "FieldMapCloseButton")
+	_field_map_close_button = header["close"]
+	_field_map_close_button.pressed.connect(_close_all_modals)
+	_enable_touch_fallback(_field_map_close_button, _close_all_modals)
+
+	var sub := _make_label("총 12개 구역 (챕터 1~6 × 2구역) — 입장할 사냥터를 선택하세요.\n🌿 슬라임 서식지는 서식지 1·2·3 이 필드 포탈로 이어져 있습니다.", 14, C_TEXT_DIM)
+	sub.name = "FieldMapSubLabel"
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(sub)
+
+	# 세로 스크롤되는 지도 보드 — 챕터별 구역 카드 2개씩
+	var board := PanelContainer.new()
+	board.name = "FieldMapBoard"
+	board.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	board.custom_minimum_size = Vector2(0.0, 560.0)
+	board.add_theme_stylebox_override("panel", _stylebox(Color(0.07, 0.14, 0.17, 0.96), Color(0.36, 0.68, 0.72, 0.8), 2, 16, 10.0, 10.0))
+	content.add_child(board)
+
+	var scroll := ScrollContainer.new()
+	scroll.name = "FieldMapScroll"
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	board.add_child(scroll)
+
+	var list := VBoxContainer.new()
+	list.name = "FieldMapList"
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 8)
+	scroll.add_child(list)
+
+	_field_region_buttons.clear()
+	for chapter_number in range(1, GameSession.FIELD_CHAPTER_COUNT + 1):
+		var chapter_regions: Array = GameSession.field_regions_in_chapter(chapter_number)
+		if chapter_regions.is_empty():
+			continue
+		var chapter_row := HBoxContainer.new()
+		chapter_row.name = "FieldChapter_%d" % chapter_number
+		chapter_row.add_theme_constant_override("separation", 8)
+		list.add_child(chapter_row)
+		var chapter_banner := _make_label("── 챕터 %d ──" % chapter_number, 16, Color(0.58, 0.9, 0.94, 1.0))
+		chapter_banner.name = "FieldChapterLabel_%d" % chapter_number
+		chapter_banner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		chapter_row.add_child(chapter_banner)
+		var grid := GridContainer.new()
+		grid.name = "FieldChapterGrid_%d" % chapter_number
+		grid.columns = 2
+		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_theme_constant_override("h_separation", 8)
+		grid.add_theme_constant_override("v_separation", 8)
+		list.add_child(grid)
+		for region in chapter_regions:
+			var card: Button = _make_field_region_card(region)
+			grid.add_child(card)
+			_field_region_buttons[str(region["id"])] = card
+
+	_field_map_status_label = _make_label("", 15, Color(1.0, 0.9, 0.6, 1.0))
+	_field_map_status_label.name = "FieldMapStatusLabel"
+	_field_map_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(_field_map_status_label)
+
+	var cancel_button := _make_dark_button("FieldMapCancelButton", "닫기", 20, Vector2(0.0, 50.0))
+	cancel_button.pressed.connect(_close_all_modals)
+	_enable_touch_fallback(cancel_button, _close_all_modals)
+	content.add_child(cancel_button)
+
+
+## 지도 위 구역 카드 하나 — 오픈 구역은 초록빛 카드 + 「입장 가능 ▶」, 잠금 구역은 어두운 카드 + 「🔒 준비 중」.
+## 잠금 구역도 누르면 상태 문구로 "준비 중" 안내만 띄우고 입장하지 않는다.
+func _make_field_region_card(region: Dictionary) -> Button:
+	var region_id: String = str(region["id"])
+	var is_open: bool = str(region.get("status", "")) == "open"
+	var card := Button.new()
+	card.name = "FieldRegionButton_" + region_id
+	card.custom_minimum_size = Vector2(0.0, 96.0)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.focus_mode = Control.FOCUS_NONE
+	card.set_meta("region_id", region_id)
+	card.set_meta("locked", not is_open)
+	var radius: int = 12
+	var focus := _stylebox(Color(0, 0, 0, 0), Color(1.0, 0.9, 0.56, 1.0), 3, radius, 8.0, 6.0)
+	focus.draw_center = false
+	card.add_theme_stylebox_override("focus", focus)
+	if is_open:
+		card.add_theme_stylebox_override("normal", _stylebox(Color(0.12, 0.3, 0.26, 0.96), Color(0.56, 0.95, 0.72, 0.95), 3, radius, 8.0, 6.0))
+		card.add_theme_stylebox_override("hover", _stylebox(Color(0.16, 0.38, 0.32, 0.98), Color(0.7, 1.0, 0.84, 1.0), 3, radius, 8.0, 6.0))
+		card.add_theme_stylebox_override("pressed", _stylebox(Color(0.1, 0.24, 0.2, 1.0), Color(0.98, 0.86, 0.4, 1.0), 4, radius, 8.0, 6.0))
+	else:
+		card.add_theme_stylebox_override("normal", _stylebox(Color(0.11, 0.12, 0.18, 0.9), Color(0.4, 0.44, 0.56, 0.7), 2, radius, 8.0, 6.0))
+		card.add_theme_stylebox_override("hover", _stylebox(Color(0.14, 0.15, 0.22, 0.94), Color(0.55, 0.58, 0.7, 0.85), 2, radius, 8.0, 6.0))
+		card.add_theme_stylebox_override("pressed", _stylebox(Color(0.1, 0.11, 0.16, 1.0), Color(0.62, 0.56, 0.42, 0.9), 3, radius, 8.0, 6.0))
+
+	var box := VBoxContainer.new()
+	box.name = "RegionContent"
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	box.offset_left = 10.0
+	box.offset_right = -10.0
+	box.offset_top = 5.0
+	box.offset_bottom = -5.0
+	box.add_theme_constant_override("separation", 1)
+	card.add_child(box)
+
+	var name_label := _make_label("%s %s" % [str(region.get("icon", "")), str(region["name"])], 18, Color(0.96, 1.0, 0.94, 1.0) if is_open else Color(0.66, 0.7, 0.8, 1.0))
+	name_label.name = "RegionName_" + region_id
+	name_label.clip_text = true
+	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	box.add_child(name_label)
+
+	var tier_label := _make_label("%s · %s" % [str(region.get("tier", "")), str(region.get("level_range", ""))], 12, Color(0.72, 0.86, 0.95, 1.0) if is_open else Color(0.52, 0.56, 0.68, 1.0))
+	tier_label.name = "RegionTier_" + region_id
+	box.add_child(tier_label)
+
+	var status_row := HBoxContainer.new()
+	status_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	status_row.add_theme_constant_override("separation", 6)
+	box.add_child(status_row)
+	var status_label := _make_label("입장 가능 ▶" if is_open else "🔒 준비 중", 14, Color(0.62, 0.98, 0.78, 1.0) if is_open else Color(0.78, 0.62, 0.46, 1.0))
+	status_label.name = "RegionStatus_" + region_id
+	status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	status_row.add_child(status_label)
+	if is_open:
+		var enter_hint := _make_label("입장하기", 14, Color(1.0, 0.9, 0.55, 1.0))
+		enter_hint.name = "RegionEnterHint_" + region_id
+		status_row.add_child(enter_hint)
+
+	card.pressed.connect(_on_field_region_pressed.bind(region_id))
+	_enable_touch_fallback(card, _on_field_region_pressed.bind(region_id))
+	return card
+
+
+func open_field_map() -> void:
+	if _field_map_modal == null:
+		return
+	if _field_map_status_label != null:
+		_field_map_status_label.text = "🌿 슬라임 서식지 — 입장 가능 · 나머지 11개 구역은 준비 중입니다."
+	_show_overlay(_field_map_modal)
+
+
+func field_map_modal() -> Control:
+	return _field_map_modal
+
+
+func field_region_button(region_id: String) -> Button:
+	return _field_region_buttons.get(region_id, null)
+
+
+func field_map_status_text() -> String:
+	return _field_map_status_label.text if _field_map_status_label != null else ""
+
+
+func _on_field_map_dim_gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			_close_all_modals()
+	elif event is InputEventScreenTouch:
+		if event.pressed:
+			_close_all_modals()
+
+
+## 구역 카드 선택 — 오픈 구역은 입장, 잠금 구역은 "준비 중" 안내만 띄운다.
+func _on_field_region_pressed(region_id: String) -> void:
+	var region: Dictionary = GameSession.field_region(region_id)
+	if region.is_empty():
+		return
+	if str(region.get("status", "")) != "open":
+		if _field_map_status_label != null:
+			_field_map_status_label.text = "🔒 %s은(는) 준비 중입니다. 추후 오픈 예정!" % str(region["name"])
+		_append_chat("[사냥터 지도] %s — 준비 중입니다." % str(region["name"]))
+		return
+	_enter_field_region(region_id)
+
+
+## 오픈 구역 입장 — 슬라임 서식지는 서식지 1번 맵부터 시작한다(마을 → 서식지 1).
+func _enter_field_region(region_id: String) -> void:
+	var region: Dictionary = GameSession.field_region(region_id)
+	if region.is_empty() or str(region.get("status", "")) != "open":
+		return
+	GameSession.hunting_zone = maxi(1, int(region.get("zone", 1)))
+	GameSession.hunting_prev_zone = 0
+	_transition_to_scene(HUNTING_GROUND_SCENE)
+
+
+## 짧은 페이드 아웃 후 씬을 바꾼다(사냥터 포탈 이동 공용). instant=true 면 페이드 없이 바로 전환.
+func _transition_to_scene(scene_path: String, instant: bool = false) -> void:
+	if _transitioning:
+		return
+	_transitioning = true
+	_close_all_modals()
+	_cancel_auto_approach()
+	if _joystick != null:
+		_joystick.reset()
+	if instant or _hud_root == null:
+		GameSession.sync_to_cloud()
+		get_tree().call_deferred("change_scene_to_file", scene_path)
+		return
+	var rect: ColorRect = _ensure_fade_rect()
+	rect.visible = true
+	rect.modulate = Color(1, 1, 1, 0)
+	var tween := create_tween()
+	tween.tween_property(rect, "modulate", Color(1, 1, 1, 1), FADE_DURATION)
+	await get_tree().create_timer(FADE_DURATION + 0.04).timeout
+	GameSession.sync_to_cloud()
+	get_tree().call_deferred("change_scene_to_file", scene_path)
+
+
+func _ensure_fade_rect() -> ColorRect:
+	if _fade_rect != null and is_instance_valid(_fade_rect):
+		return _fade_rect
+	_fade_rect = ColorRect.new()
+	_fade_rect.name = "FadeRect"
+	_fade_rect.color = Color(0.02, 0.02, 0.05, 1.0)
+	_fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fade_rect.z_index = 250
+	_fade_rect.modulate = Color(1, 1, 1, 0)
+	if _hud_root != null:
+		_hud_root.add_child(_fade_rect)
+		_fade_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return _fade_rect
+
+
+## --- 서브클래스(사냥터) 확장 지점 — 마을에서는 기본값 그대로 ---
+func _add_badge_extra_rows(_info_box: VBoxContainer) -> void:
+	pass
+
+
+func _refresh_badge_extra() -> void:
+	pass
+
+
+func _refresh_codex_tab() -> void:
+	pass
+
+
+func _chat_placeholder_text() -> String:
+	return "채팅 입력 — 마을 사람들과 대화하기"
 
 
 func _on_shop_buy_pressed(item_id: String) -> void:

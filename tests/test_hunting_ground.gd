@@ -1,0 +1,1080 @@
+extends SceneTree
+
+## KINGrpg 사냥터(슬라임 서식지 1·2·3) 통합 테스트.
+##
+## 실행:
+##   godot --headless --path . -s tests/test_hunting_ground.gd
+##
+## 검증 항목:
+##  - 마을 사냥터 포탈 → 사냥터 전체 지도(FieldMapModal, 챕터 1~6 × 2구역 = 12개 구역) → 슬라임 서식지 입장
+##  - 잠금(준비 중) 구역 11개는 선택 불가 표시 · 탭하면 "준비 중" 안내만
+##  - 슬라임 서식지 1·2·3 맵 로드 · 1600×1600 맵 에셋 · 구역별 충돌/워크 영역
+##  - 2x 도트 몬스터 스프라이트(64×64 논리 격자, 128×128 PNG) — 5종 슬라임 서식지/형태 차이
+##  - 구역별 몬스터 구성 · 난이도 차등(초록 → 뿔·독 → 날개 + 네임드 왕슬라임)
+##  - 몬스터 배회 · 피격 어그로 · 반격 · 리스폰
+##  - 터치 타겟팅(빨간 링) · 재터치 공격 · 멀티터치(조이스틱 + 둘째 손가락) · [공격] 자동 타겟팅/자동 접근/취소
+##  - 공격 피해 · 크리티컬 · 플로팅 데미지 · 처치 EXP/골드/드랍/도감 · 레벨업(최대 HP/MP 상승 + 완전 회복)
+##  - 자동사냥 토글 · 조이스틱 수동 개입 시 일시정지/재개 · HP 25% 이하 자동 중지
+##  - HUD(EXP 바 · 구역명 · ☰ 메뉴 통합 모달 · 슬라임 도감 탭 · 사냥터 안내 탭)
+##  - 시안 필드 포탈로 서식지 1→2→3→2→1 이동 · 도착 포탈 앞 스폰 · 상태 유지 · 마을 귀환(포탈/기절)
+
+const VIEWPORT_SIZE := Vector2i(720, 1280)
+const HUNT_SCALE := 1600.0 / 533.0
+const ENEMY_RING := Color(1.0, 0.3, 0.3, 1.0)
+const PORTAL_RING := Color(0.32, 0.9, 1.0, 1.0)
+const SLIME_SPRITES := {
+	"slime_green": "monster_slime_green",
+	"slime_horn": "monster_slime_horn",
+	"slime_poison": "monster_slime_poison",
+	"slime_wing": "monster_slime_wing",
+	"slime_king": "monster_slime_king",
+}
+
+var failures: Array[String] = []
+var passed: int = 0
+
+
+func check(cond: bool, msg: String) -> void:
+	if cond:
+		passed += 1
+	else:
+		failures.append(msg)
+		printerr("FAIL: ", msg)
+
+
+func _initialize() -> void:
+	_run()
+
+
+func _wait(frames: int = 2) -> void:
+	for i in range(frames):
+		await process_frame
+
+
+func _wait_seconds(sec: float) -> void:
+	await create_timer(sec).timeout
+
+
+func _find(node: Node, target_name: String) -> Node:
+	return node.find_child(target_name, true, false)
+
+
+func _hit_test(node: Node, pos: Vector2) -> Control:
+	if node is Control:
+		var c: Control = node
+		if not c.is_visible_in_tree():
+			return null
+		if c.clip_contents and not c.get_global_rect().has_point(pos):
+			return null
+	var kids: Array = node.get_children()
+	for i in range(kids.size() - 1, -1, -1):
+		var hit: Control = _hit_test(kids[i], pos)
+		if hit != null:
+			return hit
+	if node is Control:
+		var self_control: Control = node
+		if self_control.mouse_filter != Control.MOUSE_FILTER_IGNORE and self_control.get_global_rect().has_point(pos):
+			return self_control
+	return null
+
+
+func _hit_label(control: Control) -> String:
+	var hit: Control = _hit_test(control.get_tree().root, control.get_global_rect().get_center())
+	if hit == null:
+		return "<none>"
+	return str(hit.get_path())
+
+
+func _tap(pos: Vector2) -> void:
+	var down := InputEventScreenTouch.new()
+	down.index = 0
+	down.position = pos
+	down.pressed = true
+	Input.parse_input_event(down)
+	await _wait(2)
+	var up := InputEventScreenTouch.new()
+	up.index = 0
+	up.position = pos
+	up.pressed = false
+	Input.parse_input_event(up)
+	await _wait(2)
+
+
+func _tap_control(control: Control) -> void:
+	await _tap(control.get_global_rect().get_center())
+
+
+func _touch_down(index: int, pos: Vector2) -> void:
+	var ev := InputEventScreenTouch.new()
+	ev.index = index
+	ev.position = pos
+	ev.pressed = true
+	Input.parse_input_event(ev)
+
+
+func _touch_up(index: int, pos: Vector2) -> void:
+	var ev := InputEventScreenTouch.new()
+	ev.index = index
+	ev.position = pos
+	ev.pressed = false
+	Input.parse_input_event(ev)
+
+
+func _touch_drag(index: int, pos: Vector2, relative: Vector2) -> void:
+	var ev := InputEventScreenDrag.new()
+	ev.index = index
+	ev.position = pos
+	ev.relative = relative
+	Input.parse_input_event(ev)
+
+
+func _check_tappable(control: Control, name: String) -> void:
+	if control == null:
+		check(false, "%s exists" % name)
+		return
+	var rect: Rect2 = control.get_global_rect()
+	check(control.is_visible_in_tree(), "%s is visible" % name)
+	check(rect.size.x > 0.0 and rect.size.y > 0.0, "%s has non-zero rect %s" % [name, str(rect)])
+	check(_hit_test(root, rect.get_center()) == control, "%s receives the touch at its center (hit=%s)" % [name, _hit_label(control)])
+	check(rect.position.x >= 0.0 and rect.position.y >= 0.0 and rect.end.x <= VIEWPORT_SIZE.x + 0.5 and rect.end.y <= VIEWPORT_SIZE.y + 0.5, "%s fits inside the 720x1280 viewport (%s)" % [name, str(rect)])
+
+
+func _actor_screen_pos(actor: Node) -> Vector2:
+	var hit_offset := Vector2(0.0, -76.0) if actor.is_portal else Vector2(0.0, -56.0)
+	return actor.get_global_transform_with_canvas() * hit_offset
+
+
+func _L(x: float, y: float) -> Vector2:
+	return (Vector2(x, y) * HUNT_SCALE).round()
+
+
+func _place_player(hunting: Node, pos: Vector2) -> void:
+	hunting.player_actor().position = pos.round()
+	hunting.player_actor().set_walking(false)
+	hunting._update_camera()
+
+
+func _place_player_near(hunting: Node, actor: Node) -> void:
+	var player = hunting.player_actor()
+	var offsets := [Vector2(0.0, 96.0), Vector2(0.0, -96.0), Vector2(-96.0, 0.0), Vector2(96.0, 0.0), Vector2(0.0, 0.0)]
+	var chosen: Vector2 = actor.position
+	for offset in offsets:
+		var spot: Vector2 = (actor.position + offset).round()
+		if hunting.is_walkable(spot):
+			chosen = spot
+			break
+	player.position = chosen
+	hunting._update_camera()
+
+
+## 지정한 몬스터(keep)를 제외한 몬스터를 남쪽에서 먼 워커블 자리로 옮겨 자동 타겟팅을 결정적으로 만든다.
+func _freeze_monsters(hunting: Node, keep: Array = []) -> void:
+	var spots_logical: Array = [Vector2(400, 160), Vector2(140, 250), Vector2(400, 260), Vector2(330, 395), Vector2(200, 100), Vector2(340, 104), Vector2(400, 300)]
+	var idx: int = 0
+	for m in hunting.monster_actors():
+		var mob = m
+		if keep.has(mob):
+			continue
+		mob.monster_move_dir = Vector2.ZERO
+		mob.monster_move_timer = 999.0
+		mob.monster_aggro = 0.0
+		mob.monster_knock = Vector2.ZERO
+		if mob.monster_state == "alive":
+			mob.position = ((spots_logical[idx % spots_logical.size()] as Vector2) * HUNT_SCALE).round()
+			mob.position = hunting._find_nearest_walkable(mob.position)
+			mob.monster_move_dir = Vector2.ZERO
+			mob.monster_move_timer = 999.0
+		idx += 1
+
+
+func _step(hunting: Node, delta: float, times: int = 1) -> void:
+	for i in range(times):
+		hunting._process(delta)
+
+
+func _inventory_count(gs: Node, item_id: String) -> int:
+	var total: int = 0
+	for item in gs.active_inventory():
+		if str(item.get("id", "")) == item_id:
+			total += int(item.get("count", 0))
+	return total
+
+
+func _state_snapshot(gs: Node) -> Dictionary:
+	var ch: Dictionary = gs.active_character()
+	var inv_total: int = 0
+	for item in ch.get("inventory", []):
+		inv_total += int(item.get("count", 0))
+	return {
+		"level": int(ch.get("level", 1)),
+		"exp": int(ch.get("exp", 0)),
+		"gold": int(ch.get("gold", 0)),
+		"hp": int(ch.get("hp", 0)),
+		"max_hp": int(ch.get("max_hp", 0)),
+		"inventory_total": inv_total,
+		"inventory_size": (ch.get("inventory", []) as Array).size(),
+		"codex_total": _codex_total(gs),
+	}
+
+
+func _codex_total(gs: Node) -> int:
+	var total: int = 0
+	for key in gs.codex_data():
+		total += int(gs.codex_data()[key])
+	return total
+
+
+func _alpha_mask_64(sprite_path: String) -> Dictionary:
+	var tex = load(sprite_path)
+	if tex == null:
+		return {}
+	var img: Image = tex.get_image()
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	var mask: Array = []
+	for y in range(0, 128, 2):
+		for x in range(0, 128, 2):
+			mask.append(img.get_pixel(x, y).a > 0.0)
+	return {"mask": mask, "image": img}
+
+
+func _tap_actor_once(hunting: Node, actor: Node) -> void:
+	_place_player_near(hunting, actor)
+	await _wait(3)
+	await _tap(_actor_screen_pos(actor))
+
+
+func _run() -> void:
+	await _wait(2)
+	root.size = VIEWPORT_SIZE
+	await _wait(2)
+	check(root.get_visible_rect().size == Vector2(VIEWPORT_SIZE), "Viewport is 720x1280 (got %s)" % str(root.get_visible_rect().size))
+
+	var gs: Node = root.get_node("GameSession")
+	gs.reset_session(gs.MODE_GUEST)
+	var starter_stats := {"str": 12, "vit": 12, "int": 7, "dex": 7, "mp": 7, "luk": 7}
+	check(gs.create_character(0, "원규", "male", "warrior", "short_cut", "brown", starter_stats), "GameSession character created in slot 0")
+	check(gs.enter_game(0), "GameSession.enter_game(0)")
+	var ch: Dictionary = gs.active_character()
+	check(int(ch.get("exp", -1)) == 0 and typeof(ch.get("codex", null)) == TYPE_DICTIONARY, "Character starts with exp 0 and codex {}")
+	check(gs.exp_to_next_level(1) == 60 and gs.exp_to_next_level(2) == 105, "EXP curve: Lv.1→60, Lv.2→105")
+	check(is_equal_approx(gs.character_attack_power(gs.active_character()), 12.0 * 1.6 + 2.0 + 4.0), "Warrior attack power = STR*1.6 + level*2 + weapon 4 (%.1f)" % gs.character_attack_power(gs.active_character()))
+	check(is_equal_approx(gs.character_defense(gs.active_character()), 3.0), "Starter defense = top 2 + shoes 1 = 3 (%.1f)" % gs.character_defense(gs.active_character()))
+	check(gs.is_field_region_open("slime") and not gs.is_field_region_open("boar"), "Field region table: slime open, boar locked")
+
+	# =====================================================================
+	# 1) 사냥터 지도 데이터 — 챕터 1~6 × 2구역 = 12개 구역
+	# =====================================================================
+	check(gs.FIELD_REGIONS.size() == 12, "Field map has 12 regions (got %d)" % gs.FIELD_REGIONS.size())
+	check(gs.FIELD_CHAPTER_COUNT == 6, "Field map has 6 chapters")
+	for chapter_number in range(1, 7):
+		var chapter_regions: Array = gs.field_regions_in_chapter(chapter_number)
+		check(chapter_regions.size() == 2, "Chapter %d has 2 regions (got %d)" % [chapter_number, chapter_regions.size()])
+	var region_names: Array = []
+	var open_count: int = 0
+	for region in gs.FIELD_REGIONS:
+		region_names.append(str(region["name"]))
+		if str(region["status"]) == "open":
+			open_count += 1
+	check(region_names.has("슬라임 서식지") and region_names.has("멧돼지 서식지") and region_names.has("해골 서식지") and region_names.has("도마뱀 서식지"), "Regions include 슬라임 · 멧돼지 · 해골 · 도마뱀 서식지")
+	check(open_count == 1, "Only 슬라임 서식지 is open; the other 11 are locked (open=%d)" % open_count)
+	check(gs.field_region("slime")["chapter"] == 1 and gs.field_region("boar")["chapter"] == 1 and gs.field_region("skeleton")["chapter"] == 2 and gs.field_region("lizard")["chapter"] == 2, "Chapter 1 = 슬라임·멧돼지, Chapter 2 = 해골·도마뱀")
+	check((gs.field_region("slime")["maps"] as Array).size() == 3, "슬라임 서식지 lists 3 sub-maps (1·2·3)")
+
+	# =====================================================================
+	# 2) 몬스터 스프라이트 — 2x 도트 128×128 (64×64 논리 격자) · 5종 실루엣 차이
+	# =====================================================================
+	var masks: Dictionary = {}
+	for type_id in SLIME_SPRITES:
+		var sprite_name: String = str(SLIME_SPRITES[type_id])
+		var path: String = "res://assets/sprites/monsters/%s.png" % sprite_name
+		check(ResourceLoader.exists(path), "Monster sprite exists: %s" % sprite_name)
+		var tex = load(path)
+		check(tex is Texture2D and tex.get_size() == Vector2(128.0, 128.0), "%s is a 128x128 texture" % sprite_name)
+		var data: Dictionary = _alpha_mask_64(path)
+		var img: Image = data["image"]
+		var uniform_2x2: bool = true
+		var binary_alpha: bool = true
+		var opaque_count: int = 0
+		for y in range(0, 128, 2):
+			for x in range(0, 128, 2):
+				var c: Color = img.get_pixel(x, y)
+				if c.a > 0.0:
+					opaque_count += 1
+				if c.a != 0.0 and c.a != 1.0:
+					binary_alpha = false
+				if c != img.get_pixel(x + 1, y) or c != img.get_pixel(x, y + 1) or c != img.get_pixel(x + 1, y + 1):
+					uniform_2x2 = false
+		check(uniform_2x2, "%s uses exact 2x2 dot blocks (64x64 logical grid)" % sprite_name)
+		check(binary_alpha, "%s has binary alpha only" % sprite_name)
+		check(opaque_count > 600 and opaque_count < 3800, "%s silhouette has a sensible pixel count (%d)" % [sprite_name, opaque_count])
+		masks[type_id] = data["mask"]
+	# 형태가 서로 확실히 달라야 한다 — 단순 리컬러 불가: 실루엣(알파 마스크) 차이 비율 검사
+	var pairs: Array = [["slime_green", "slime_horn"], ["slime_green", "slime_poison"], ["slime_green", "slime_wing"], ["slime_green", "slime_king"],
+		["slime_horn", "slime_poison"], ["slime_horn", "slime_wing"], ["slime_horn", "slime_king"], ["slime_wing", "slime_king"]]
+	for pair in pairs:
+		var a: Array = masks[pair[0]]
+		var b: Array = masks[pair[1]]
+		var diff: int = 0
+		var union: int = 0
+		for i in range(a.size()):
+			if a[i] or b[i]:
+				union += 1
+			if a[i] != b[i]:
+				diff += 1
+		var ratio: float = float(diff) / float(maxi(union, 1))
+		check(ratio >= 0.2, "%s vs %s silhouettes differ clearly (xor/union=%.2f)" % [pair[0], pair[1], ratio])
+	# 미래 구역용 에셋도 준비되어 있다
+	check(ResourceLoader.exists("res://assets/sprites/monsters/monster_bat.png") and ResourceLoader.exists("res://assets/sprites/monsters/monster_boar.png"), "Future monster assets (bat/boar) exist for later habitats")
+
+	# 맵 에셋 3종
+	for zone_number in [1, 2, 3]:
+		var map_path: String = "res://assets/maps/hunting_field_%d.png" % zone_number
+		check(ResourceLoader.exists(map_path), "hunting_field_%d.png exists" % zone_number)
+		var map_tex = load(map_path)
+		check(map_tex is Texture2D and map_tex.get_size() == Vector2(1600.0, 1600.0), "hunting_field_%d.png is 1600x1600 3x dot map" % zone_number)
+
+	# =====================================================================
+	# 3) 마을 사냥터 포탈 → 사냥터 전체 지도(FieldMapModal) → 슬라임 서식지 입장
+	# =====================================================================
+	var town: Node = load("res://scenes/Town.tscn").instantiate()
+	root.add_child(town)
+	current_scene = town
+	await _wait(4)
+	var npc_portal: Node = null
+	for npc in town.npc_actors():
+		if npc.npc_kind == "portal":
+			npc_portal = npc
+	check(npc_portal != null, "Town 사냥터 포탈 NPC found")
+	_place_player_near(town, npc_portal)
+	await _wait(3)
+	await _tap(_actor_screen_pos(npc_portal))
+	check(town.active_overlay() == null, "First tap on the town portal selects it without opening anything yet")
+	await _tap(_actor_screen_pos(npc_portal))
+	await _wait(2)
+	var field_map: Control = _find(town, "FieldMapModal")
+	check(field_map != null and field_map.visible, "Interacting with the town portal opens the 사냥터 지도 (FieldMapModal)")
+	check(not (_find(town, "NpcDialog") as Control).visible, "Old portal notice dialog is not shown")
+	var region_cards: int = 0
+	for child in field_map.find_children("FieldRegionButton_*", "Button", true, false):
+		region_cards += 1
+	check(region_cards == 12, "Field map shows 12 region cards (got %d)" % region_cards)
+	for chapter_number in range(1, 7):
+		check(_find(town, "FieldChapterLabel_%d" % chapter_number) != null, "Field map shows 챕터 %d banner" % chapter_number)
+	var slime_card: Button = _find(town, "FieldRegionButton_slime") as Button
+	check(slime_card != null and not bool(slime_card.get_meta("locked", true)), "슬라임 서식지 card is selectable")
+	check((_find(town, "RegionName_slime") as Label).text.contains("슬라임 서식지") and (_find(town, "RegionStatus_slime") as Label).text.contains("입장 가능"), "슬라임 서식지 card shows name + 입장 가능")
+	check((_find(town, "RegionName_boar") as Label).text.contains("멧돼지 서식지") and (_find(town, "RegionStatus_boar") as Label).text.contains("준비 중"), "멧돼지 서식지 card shows 준비 중")
+	check((_find(town, "RegionName_skeleton") as Label).text.contains("해골 서식지") and (_find(town, "RegionName_lizard") as Label).text.contains("도마뱀 서식지"), "해골 · 도마뱀 서식지 cards present")
+	var locked_ids: Array = ["boar", "skeleton", "lizard", "unknown_5", "unknown_6", "unknown_7", "unknown_8", "unknown_9", "unknown_10", "unknown_11", "unknown_12"]
+	var locked_ok: bool = true
+	for region_id in locked_ids:
+		var card: Button = _find(town, "FieldRegionButton_" + str(region_id)) as Button
+		if card == null or not bool(card.get_meta("locked", false)) or not (_find(town, "RegionStatus_" + str(region_id)) as Label).text.contains("준비 중"):
+			locked_ok = false
+	check(locked_ok, "All 11 locked regions are marked 준비 중 and locked")
+	# 잠금 구역 탭 → "준비 중" 안내만, 전환 없음
+	await _tap_control(_find(town, "FieldRegionButton_boar") as Control)
+	await _wait(2)
+	check(field_map.visible and current_scene == town, "Tapping a locked region keeps the map open (no transition)")
+	check(town.field_map_status_text().contains("준비 중") and town.field_map_status_text().contains("멧돼지 서식지"), "Locked region tap shows 준비 중 notice (%s)" % town.field_map_status_text())
+	check(town.chat_history()[town.chat_history().size() - 1].contains("준비 중"), "Locked region tap is logged in chat")
+	# 지도 닫기
+	await _tap_control(_find(town, "FieldMapCloseButton") as Control)
+	await _wait(2)
+	check(not field_map.visible, "FieldMapCloseButton closes the 사냥터 지도")
+	# 다시 열어 슬라임 서식지 선택 → 서식지 1 입장
+	await _tap(_actor_screen_pos(npc_portal))
+	await _wait(2)
+	if not (_find(town, "FieldMapModal") as Control).visible:
+		await _tap(_actor_screen_pos(npc_portal))
+		await _wait(2)
+	check((_find(town, "FieldMapModal") as Control).visible, "Field map reopens from the town portal")
+	await _tap_control(_find(town, "FieldRegionButton_slime") as Control)
+	await _wait_seconds(0.5)
+	await _wait(4)
+
+	var hunting: Node = current_scene
+	check(hunting != null and hunting.name == "HuntingGround", "Selecting 슬라임 서식지 transitions to HuntingGround.tscn (current=%s)" % (str(hunting.name) if hunting != null else "<null>"))
+	if hunting == null or hunting.name != "HuntingGround":
+		_finish()
+		return
+	check(gs.hunting_zone == 1 and gs.hunting_prev_zone == 0, "Entering 슬라임 서식지 from the field map starts at 서식지 1 (zone=%d prev=%d)" % [gs.hunting_zone, gs.hunting_prev_zone])
+	hunting.set_process(false)  # 테스트에서는 _process 를 직접 호출해 결정적으로 진행
+
+	# =====================================================================
+	# 4) 슬라임 서식지 1 — 맵 · 충돌 · 플레이어 · 포탈 · HUD
+	# =====================================================================
+	check(hunting.zone_id() == 1 and hunting.zone_name() == "슬라임 서식지 1", "Zone 1 is 슬라임 서식지 1")
+	var map_sprite: Sprite2D = hunting.get_node_or_null("MapSprite") as Sprite2D
+	check(map_sprite != null and map_sprite.texture != null and map_sprite.texture.get_size() == Vector2(1600.0, 1600.0), "Zone 1 map sprite is 1600x1600")
+	check(map_sprite.texture.resource_path.ends_with("hunting_field_1.png"), "Zone 1 uses hunting_field_1.png (%s)" % map_sprite.texture.resource_path)
+	check(map_sprite.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST, "MapSprite uses NEAREST")
+	var camera: Camera2D = hunting.get_node_or_null("Camera2D") as Camera2D
+	check(camera != null and camera.limit_right == 1600 and camera.limit_bottom == 1600 and camera.enabled, "Camera2D clamped to 1600x1600")
+	check(hunting.is_walkable(_L(266, 420)), "South clearing (portal spawn) is walkable")
+	check(not hunting.is_walkable(_L(266, 250)), "Pond center is blocked")
+	check(not hunting.is_walkable(_L(20, 20)), "Outer forest border is blocked")
+	check(not hunting.is_walkable(_L(152, 408)), "Interior tree obstacle is blocked")
+	check(not hunting.is_walkable(_L(399, 420)), "Interior rock obstacle is blocked")
+	check(hunting.blocked_rects().size() == 4, "Zone 1 has 4 block rects (pond + 3 obstacles)")
+
+	var player = hunting.player_actor()
+	check(player != null and player.is_player and player.nameplate_text() == "원규" and player.roleplate_text() == "[워리어]", "Player actor uses the active GameSession character")
+	check(player.base_sprite_name() == "base_warrior_male" and player.hair_sprite_name() == "hair_m_shortcut", "Player layers base_warrior_male + hair_m_shortcut")
+	check(player.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST, "Player actor uses NEAREST")
+	check(hunting.is_walkable(player.position), "Player spawns on a walkable tile (%s)" % str(player.position))
+	var portals: Array = hunting.portal_actors()
+	check(portals.size() == 2, "Zone 1 has 2 portals (귀환 + 필드)")
+	var portal_town = hunting.monster_portal("to_town")
+	var portal_2 = hunting.monster_portal("to_zone_2")
+	check(portal_town != null and portal_town.is_portal and portal_town.actor_name == "귀환 포탈 → 마을" and portal_town.roleplate_text() == "[귀환 포탈]", "Zone 1 return portal labelled 귀환 포탈 → 마을")
+	check(portal_2 != null and portal_2.is_portal and portal_2.actor_name == "포탈 → 슬라임 서식지 2" and portal_2.roleplate_text() == "[필드 포탈]", "Zone 1 field portal labelled 포탈 → 슬라임 서식지 2")
+	check(portal_town.default_target_ring_color() == PORTAL_RING and portal_2.default_target_ring_color() == PORTAL_RING, "Hunting portals use the cyan ring color")
+	check(player.position.distance_to(portal_town.position) <= 140.0, "Player spawns beside the town-return portal (dist %.0f)" % player.position.distance_to(portal_town.position))
+
+	# HUD
+	var player_name_label: Label = _find(hunting, "PlayerNameLabel") as Label
+	var class_name_label: Label = _find(hunting, "ClassNameLabel") as Label
+	var level_label: Label = _find(hunting, "LevelLabel") as Label
+	var hp_bar: ProgressBar = _find(hunting, "HPBar") as ProgressBar
+	var hp_label: Label = _find(hunting, "HPLabel") as Label
+	var mp_bar: ProgressBar = _find(hunting, "MPBar") as ProgressBar
+	var mp_label: Label = _find(hunting, "MPLabel") as Label
+	var gold_label: Label = _find(hunting, "GoldLabel") as Label
+	var exp_bar: ProgressBar = _find(hunting, "EXPBar") as ProgressBar
+	var exp_label: Label = _find(hunting, "EXPLabel") as Label
+	var menu_button: Button = _find(hunting, "MenuButton") as Button
+	var joystick = _find(hunting, "Joystick")
+	var attack_button: Button = _find(hunting, "AttackButton") as Button
+	var target_button: Button = _find(hunting, "TargetButton") as Button
+	var auto_button: Button = _find(hunting, "AutoHuntButton") as Button
+	var stage_label: Label = _find(hunting, "StageLabel") as Label
+	var chat_log: RichTextLabel = _find(hunting, "ChatLog") as RichTextLabel
+	check(player_name_label.text == "원규" and class_name_label.text == "[워리어]" and level_label.text == "Lv.1", "HUD badge: 원규 [워리어] Lv.1")
+	check(int(hp_bar.max_value) == 220 and int(hp_bar.value) == 220 and hp_label.text == "220/220", "HUD HP bar 220/220")
+	check(int(mp_bar.max_value) == 75 and int(mp_bar.value) == 75 and mp_label.text == "75/75", "HUD MP bar 75/75")
+	check(gold_label.text.contains("5,000"), "HUD gold 5,000 G (%s)" % gold_label.text)
+	check(exp_bar != null and int(exp_bar.max_value) == 60 and int(exp_bar.value) == 0 and exp_label.text == "0/60", "HUD EXP bar 0/60")
+	check(hunting.exp_bar() == exp_bar and hunting.exp_label() == exp_label, "HuntingGround exposes EXP bar accessors")
+	check(stage_label != null and stage_label.text.contains("슬라임 서식지 1") and stage_label.text.contains("이끼 숲 입구"), "Stage label shows 슬라임 서식지 1 — 이끼 숲 입구 (%s)" % (stage_label.text if stage_label != null else "<null>"))
+	check(hunting.stage_label() == stage_label, "stage_label() accessor")
+	check(chat_log != null and chat_log.text.contains("슬라임 서식지 1"), "Chat log announces 슬라임 서식지 1")
+	_check_tappable(menu_button, "MenuButton")
+	_check_tappable(attack_button, "AttackButton")
+	_check_tappable(target_button, "TargetButton")
+	_check_tappable(auto_button, "AutoHuntButton")
+	check(attack_button.text.contains("공격") and target_button.text.contains("타겟") and auto_button.text.contains("자동사냥"), "Action pad buttons show 공격 · 타겟 · 자동사냥")
+	check(hunting.attack_button() == attack_button and hunting.auto_hunt_button() == auto_button, "HuntingGround exposes action pad accessors")
+	check(joystick != null and joystick.mouse_filter == Control.MOUSE_FILTER_STOP, "Virtual joystick exists on the left-bottom")
+	check(_find(hunting, "ChatPanel") != null and (_find(hunting, "ChatEdit") as LineEdit).placeholder_text.contains("전투 기록"), "Chat bar becomes a combat log in the hunting ground")
+
+	# =====================================================================
+	# 5) 구역 1 몬스터 — 초록 슬라임 7마리
+	# =====================================================================
+	var monsters: Array = hunting.monster_actors()
+	check(monsters.size() == 7, "Zone 1 spawns 7 monsters (got %d)" % monsters.size())
+	var all_green: bool = true
+	for m in monsters:
+		if m.monster_type_id != "slime_green" or m.actor_name != "초록 슬라임" or not m.is_monster or not m.is_enemy or not m.is_targetable():
+			all_green = false
+		check(m.monster_state == "alive" and m.monster_hp == 42 and m.monster_max_hp == 42, "%s has 42/42 HP" % m.actor_name)
+		check(hunting.is_walkable(m.position), "%s spawns on a walkable tile" % m.actor_name)
+		check(m.default_target_ring_color() == ENEMY_RING, "Monster target ring is reserved red (1.0, 0.3, 0.3)")
+		check(not m.monster_named and m.monster_scale == 1.0, "Zone 1 slimes are basic un-named monsters")
+	check(all_green, "Zone 1 spawns only 기본 초록 슬라임")
+	check(hunting.SPECIES["slime_green"]["level"] == 2 and hunting.SPECIES["slime_green"]["exp"] == 22 and hunting.SPECIES["slime_green"]["gold"] == 10, "초록 슬라임: Lv.2 · EXP 22 · 10 G")
+	check(hunting.SPECIES["slime_horn"]["level"] > hunting.SPECIES["slime_green"]["level"] and hunting.SPECIES["slime_horn"]["max_hp"] > hunting.SPECIES["slime_green"]["max_hp"], "뿔 슬라임 is stronger than 초록 슬라임")
+	check(hunting.SPECIES["slime_poison"]["exp"] > hunting.SPECIES["slime_horn"]["exp"], "독 슬라임 gives more EXP than 뿔 슬라임")
+	check(hunting.SPECIES["slime_wing"]["level"] > hunting.SPECIES["slime_poison"]["level"] and hunting.SPECIES["slime_wing"]["exp"] > hunting.SPECIES["slime_poison"]["exp"], "날개 슬라임 (진화 2) is stronger than 진화 1")
+	check(hunting.SPECIES["slime_king"]["named"] == true and hunting.SPECIES["slime_king"]["exp"] == 260 and hunting.SPECIES["slime_king"]["gold"] == 180 and hunting.SPECIES["slime_king"]["max_hp"] == 320, "네임드 왕슬라임 has the biggest HP/EXP/gold rewards")
+
+	# =====================================================================
+	# 6) ☰ 메뉴 통합 모달 — 가방 · 스탯 · 슬라임 도감 · 사냥터 안내·설정
+	# =====================================================================
+	await _tap_control(menu_button)
+	await _wait(2)
+	var menu_modal: Control = _find(hunting, "MenuModal")
+	check(menu_modal != null and menu_modal.visible, "☰ 메뉴 opens the MenuModal in the hunting ground")
+	check(hunting.menu_active_tab() == "bag" and (_find(hunting, "BagTab") as Control).is_visible_in_tree(), "Menu opens on the 가방 tab")
+	await _tap_control(_find(hunting, "MenuTab_codex") as Control)
+	await _wait(2)
+	check((_find(hunting, "CodexTab") as Control).is_visible_in_tree() and hunting.menu_active_tab() == "codex", "도감 tab opens")
+	check((_find(hunting, "CodexTitle") as Label).text.contains("슬라임 도감"), "Codex tab is the 슬라임 도감")
+	for type_id in SLIME_SPRITES:
+		var card: Control = _find(hunting, "CodexCard_" + str(type_id)) as Control
+		var kill_label: Label = _find(hunting, "CodexKills_" + str(type_id)) as Label
+		check(card != null and kill_label != null and kill_label.text.contains("미발견"), "Codex lists %s as 미발견 before any kills" % str(type_id))
+	check((_find(hunting, "CodexIcon_slime_king") as TextureRect).texture != null, "Codex card shows the monster sprite")
+	await _tap_control(_find(hunting, "MenuTab_stats") as Control)
+	await _wait(2)
+	check((_find(hunting, "StatsTab") as Control).is_visible_in_tree(), "스탯 tab opens")
+	check((_find(hunting, "StatValue_str") as Label).text == "12", "Stats tab shows STR 12")
+	await _tap_control(_find(hunting, "MenuTab_settings") as Control)
+	await _wait(2)
+	check((_find(hunting, "SettingsTab") as Control).is_visible_in_tree(), "안내·설정 tab opens")
+	var guide_body: Label = _find(hunting, "GuideBody") as Label
+	check(guide_body != null and guide_body.text.contains("사냥터 지도") and guide_body.text.contains("슬라임 서식지 1") and guide_body.text.contains("자동사냥"), "Hunting guide explains field map, zones and auto-hunt")
+	var field_map_open_button: Button = _find(hunting, "FieldMapOpenButton") as Button
+	_check_tappable(field_map_open_button, "FieldMapOpenButton")
+	await _tap_control(field_map_open_button)
+	await _wait(2)
+	var hunt_field_map: Control = _find(hunting, "FieldMapModal") as Control
+	check(hunt_field_map != null and hunt_field_map.visible, "사냥터 지도 보기 opens the FieldMapModal from inside the hunting ground")
+	check(not menu_modal.visible, "Opening the field map closes the menu modal")
+	await _tap_control(_find(hunting, "FieldMapCloseButton") as Control)
+	await _wait(2)
+	check(not hunt_field_map.visible, "FieldMapCloseButton closes the field map in the hunting ground")
+	await _tap_control(menu_button)
+	await _wait(2)
+	check(menu_modal.visible, "Menu modal reopens after closing the field map")
+	await _tap_control(_find(hunting, "MenuCloseButton") as Control)
+	await _wait(2)
+	check(not menu_modal.visible, "MenuCloseButton closes the menu modal")
+
+	# =====================================================================
+	# 7) 타겟팅 · 공격 · 멀티터치 — 결정적 전투 시나리오
+	# =====================================================================
+	var mob = monsters[0]
+	_freeze_monsters(hunting, [mob])
+	# 전투 테스트용으로 HP 를 넉넉히 (한 방에 죽지 않게)
+	mob.monster_max_hp = 500
+	mob.monster_hp = 500
+	_place_player(hunting, _L(150, 420))
+	mob.position = (_L(150, 420) + Vector2(100.0, 0.0)).round()
+	check(hunting.is_walkable(mob.position), "Combat test monster placed on walkable spot")
+	hunting.clear_target()
+	hunting._player_attack_cd = 0.0
+	await _wait(2)
+
+	# (a) 몬스터 첫 터치 → 선택 + 빨간 타겟 링
+	var screen_mob: Vector2 = _actor_screen_pos(mob)
+	await _tap(screen_mob)
+	check(hunting.target_actor() == mob, "Tapping a slime selects it as the target")
+	check(mob.is_targeted and mob.target_ring_color == ENEMY_RING, "Selected slime shows the red target ring (1.0, 0.3, 0.3)")
+	check(mob.monster_hp == 500, "First tap only selects — no damage yet")
+	check(hunting.action_hint_text().contains("초록 슬라임"), "Hint names the selected slime (%s)" % hunting.action_hint_text())
+
+	# (b) 이미 대상인 몬스터를 사거리 안에서 다시 터치 → 공격
+	await _tap(screen_mob)
+	var hp_after_hit1: int = mob.monster_hp
+	check(hp_after_hit1 < 500, "Second tap in range attacks the targeted slime (hp %d)" % hp_after_hit1)
+	var dmg1: int = 500 - hp_after_hit1
+	check(dmg1 >= 20 and dmg1 <= 58, "Damage derived from stats/weapon with variance (dmg=%d, normal ~24 / crit ~48)" % dmg1)
+	check(hunting.fx_layer().float_count() > 0 and hunting.fx_layer().last_damage_text().contains(str(dmg1)), "Floating damage number spawned (%s)" % hunting.fx_layer().last_damage_text())
+	check(mob.monster_aggro > 0.0, "Hit slime becomes aggroed")
+	check(hunting._player_attack_cd > 0.0, "Attack cooldown starts (~0.8s)")
+	check(not hunting._attack_monster(mob), "Attack is rejected while on cooldown")
+	hunting._player_attack_cd = 0.0
+	hunting.fx_layer().clear_all()
+
+	# (c) 멀티터치 — 조이스틱(손가락 0)을 잡은 채 둘째 손가락(index 1)으로 몬스터 터치 → 선택/공격
+	hunting.clear_target()
+	var stick_origin := Vector2(150.0, 920.0)
+	var stick_held := Vector2(150.0, 920.0) + Vector2(60.0, 0.0)
+	_touch_down(0, stick_origin)
+	await _wait(2)
+	_touch_drag(0, stick_held, Vector2(60.0, 0.0))
+	await _wait(2)
+	check(joystick.active and joystick._touch_index == 0 and joystick.direction == Vector2(1, 0), "Finger 0 holds the joystick (direction right)")
+	_touch_down(1, screen_mob)
+	await _wait(2)
+	_touch_up(1, screen_mob)
+	await _wait(2)
+	check(hunting.target_actor() == mob and mob.is_targeted, "Second finger (index 1) tap on a slime selects it while the joystick is held")
+	check(joystick.active and joystick._touch_index == 0 and joystick.direction == Vector2(1, 0), "Joystick keeps finger 0 and its direction during the second-finger tap")
+	_touch_down(1, screen_mob)
+	await _wait(2)
+	_touch_up(1, screen_mob)
+	await _wait(2)
+	check(mob.monster_hp < hp_after_hit1, "Second-finger re-tap in range attacks the slime (hp %d → %d)" % [hp_after_hit1, mob.monster_hp])
+	_touch_up(0, stick_held)
+	await _wait(2)
+	check(not joystick.active and joystick.direction == Vector2.ZERO, "Releasing finger 0 ends the joystick")
+	hunting._player_attack_cd = 0.0
+
+	# (d) [공격] 버튼 — 대상 없음 → 가장 가까운 몬스터 자동 타겟팅 + 사거리 밖이면 자동 접근 후 공격
+	hunting.clear_target()
+	_freeze_monsters(hunting, [mob])
+	_place_player(hunting, _L(150, 420))
+	mob.position = (_L(150, 420) + Vector2(300.0, 0.0)).round()
+	mob.monster_hp = 500
+	mob.monster_aggro = 0.0
+	check(hunting.is_walkable(mob.position), "Nearest target 300px away is walkable")
+	await _wait(2)
+	hunting._player_attack_cd = 0.0
+	var hp_before_button: int = mob.monster_hp
+	await _tap_control(attack_button)
+	await _wait(2)
+	check(hunting.target_actor() == mob and mob.is_targeted and mob.target_ring_color == ENEMY_RING, "[공격] with no target auto-targets the nearest slime (red ring)")
+	check(hunting.is_auto_approaching(), "[공격] on an out-of-range target starts auto-approach")
+	check(hunting.action_hint_text().contains("자동 접근"), "Hint says 자동 접근 (%s)" % hunting.action_hint_text())
+	check(mob.monster_hp == hp_before_button, "No damage before reaching attack range")
+	var start_dist: float = player.position.distance_to(mob.position)
+	_step(hunting, 0.05, 30)
+	var end_dist: float = player.position.distance_to(mob.position)
+	check(end_dist < start_dist and end_dist <= 132.0 + 1.0, "Auto-approach walks into attack range (%.0f → %.0f)" % [start_dist, end_dist])
+	check(mob.monster_hp < hp_before_button, "[공격] auto-approach attacks once in range (hp %d)" % mob.monster_hp)
+	check(not hunting.is_auto_approaching(), "Auto-approach ends after the attack")
+	hunting._player_attack_cd = 0.0
+	hunting.fx_layer().clear_all()
+
+	# (e) 자동 접근은 조이스틱 입력으로 즉시 취소된다
+	_place_player(hunting, _L(150, 420))
+	mob.position = (_L(150, 420) + Vector2(300.0, 0.0)).round()
+	hunting.clear_target()
+	await _tap_control(attack_button)
+	await _wait(2)
+	check(hunting.is_auto_approaching(), "Auto-approach active before joystick input")
+	var pos_before_manual: Vector2 = player.position
+	joystick.set_direction(Vector2(-1, 0))
+	_step(hunting, 0.05, 1)
+	check(not hunting.is_auto_approaching(), "Joystick input cancels auto-approach immediately")
+	check(player.position.x < pos_before_manual.x, "Player moves in the joystick direction instead")
+	joystick.set_direction(Vector2.ZERO)
+	_step(hunting, 0.05, 1)
+	hunting._player_attack_cd = 0.0
+
+	# (f) 몬스터 반격 — 근접 사거리에서 어그로된 몬스터가 플레이어를 공격 (HP 감소 · 플래시 · 넉백 · 데미지 숫자)
+	_place_player(hunting, _L(150, 420))
+	ch["hp"] = 220
+	hunting._refresh_hud()
+	mob.position = (player.position + Vector2(70.0, 0.0)).round()
+	mob.monster_aggro = 3.0
+	mob.monster_attack_cd = 0.0
+	mob.monster_knock = Vector2.ZERO
+	var hp_before_counter: int = int(ch.get("hp", 0))
+	hunting._update_monsters(0.05)
+	var hp_after_counter: int = int(ch.get("hp", 0))
+	var counter_dmg: int = hp_before_counter - hp_after_counter
+	check(counter_dmg >= 3 and counter_dmg <= 7, "Aggroed slime hits back in melee range (dmg=%d, atk 7 - def 3/2)" % counter_dmg)
+	check(hp_label.text == "%d/%d" % [hp_after_counter, 220], "HUD HP label updates live after taking damage (%s)" % hp_label.text)
+	check(player._hit_flash > 0.0, "Player hit flash is triggered")
+	check(hunting._player_knock.length() > 0.0, "Player knockback is set on damage")
+	check(hunting.fx_layer().float_count() > 0 and hunting.fx_layer().last_damage_text().contains(str(counter_dmg)), "Player damage number floats in red")
+	ch["hp"] = 220
+	hunting._refresh_hud()
+
+	# (g) 몬스터 처치 — EXP · 골드 · 드랍 · 도감 · 리스폰 타이머
+	var exp_before: int = int(ch.get("exp", 0))
+	var gold_before: int = int(ch.get("gold", 0))
+	var kills_before: int = gs.codex_kill_count("slime_green")
+	var gel_before: int = _inventory_count(gs, "slime_gel")
+	mob.position = (player.position + Vector2(80.0, 0.0)).round()
+	mob.monster_hp = 1
+	mob.monster_aggro = 0.0
+	hunting._player_attack_cd = 0.0
+	hunting.fx_layer().clear_all()
+	var killed: bool = hunting._attack_monster(mob)
+	check(killed and mob.monster_state == "dying", "Lethal attack starts the slime death animation")
+	check(hunting.target_actor() == null and not mob.is_targeted, "Target ring clears when the targeted slime dies")
+	check(int(ch.get("exp", 0)) == exp_before + 22, "Slime kill grants +22 EXP (exp %d)" % int(ch.get("exp", 0)))
+	var gold_gain: int = int(ch.get("gold", 0)) - gold_before
+	check(gold_gain >= 9 and gold_gain <= 12, "Slime kill grants ~10 gold with variance (got %d)" % gold_gain)
+	check(gs.codex_kill_count("slime_green") == kills_before + 1, "Codex records the slime kill (%d)" % gs.codex_kill_count("slime_green"))
+	check(hunting.kill_count_session() == 1, "Session kill counter incremented")
+	check(mob.monster_respawn_timer >= 5.0 and mob.monster_respawn_timer <= 8.0, "Slime respawn timer set in 5~8s (%.1f)" % mob.monster_respawn_timer)
+	check(hunting.chat_history()[hunting.chat_history().size() - 1].contains("초록 슬라임 처치"), "Kill is logged in the combat log")
+	check(gold_label.text.contains(str(gs.active_gold())) or gold_label.text.replace(",", "").contains(str(gs.active_gold())), "HUD gold updates after the kill (%s)" % gold_label.text)
+	check(_inventory_count(gs, "slime_gel") >= gel_before, "Slime gel drop is added to the bag when it rolls (bag %d)" % _inventory_count(gs, "slime_gel"))
+	# 드랍 확률표 검증 (결정적 시드)
+	var drop_rng := RandomNumberGenerator.new()
+	drop_rng.seed = 20261223
+	var gel_drops: int = 0
+	var bad_drop: bool = false
+	for i in range(120):
+		var drops: Array = hunting.roll_loot("slime_green", drop_rng)
+		for d in drops:
+			if str(d["id"]) == "slime_gel":
+				gel_drops += 1
+			elif str(d["id"]) != "potion_hp":
+				bad_drop = true
+	check(gel_drops > 20 and not bad_drop, "roll_loot(slime_green) yields slime_gel at ~50%% and only slime_gel/potion_hp (%d/120)" % gel_drops)
+	var king_drops: Array = hunting.roll_loot("slime_king", drop_rng)
+	var king_drop_ids: Array = []
+	for d in king_drops:
+		king_drop_ids.append(str(d["id"]))
+	check(king_drop_ids.has("slime_crown") and king_drop_ids.has("dark_gel"), "Named king guarantees slime_crown + dark_gel drops")
+	# 사망 연출 → dead → 리스폰
+	mob._process(0.5)
+	check(mob.monster_state == "dead" and not mob.is_targetable(), "Slime becomes dead after the death animation")
+	mob.monster_respawn_timer = 0.05
+	hunting._update_monsters(0.1)
+	check(mob.monster_state == "alive" and mob.monster_hp == 42 and mob.monster_max_hp == 42, "Dead slime respawns with full HP after its timer")
+	check(hunting.is_walkable(mob.position), "Respawned slime is on a walkable tile")
+	check(hunting._alive_monster_count() == 7, "Alive monster count is back to the cap (7)")
+
+	# (h) 도감 탭 갱신 확인
+	await _tap_control(menu_button)
+	await _wait(2)
+	await _tap_control(_find(hunting, "MenuTab_codex") as Control)
+	await _wait(2)
+	var green_kills_label: Label = _find(hunting, "CodexKills_slime_green") as Label
+	check(green_kills_label.text.contains("처치 1마리") and green_kills_label.text.contains("등록"), "Codex tab shows 처치 1마리 for 초록 슬라임 (%s)" % green_kills_label.text)
+	await _tap_control(_find(hunting, "MenuCloseButton") as Control)
+	await _wait(2)
+
+	# (i) 배회 — 몬스터가 장애물을 피해 홈 주변을 어슬렁거린다
+	var roam_start: Dictionary = {}
+	for m in monsters:
+		if m.monster_state == "alive":
+			m.monster_home = m.position
+			m.monster_move_dir = Vector2.ZERO
+			m.monster_move_timer = 0.1
+			m.monster_aggro = 0.0
+			m.monster_knock = Vector2.ZERO
+		roam_start[m] = m.position
+	hunting.clear_target()
+	_place_player(hunting, _L(150, 470))
+	for i in range(60):
+		hunting._update_monsters(0.1)
+	var moved_count: int = 0
+	var all_walkable: bool = true
+	var within_home: bool = true
+	for m in monsters:
+		if m.monster_state != "alive":
+			continue
+		if m.position.distance_to(roam_start[m]) > 1.0:
+			moved_count += 1
+		if not hunting.is_walkable(m.position):
+			all_walkable = false
+		if m.position.distance_to(m.monster_home) > 152.0:
+			within_home = false
+	check(moved_count >= 1, "Monsters roam around their home while idle (moved=%d)" % moved_count)
+	check(all_walkable, "Roaming monsters never walk through obstacles")
+	check(within_home, "Roaming monsters stay near their home area")
+
+	# (j) 레벨업 — 경험치 · 최대 HP/MP +20/+10 · HP/MP 완전 회복 · HUD 갱신
+	ch["exp"] = gs.exp_to_next_level(1) - 5
+	ch["hp"] = 30
+	ch["max_hp"] = 220
+	ch["max_mana"] = 75
+	ch["mana"] = 10
+	hunting._refresh_hud()
+	check(exp_label.text == "55/60", "EXP bar shows 55/60 before the level-up kill (%s)" % exp_label.text)
+	var mob_lvl = monsters[1]
+	_freeze_monsters(hunting, [mob_lvl])
+	_place_player(hunting, _L(150, 420))
+	mob_lvl.position = (player.position + Vector2(80.0, 0.0)).round()
+	mob_lvl.monster_hp = 1
+	mob_lvl.monster_max_hp = 42
+	hunting._player_attack_cd = 0.0
+	hunting._attack_monster(mob_lvl)
+	check(int(ch.get("level", 1)) == 2, "Killing a slime at 55 EXP levels up to Lv.2 (lv=%d)" % int(ch.get("level", 1)))
+	check(int(ch.get("exp", 0)) == 55 + 22 - 60, "Carry-over EXP 17 after level-up (%d)" % int(ch.get("exp", 0)))
+	check(int(ch.get("max_hp", 0)) == 240 and int(ch.get("hp", 0)) == 240, "Level-up: max HP 220→240 and HP fully restored")
+	check(int(ch.get("max_mana", 0)) == 85 and int(ch.get("mana", 0)) == 85, "Level-up: max MP 75→85 and MP fully restored")
+	check(level_label.text == "Lv.2" and hp_label.text == "240/240" and exp_label.text == "17/105", "HUD updates after level-up: Lv.2 · 240/240 · EXP 17/105")
+	check(int(exp_bar.max_value) == 105 and int(exp_bar.value) == 17, "EXP bar max/value updated to 17/105")
+	check(hunting.chat_history()[hunting.chat_history().size() - 1].contains("레벨업") or hunting.chat_history()[hunting.chat_history().size() - 2].contains("레벨업"), "Level-up message is logged")
+	check(player.has_bubble() and player.bubble_text().contains("레벨 업"), "Player says 레벨 업 speech bubble")
+
+	# =====================================================================
+	# 8) 자동사냥 토글 · 조이스틱 일시정지/재개 · HP 25% 자동 중지
+	# =====================================================================
+	# HP 낮으면 시작 자체가 안 된다
+	ch["hp"] = 20  # 240 의 8%
+	hunting._refresh_hud()
+	await _tap_control(auto_button)
+	await _wait(2)
+	check(not hunting.is_auto_hunting(), "Auto-hunt refuses to start at low HP (8%)")
+	check(hunting.action_hint_text().contains("HP가 낮아"), "Low-HP hint shown (%s)" % hunting.action_hint_text())
+	ch["hp"] = 240
+	hunting._refresh_hud()
+	# 정상 시작 — 멀리 있는 몬스터에게 다가가 공격한다
+	var mob_auto = monsters[2]
+	_freeze_monsters(hunting, [mob_auto])
+	_place_player(hunting, _L(150, 420))
+	mob_auto.position = (_L(150, 420) + Vector2(320.0, 0.0)).round()
+	mob_auto.monster_max_hp = 500
+	mob_auto.monster_hp = 500
+	mob_auto.monster_aggro = 0.0
+	hunting.clear_target()
+	hunting._player_attack_cd = 0.0
+	var dist_before_auto: float = player.position.distance_to(mob_auto.position)
+	await _tap_control(auto_button)
+	await _wait(2)
+	check(hunting.is_auto_hunting() and auto_button.text.contains("ON"), "🤖 자동사냥 toggles ON (%s)" % auto_button.text)
+	check(hunting.chat_history()[hunting.chat_history().size() - 1].contains("자동사냥"), "Auto-hunt start is logged")
+	var auto_dmg_seen: bool = false
+	for i in range(60):
+		_step(hunting, 0.05, 1)
+		if mob_auto.monster_hp < 500:
+			auto_dmg_seen = true
+			break
+	check(player.position.distance_to(mob_auto.position) < dist_before_auto and auto_dmg_seen, "Auto-hunt walks to the nearest slime and attacks it (hp %d)" % mob_auto.monster_hp)
+	check(hunting.target_actor() == mob_auto and mob_auto.is_targeted, "Auto-hunt targets the slime with the red ring")
+	check(hunting.is_auto_hunting(), "Auto-hunt stays ON after attacking")
+	# 수동 조이스틱 → 그 순간은 수동 이동, 토글은 유지, 놓으면 다시 이어서 사냥
+	var pos_auto_pause: Vector2 = player.position
+	joystick.set_direction(Vector2(0, -1))
+	_step(hunting, 0.05, 2)
+	check(player.position.y < pos_auto_pause.y, "Joystick manual input moves the player during auto-hunt")
+	check(hunting.is_auto_hunting(), "Auto-hunt toggle stays ON while the joystick is held")
+	joystick.set_direction(Vector2.ZERO)
+	mob_auto.monster_hp = 500
+	hunting._player_attack_cd = 0.0
+	var resumed_dmg: bool = false
+	for i in range(50):
+		_step(hunting, 0.05, 1)
+		if mob_auto.monster_hp < 500:
+			resumed_dmg = true
+			break
+	check(resumed_dmg, "Releasing the joystick resumes auto-hunt and attacks again (hp %d)" % mob_auto.monster_hp)
+	# HP 25% 이하가 되면 자동 중지
+	var dmg_to_low: int = int(ch.get("hp", 0)) - int(float(ch.get("max_hp", 100)) * 0.2)
+	hunting._apply_damage_to_player(dmg_to_low, mob_auto.position)
+	check(not hunting.is_auto_hunting() and not auto_button.text.contains("ON"), "Auto-hunt stops automatically when HP drops to 25% or below")
+	check(hunting.chat_history()[hunting.chat_history().size() - 1].contains("자동사냥"), "Low-HP auto-stop is logged")
+	ch["hp"] = int(ch.get("max_hp", 100))
+	hunting._refresh_hud()
+	# 몬스터가 없으면 리스폰을 기다린다 (이동하지 않고 대기)
+	for m in monsters:
+		if m.monster_state == "alive":
+			m.monster_state = "dead"
+			m.monster_respawn_timer = 999.0
+	hunting._player_knock = Vector2.ZERO
+	await _tap_control(auto_button)
+	await _wait(2)
+	check(hunting.is_auto_hunting(), "Auto-hunt can be turned ON when no slimes are alive")
+	var pos_wait: Vector2 = player.position
+	_step(hunting, 0.05, 6)
+	check(player.position.distance_to(pos_wait) < 2.0 and hunting.action_hint_text().contains("몬스터가 없습니다"), "Auto-hunt waits patiently when no slimes are alive (%s)" % hunting.action_hint_text())
+	await _tap_control(auto_button)
+	await _wait(2)
+	check(not hunting.is_auto_hunting(), "Tapping 🤖 자동사냥 again turns it OFF")
+	# 몬스터 복귀
+	for m in monsters:
+		m.monster_state = "alive"
+		m.monster_hp = m.monster_max_hp
+		m.monster_respawn_timer = 0.0
+		m.monster_aggro = 0.0
+		m.is_targeted = false
+	mob_auto.monster_max_hp = 42
+	mob_auto.monster_hp = 42
+
+	# =====================================================================
+	# 9) 필드 포탈 — 서식지 1 → 2 → 3 → 2 → 1 → 마을 (도착 포탈 앞 스폰 · 상태 유지)
+	# =====================================================================
+	# 보상/상태 스냅샷 (이후 이동 내내 유지되어야 한다)
+	var snap_before_travel: Dictionary = _state_snapshot(gs)
+	var inv_before_travel: Array = gs.active_inventory().duplicate(true)
+	var codex_before_travel: Dictionary = gs.codex_data().duplicate(true)
+
+	# 서식지 1 → 2 : 사거리 밖 포탈을 터치 → 자동 접근 후 이동
+	hunting.clear_target()
+	_place_player(hunting, portal_2.position + Vector2(300.0, 0.0))
+	await _wait(3)
+	check(hunting.is_walkable(player.position), "Portal approach start is walkable")
+	await _tap(_actor_screen_pos(portal_2))
+	check(hunting.target_actor() == portal_2 and portal_2.is_targeted and portal_2.target_ring_color == PORTAL_RING, "Tapping an out-of-range field portal targets it with the cyan ring")
+	check(hunting.is_auto_approaching() and hunting.action_hint_text().contains("포탈로 이동"), "Out-of-range portal tap starts auto-approach (%s)" % hunting.action_hint_text())
+	_step(hunting, 0.05, 30)
+	check(hunting._transitioning, "Reaching the field portal starts the fade transition")
+	await _wait_seconds(0.5)
+	await _wait(4)
+	hunting = current_scene
+	check(hunting != null and hunting.name == "HuntingGround", "Portal 1→2 transitions to a HuntingGround scene")
+	hunting.set_process(false)
+	check(gs.hunting_zone == 2 and gs.hunting_prev_zone == 1, "Now in 슬라임 서식지 2 (zone=%d prev=%d)" % [gs.hunting_zone, gs.hunting_prev_zone])
+	check(hunting.zone_id() == 2 and hunting.zone_name() == "슬라임 서식지 2", "Zone 2 name is 슬라임 서식지 2")
+	var map2: Sprite2D = hunting.get_node_or_null("MapSprite") as Sprite2D
+	check(map2.texture.resource_path.ends_with("hunting_field_2.png"), "Zone 2 uses hunting_field_2.png")
+	check((_find(hunting, "StageLabel") as Label).text.contains("슬라임 서식지 2"), "Stage label shows 슬라임 서식지 2")
+	var p2_from = hunting.monster_portal("to_zone_1")
+	var p2_to = hunting.monster_portal("to_zone_3")
+	check(p2_from != null and p2_from.actor_name == "포탈 → 슬라임 서식지 1", "Zone 2 has portal back to 슬라임 서식지 1")
+	check(p2_to != null and p2_to.actor_name == "포탈 → 슬라임 서식지 3", "Zone 2 has portal to 슬라임 서식지 3")
+	check(hunting.player_actor().position.distance_to(p2_from.position) <= 140.0, "Arriving from zone 1 spawns beside the portal back to zone 1 (dist %.0f)" % hunting.player_actor().position.distance_to(p2_from.position))
+	check(hunting.is_walkable(hunting.player_actor().position), "Zone 2 arrival spawn is walkable")
+	# 충돌: 다리 워커블 · 독 웅덩이 블록 · 물 비워커블
+	check(hunting.is_walkable(_L(235, 335)), "Zone 2 wooden bridge A–B is walkable")
+	check(hunting.is_walkable(_L(352, 195)), "Zone 2 wooden bridge B–C is walkable")
+	check(hunting.is_walkable(_L(370, 315)), "Zone 2 wooden bridge B–D is walkable")
+	check(not hunting.is_walkable(_L(418, 404)), "Zone 2 toxic pool is blocked")
+	check(not hunting.is_walkable(_L(300, 100)), "Zone 2 swamp water is not walkable")
+	# 몬스터 구성: 초록 2 + 뿔 4 + 독 2 = 8
+	var zone2_types: Dictionary = {}
+	for m in hunting.monster_actors():
+		zone2_types[m.monster_type_id] = int(zone2_types.get(m.monster_type_id, 0)) + 1
+	check(hunting.monster_actors().size() == 8, "Zone 2 spawns 8 monsters (got %d)" % hunting.monster_actors().size())
+	check(int(zone2_types.get("slime_green", 0)) == 2 and int(zone2_types.get("slime_horn", 0)) == 4 and int(zone2_types.get("slime_poison", 0)) == 2, "Zone 2 mix: 초록 2 · 뿔 4 · 독 2 (%s)" % str(zone2_types))
+	var zone2_hp_ok: bool = true
+	var zone2_higher_tier: int = 0
+	for m in hunting.monster_actors():
+		var species: Dictionary = hunting.SPECIES[m.monster_type_id]
+		if m.monster_max_hp != int(species["max_hp"]) or m.monster_hp != m.monster_max_hp:
+			zone2_hp_ok = false
+		if int(species["exp"]) > 22 and int(species["level"]) > 2 and int(species["max_hp"]) > 42:
+			zone2_higher_tier += 1
+	check(zone2_hp_ok, "Zone 2 monsters spawn with their species max HP")
+	check(zone2_higher_tier == 6, "Zone 2 mixes 2 leftover 초록 슬라임 with 6 higher-tier 뿔/독 슬라임 (higher=%d)" % zone2_higher_tier)
+	check(_state_snapshot(gs) == snap_before_travel, "HP/EXP/gold/inventory/codex are preserved across the 1→2 portal")
+
+	# 서식지 2 → 3
+	hunting.clear_target()
+	_place_player(hunting, p2_to.position + Vector2(0.0, 86.0))
+	await _wait(3)
+	await _tap(_actor_screen_pos(p2_to))
+	await _wait_seconds(0.5)
+	await _wait(4)
+	hunting = current_scene
+	check(hunting != null and hunting.name == "HuntingGround", "Portal 2→3 transitions to a HuntingGround scene")
+	hunting.set_process(false)
+	check(gs.hunting_zone == 3 and gs.hunting_prev_zone == 2, "Now in 슬라임 서식지 3 (zone=%d prev=%d)" % [gs.hunting_zone, gs.hunting_prev_zone])
+	check(hunting.zone_id() == 3 and hunting.zone_name() == "슬라임 서식지 3", "Zone 3 name is 슬라임 서식지 3")
+	var map3: Sprite2D = hunting.get_node_or_null("MapSprite") as Sprite2D
+	check(map3.texture.resource_path.ends_with("hunting_field_3.png"), "Zone 3 uses hunting_field_3.png")
+	check((_find(hunting, "StageLabel") as Label).text.contains("슬라임 서식지 3"), "Stage label shows 슬라임 서식지 3")
+	var p3_from = hunting.monster_portal("to_zone_2")
+	var p3_town = hunting.monster_portal("to_town")
+	check(p3_from != null and p3_from.actor_name == "포탈 → 슬라임 서식지 2", "Zone 3 has portal back to 슬라임 서식지 2")
+	check(p3_town != null and p3_town.actor_name == "귀환 포탈 → 마을" and p3_town.roleplate_text() == "[귀환 포탈]", "Zone 3 has a return portal to 마을")
+	check(hunting.player_actor().position.distance_to(p3_from.position) <= 140.0, "Arriving from zone 2 spawns beside the portal back to zone 2")
+	check(hunting.is_walkable(hunting.player_actor().position), "Zone 3 arrival spawn is walkable")
+	check(not hunting.is_walkable(_L(267, 252)), "Zone 3 giant lake center is blocked")
+	check(hunting.is_walkable(_L(400, 400)) and hunting.is_walkable(_L(115, 230)) and hunting.is_walkable(_L(267, 110)), "Zone 3 ring floor is walkable")
+	check(not hunting.is_walkable(_L(85, 398)), "Zone 3 crystal cluster block is blocked")
+	# 몬스터: 날개 슬라임 6 + 네임드 왕슬라임 1
+	var z3_wing: int = 0
+	var z3_kings: Array = []
+	for m in hunting.monster_actors():
+		if m.monster_type_id == "slime_wing":
+			z3_wing += 1
+		elif m.monster_type_id == "slime_king":
+			z3_kings.append(m)
+	check(hunting.monster_actors().size() == 7, "Zone 3 spawns 7 monsters (got %d)" % hunting.monster_actors().size())
+	check(z3_wing == 6, "Zone 3 has 6 날개 슬라임 (got %d)" % z3_wing)
+	check(z3_kings.size() == 1, "Zone 3 has exactly 1 named king slime")
+	var king = z3_kings[0]
+	check(king.actor_name == "왕슬라임" and king.monster_named and king.is_monster and king.monster_type_id == "slime_king", "Named monster is 왕슬라임")
+	check(king.monster_max_hp == 320 and king.monster_hp == 320 and king.monster_scale == 1.55, "왕슬라임: 320 HP · bigger scale 1.55")
+	check(king.default_target_ring_color() == ENEMY_RING and king.is_targetable(), "왕슬라임 still uses the red enemy target ring")
+	check(king.position.distance_to(_L(266, 122)) <= 8.0, "왕슬라임 guards the inner north shore of the underground lake")
+	check(hunting.is_walkable(king.position), "왕슬라임 spawn is walkable")
+	var wing_hp_ok: bool = true
+	for m in hunting.monster_actors():
+		if m.monster_type_id == "slime_wing" and (m.monster_max_hp != 156 or m.monster_scale <= 1.0):
+			wing_hp_ok = false
+	check(wing_hp_ok, "날개 슬라임 are 진화 2 monsters (156 HP, larger scale)")
+	check(_state_snapshot(gs) == snap_before_travel, "HP/EXP/gold/inventory/codex are preserved across the 2→3 portal")
+
+	# 네임드 왕슬라임 처치 — 큰 보상 + 확정 특별 드랍 + 20초 리스폰
+	hunting.set_process(false)
+	_place_player(hunting, king.position + Vector2(-100.0, 0.0))
+	check(hunting.is_walkable(hunting.player_actor().position), "Player can stand beside the king slime")
+	hunting.clear_target()
+	hunting._player_attack_cd = 0.0
+	var level_before_king: int = int(ch.get("level", 1))
+	var exp_before_king: int = int(ch.get("exp", 0))
+	var gold_before_king: int = int(ch.get("gold", 0))
+	var crown_before: int = _inventory_count(gs, "slime_crown")
+	var dark_before: int = _inventory_count(gs, "dark_gel")
+	king.monster_hp = 1
+	hunting._attack_monster(king)
+	check(king.monster_state == "dying", "King slime enters the death animation")
+	check(int(ch.get("level", 1)) > level_before_king, "King slime's 260 EXP levels the character up (Lv.%d → Lv.%d)" % [level_before_king, int(ch.get("level", 1))])
+	var gold_king_gain: int = int(ch.get("gold", 0)) - gold_before_king
+	check(gold_king_gain >= 162 and gold_king_gain <= 207, "King slime grants ~180 gold (got %d)" % gold_king_gain)
+	check(gs.codex_kill_count("slime_king") == 1, "Codex records the 왕슬라임 kill")
+	check(_inventory_count(gs, "slime_crown") == crown_before + 1, "King slime drops the special 슬라임 왕관 조각")
+	check(_inventory_count(gs, "dark_gel") == dark_before + 2, "King slime drops 2 심연 젤리")
+	check(is_equal_approx(king.monster_respawn_timer, hunting.NAMED_RESPAWN_TIME) and hunting.NAMED_RESPAWN_TIME == 20.0, "Named slime respawns after 20s (got %.1f)" % king.monster_respawn_timer)
+	check(hunting.chat_history()[hunting.chat_history().size() - 1].contains("왕슬라임 처치") or hunting.chat_history()[hunting.chat_history().size() - 2].contains("왕슬라임 처치"), "King slime kill is logged")
+
+	# =====================================================================
+	# 10) 서식지 3 → 2 → 1 → 마을 귀환 (필드 포탈 · 상태 유지)
+	# =====================================================================
+	var snap_after_king: Dictionary = _state_snapshot(gs)
+	# 3 → 2
+	hunting.clear_target()
+	_place_player(hunting, p3_from.position + Vector2(0.0, 84.0))
+	await _wait(3)
+	await _tap(_actor_screen_pos(p3_from))
+	await _wait_seconds(0.5)
+	await _wait(4)
+	hunting = current_scene
+	check(hunting != null and hunting.name == "HuntingGround" and hunting.zone_id() == 2, "Portal 3→2 returns to 슬라임 서식지 2")
+	hunting.set_process(false)
+	check(gs.hunting_prev_zone == 3 and gs.hunting_zone == 2, "Zone state after 3→2 (zone=2 prev=3)")
+	var p2_from_again = hunting.monster_portal("to_zone_1")
+	check(hunting.player_actor().position.distance_to(hunting.monster_portal("to_zone_3").position) <= 160.0, "Arriving from zone 3 spawns beside the zone-3 portal in zone 2")
+	check(_state_snapshot(gs) == snap_after_king, "HP/EXP/gold/inventory/codex are preserved across the 3→2 portal")
+	# 2 → 1
+	hunting.clear_target()
+	_place_player(hunting, p2_from_again.position + Vector2(0.0, 80.0))
+	await _wait(3)
+	await _tap(_actor_screen_pos(p2_from_again))
+	await _wait_seconds(0.5)
+	await _wait(4)
+	hunting = current_scene
+	check(hunting != null and hunting.name == "HuntingGround" and hunting.zone_id() == 1, "Portal 2→1 returns to 슬라임 서식지 1")
+	hunting.set_process(false)
+	check(gs.hunting_prev_zone == 2 and gs.hunting_zone == 1, "Zone state after 2→1 (zone=1 prev=2)")
+	check(hunting.player_actor().position.distance_to(hunting.monster_portal("to_zone_2").position) <= 140.0, "Arriving from zone 2 spawns beside the zone-2 portal in zone 1")
+	check(_state_snapshot(gs) == snap_after_king, "HP/EXP/gold/inventory/codex are preserved across the 2→1 portal")
+	# 서식지 1 → 마을 귀환 포탈
+	var p1_town = hunting.monster_portal("to_town")
+	hunting.clear_target()
+	_place_player(hunting, p1_town.position + Vector2(0.0, 70.0))
+	await _wait(3)
+	await _tap(_actor_screen_pos(p1_town))
+	await _wait_seconds(0.5)
+	await _wait(4)
+	var town2: Node = current_scene
+	check(town2 != null and town2.name == "Town", "귀환 포탈 → 마을 returns to Town.tscn (current=%s)" % (str(town2.name) if town2 != null else "<null>"))
+	check(gs.hunting_zone == 1 and gs.hunting_prev_zone == 0, "After returning to town the zone resets to 1 / prev 0")
+	check(_state_snapshot(gs) == snap_after_king, "HP/EXP/gold/inventory/codex survive returning to town")
+	check((_find(town2, "LevelLabel") as Label).text == "Lv.%d" % int(ch.get("level", 1)), "Town HUD shows the leveled character (Lv.%d)" % int(ch.get("level", 1)))
+	check((_find(town2, "GoldLabel") as Label).text.replace(",", "").contains(str(gs.active_gold())), "Town HUD shows the hunting gold (%s)" % (_find(town2, "GoldLabel") as Label).text)
+	# 마을에서 다시 지도 → 슬라임 서식지 입장 → 1번(이끼 숲)부터 시작하고 상태 유지
+	var town2_portal: Node = null
+	for npc in town2.npc_actors():
+		if npc.npc_kind == "portal":
+			town2_portal = npc
+	_place_player_near(town2, town2_portal)
+	await _wait(3)
+	await _tap(_actor_screen_pos(town2_portal))
+	if not (_find(town2, "FieldMapModal") as Control).visible:
+		await _tap(_actor_screen_pos(town2_portal))
+	await _wait(2)
+	check((_find(town2, "FieldMapModal") as Control).visible, "Town portal reopens the field map after returning")
+	await _tap_control(_find(town2, "FieldRegionButton_slime") as Control)
+	await _wait_seconds(0.5)
+	await _wait(4)
+	hunting = current_scene
+	check(hunting != null and hunting.name == "HuntingGround" and hunting.zone_id() == 1 and gs.hunting_prev_zone == 0, "Re-entering 슬라임 서식지 from the field map always starts at 서식지 1")
+	hunting.set_process(false)
+	check(hunting.player_actor().position.distance_to(hunting.monster_portal("to_town").position) <= 140.0, "Re-entry spawns beside the town-return portal")
+	check(_state_snapshot(gs) == snap_after_king, "State is preserved after leaving and re-entering the habitat")
+
+	# =====================================================================
+	# 11) 기절(HP 0) → 마을 안전 귀환 (HP 50% 회복 · 상태 유지)
+	# =====================================================================
+	var max_hp_now: int = int(ch.get("max_hp", 100))
+	ch["hp"] = 5
+	hunting._refresh_hud()
+	hunting._apply_damage_to_player(999, hunting.player_actor().position + Vector2(50.0, 0.0))
+	check(hunting.is_player_dead(), "HP reaching 0 flags the player as downed")
+	check(int(ch.get("hp", 0)) == int(round(float(max_hp_now) * hunting.DEATH_REVIVE_HP_RATIO)), "Downed player is revived at 50%% HP (%d/%d)" % [int(ch.get("hp", 0)), max_hp_now])
+	check(hunting.chat_history()[hunting.chat_history().size() - 1].contains("쓰러졌습니다"), "Death message is logged")
+	check(not hunting.is_auto_hunting(), "Auto-hunt is off after being downed")
+	hunting._death_timer = 0.05
+	_step(hunting, 0.05, 1)
+	await _wait_seconds(0.5)
+	await _wait(4)
+	var town3: Node = current_scene
+	check(town3 != null and town3.name == "Town", "Downed player is safely returned to Town.tscn (current=%s)" % (str(town3.name) if town3 != null else "<null>"))
+	var snap_death: Dictionary = _state_snapshot(gs)
+	check(snap_death["level"] == snap_after_king["level"] and snap_death["gold"] == snap_after_king["gold"] and snap_death["codex_total"] == snap_after_king["codex_total"] and snap_death["inventory_size"] == snap_after_king["inventory_size"], "Level/gold/inventory/codex survive the death return")
+	check(int(ch.get("hp", 0)) == int(round(float(max_hp_now) * 0.5)), "Town shows the revived 50%% HP (%d)" % int(ch.get("hp", 0)))
+
+	_finish()
+
+
+func _finish() -> void:
+	print("TEST_RESULT passed=%d failures=%d" % [passed, failures.size()])
+	for f in failures:
+		print(" - ", f)
+	quit(0 if failures.is_empty() else 1)

@@ -141,7 +141,85 @@ const ITEM_INFO := {
 	"apprentice_orb": {"name": "견습 보주", "slot": "offhand", "class": "mage", "tier": "일반", "desc": "마공 +2", "flavor": "푸른빛이 맴도는 견습 보주. 손끝에서 마력을 모아 준다.", "price": 300, "color": Color(0.45, 0.7, 0.92, 1)},
 	"steel_sword": {"name": "+3 강철 검", "slot": "weapon", "class": "warrior", "tier": "일반", "desc": "공격 +22", "flavor": "대장장이가 벼려 낸 강철 검. 날카로운 푸른빛이 흐른다.", "price": 4200, "color": Color(0.78, 0.85, 0.95, 1)},
 	"sharp_boots": {"name": "+5 민첩의 장화", "slot": "shoes", "tier": "일반", "desc": "방어 +9 · 민첩 +3", "flavor": "가벼운 초록 장화. 발놀림이 빨라져 민첩함이 오른다.", "price": 3800, "color": Color(0.42, 0.55, 0.35, 1)},
+	# --- 슬라임 서식지 드랍 재료 ---
+	"slime_gel": {"name": "슬라임 젤리", "slot": "misc", "stackable": true, "tier": "일반", "desc": "재료 — 초록 슬라임에게서 얻는 말랑한 젤리", "flavor": "탱글탱글한 초록빛 젤리. 손에 쥐면 아직도 미끌거린다.", "price": 18, "color": Color(0.55, 0.86, 0.4, 1)},
+	"blue_gel": {"name": "푸른 슬라임 젤리", "slot": "misc", "stackable": true, "tier": "일반", "desc": "재료 — 뿔 슬라임에게서 얻는 단단한 젤리", "flavor": "푸른빛이 도는 쫄깃한 젤리. 뿔 슬라임의 기운이 엉겨 있다.", "price": 45, "color": Color(0.36, 0.66, 0.95, 1)},
+	"poison_gel": {"name": "독 젤리", "slot": "misc", "stackable": true, "tier": "일반", "desc": "재료 — 독 슬라임에게서 얻는 보랏빛 젤리", "flavor": "독기가 서린 보랏빛 젤리. 맨손으로 만지면 따끔하다.", "price": 70, "color": Color(0.66, 0.42, 0.9, 1)},
+	"dark_gel": {"name": "심연 젤리", "slot": "misc", "stackable": true, "tier": "에픽", "desc": "재료 — 날개 슬라임에게서 얻는 짙은 젤리", "flavor": "빛을 머금은 듯 짙푸른 젤리. 차가운 기운이 손끝을 간질인다.", "price": 180, "color": Color(0.36, 0.3, 0.72, 1)},
+	"slime_crown": {"name": "왕슬라임의 왕관 조각", "slot": "misc", "stackable": true, "tier": "에픽", "desc": "네임드 — 왕슬라임이 떨어뜨린 황금 왕관 조각", "flavor": "왕슬라임이 쓰고 있던 황금 왕관의 파편. 네임드의 위엄이 깃들어 있다.", "price": 600, "color": Color(0.96, 0.8, 0.3, 1)},
 }
+
+## ---------------------------------------------------------------------------
+## 성장 · 전투 · 도감 (슬라임 서식지 사냥)
+## ---------------------------------------------------------------------------
+## 레벨업에 필요한 경험치 — Lv.1: 60, Lv.2: 105, Lv.3: 150 ... (+45씩 증가)
+const EXP_BASE := 60
+const EXP_PER_LEVEL := 45
+const MAX_LEVEL := 50
+## 직업별 주 공격 스탯 — 워리어 힘 · 레인저 민첩 · 메이지 지능.
+const CLASS_ATTACK_STAT := {"warrior": "str", "ranger": "dex", "mage": "int"}
+## 사냥터(슬라임 서식지) 진행 상태 — 현재 서식지 번호(1~3)와 직전 구역(0 = 마을).
+## 씬 전환 사이 유지되며 저장 데이터(캐릭터)와 별개로 세션에만 남는다.
+var hunting_zone: int = 1
+var hunting_prev_zone: int = 0
+
+## 사냥터 전체 지도(구역 선택) 데이터 — 마을 사냥터 포탈 → 사냥터 지도 → 구역 선택.
+## 총 12개 구역(챕터 1~6 × 각 2개 구역)을 테이블로 관리한다.
+## 새 구역을 열려면 여기에 항목을 추가하고 status 를 "open" · zone 을 서식지 번호로 지정하면 된다.
+## (지금 구현된 구역: 챕터 1 슬라임 서식지 = 내부 서식지 1·2·3 을 필드 포탈로 이동)
+## 나머지 11개 구역은 잠금(준비 중)·탭하면 "준비 중" 안내만 나타난다.
+const FIELD_CHAPTER_COUNT := 6
+const FIELD_REGION_COUNT := 12
+const FIELD_REGIONS := [
+	{
+		"id": "slime", "chapter": 1, "icon": "🌿", "name": "슬라임 서식지", "tier": "초보자 사냥터",
+		"level_range": "Lv.1~11", "status": "open", "zone": 1,
+		"desc": "이끼 숲 입구 → 안개 습지대 → 지하 동굴 거대 연못",
+		"maps": ["슬라임 서식지 1", "슬라임 서식지 2", "슬라임 서식지 3"],
+	},
+	{
+		"id": "boar", "chapter": 1, "icon": "🐗", "name": "멧돼지 서식지", "tier": "초보자 사냥터",
+		"level_range": "Lv.12~19", "status": "locked", "zone": 0,
+		"desc": "흙먼지 벌판을 달리는 멧돼지 소굴 — 준비 중", "maps": [],
+	},
+	{
+		"id": "skeleton", "chapter": 2, "icon": "💀", "name": "해골 서식지", "tier": "중급 사냥터",
+		"level_range": "Lv.20~27", "status": "locked", "zone": 0,
+		"desc": "폐허가 된 지하 납골당의 해골 무리 — 준비 중", "maps": [],
+	},
+	{
+		"id": "lizard", "chapter": 2, "icon": "🦎", "name": "도마뱀 서식지", "tier": "중급 사냥터",
+		"level_range": "Lv.28~35", "status": "locked", "zone": 0,
+		"desc": "뜨거운 사막 협곡의 도마뱀 소굴 — 준비 중", "maps": [],
+	},
+	{"id": "unknown_5", "chapter": 3, "icon": "❔", "name": "??? 서식지", "tier": "챕터 3 구역", "level_range": "Lv.36~42", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
+	{"id": "unknown_6", "chapter": 3, "icon": "❔", "name": "??? 서식지", "tier": "챕터 3 구역", "level_range": "Lv.36~42", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
+	{"id": "unknown_7", "chapter": 4, "icon": "❔", "name": "??? 서식지", "tier": "챕터 4 구역", "level_range": "Lv.43~50", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
+	{"id": "unknown_8", "chapter": 4, "icon": "❔", "name": "??? 서식지", "tier": "챕터 4 구역", "level_range": "Lv.43~50", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
+	{"id": "unknown_9", "chapter": 5, "icon": "❔", "name": "??? 서식지", "tier": "챕터 5 구역", "level_range": "초월 구간", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
+	{"id": "unknown_10", "chapter": 5, "icon": "❔", "name": "??? 서식지", "tier": "챕터 5 구역", "level_range": "초월 구간", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
+	{"id": "unknown_11", "chapter": 6, "icon": "❔", "name": "??? 서식지", "tier": "챕터 6 구역", "level_range": "최종 구역", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
+	{"id": "unknown_12", "chapter": 6, "icon": "❔", "name": "??? 서식지", "tier": "챕터 6 구역", "level_range": "최종 구역", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
+]
+
+
+func field_region(region_id: String) -> Dictionary:
+	for region in FIELD_REGIONS:
+		if str(region.get("id", "")) == region_id:
+			return region
+	return {}
+
+
+func is_field_region_open(region_id: String) -> bool:
+	return str(field_region(region_id).get("status", "")) == "open"
+
+
+func field_regions_in_chapter(chapter_number: int) -> Array:
+	var out: Array = []
+	for region in FIELD_REGIONS:
+		if int(region.get("chapter", 0)) == chapter_number:
+			out.append(region)
+	return out
 
 ## 광장을 거니는 다른 모험가(시뮬레이션). 1:1 거래 상대이자 1:1 거래 시 실제로 골드 · 아이템이 오간다.
 const SIM_PLAYERS := [
@@ -594,6 +672,8 @@ func reset_session(mode: String) -> void:
 	active_slot = -1
 	trade_partners = {}
 	_next_uid = 1
+	hunting_zone = 1
+	hunting_prev_zone = 0
 	_pending_login_account = ""
 	_pending_login_hash = ""
 	if mode != MODE_CLOUD:
@@ -793,6 +873,11 @@ func ensure_game_data(character: Dictionary) -> void:
 	# 가방 칸 수 — 기본 32칸(8×4). 캐시로 최대 64칸까지 확장할 수 있다.
 	if not character.has("bag_capacity"):
 		character["bag_capacity"] = DEFAULT_BAG_CAPACITY
+	# 경험치 · 도감 — 사냥터 추가로 기존 세이브에도 기본값을 채운다.
+	if not character.has("exp"):
+		character["exp"] = 0
+	if typeof(character.get("codex", null)) != TYPE_DICTIONARY:
+		character["codex"] = {}
 	if character.has("gold"):
 		return
 	var class_id: String = str(character.get("class", "warrior"))
@@ -802,6 +887,7 @@ func ensure_game_data(character: Dictionary) -> void:
 	var max_hp: int = 100 + vit * 10
 	var max_mana: int = 40 + mp_stat * 5
 	character["level"] = 1
+	character["exp"] = int(character.get("exp", 0))
 	character["max_hp"] = max_hp
 	character["hp"] = max_hp
 	character["max_mana"] = max_mana
@@ -906,6 +992,127 @@ func _add_item_to_list(list: Array, item_id: String, count: int) -> Dictionary:
 
 func active_gold() -> int:
 	return int(active_character().get("gold", 0))
+
+
+## ---------------------------------------------------------------------------
+## 성장 · 전투 · 도감
+## ---------------------------------------------------------------------------
+func exp_to_next_level(level: int) -> int:
+	return EXP_BASE + maxi(level - 1, 0) * EXP_PER_LEVEL
+
+
+## 경험치를 넣고 레벨업을 처리한다. 레벨업 시 최대 HP +20 · 최대 MP +10 과 함께 HP/MP 완전 회복.
+## 반환: {"gained": n, "leveled_up": bool, "levels_gained": k, "new_level": L, "exp": 현재 exp}
+func gain_exp(amount: int) -> Dictionary:
+	var character: Dictionary = active_character()
+	if character.is_empty():
+		return {"gained": 0, "leveled_up": false, "levels_gained": 0, "new_level": 1, "exp": 0}
+	var gained: int = maxi(amount, 0)
+	var level: int = int(character.get("level", 1))
+	var exp: int = int(character.get("exp", 0)) + gained
+	var levels_gained: int = 0
+	while level < MAX_LEVEL and exp >= exp_to_next_level(level):
+		exp -= exp_to_next_level(level)
+		level += 1
+		levels_gained += 1
+	if levels_gained > 0:
+		character["level"] = level
+		character["max_hp"] = int(character.get("max_hp", 100)) + 20 * levels_gained
+		character["hp"] = int(character["max_hp"])
+		character["max_mana"] = int(character.get("max_mana", 50)) + 10 * levels_gained
+		character["mana"] = int(character["max_mana"])
+	if level >= MAX_LEVEL:
+		exp = 0
+	character["exp"] = exp
+	return {"gained": gained, "leveled_up": levels_gained > 0, "levels_gained": levels_gained, "new_level": level, "exp": exp}
+
+
+func add_gold(amount: int) -> int:
+	var character: Dictionary = active_character()
+	if character.is_empty():
+		return 0
+	character["gold"] = maxi(0, int(character.get("gold", 0)) + amount)
+	return int(character["gold"])
+
+
+func class_attack_stat(class_id: String) -> String:
+	return str(CLASS_ATTACK_STAT.get(class_id, "str"))
+
+
+## 장비 설명문("공격 +4" · "마공 +2" · "방어 +2 · 민첩 +3")에서 해당 키의 +N 수치를 읽는다.
+func _parse_equipment_bonus(desc: String, key: String) -> int:
+	var idx: int = desc.find(key)
+	if idx < 0:
+		return 0
+	var plus_idx: int = desc.find("+", idx + key.length())
+	if plus_idx < 0:
+		return 0
+	var digits: String = ""
+	var i: int = plus_idx + 1
+	while i < desc.length() and desc.substr(i, 1).is_valid_int():
+		digits += desc.substr(i, 1)
+		i += 1
+	return int(digits) if digits != "" else 0
+
+
+## 캐릭터 공격력 — 직업 주 스탯(힘/민첩/지능) * 1.6 + 레벨 * 2 + 장착 무기 공격/마공 보너스.
+func character_attack_power(character: Dictionary) -> float:
+	if character.is_empty():
+		return 1.0
+	var class_id: String = str(character.get("class", "warrior"))
+	var stats: Dictionary = character.get("stats", {})
+	var stat_key: String = class_attack_stat(class_id)
+	var primary: int = int(stats.get(stat_key, BASE_STAT_VALUE))
+	var power: float = float(primary) * 1.6 + float(int(character.get("level", 1))) * 2.0
+	var equipment = character.get("equipment", {})
+	if typeof(equipment) == TYPE_DICTIONARY:
+		var weapon = equipment.get("weapon")
+		if typeof(weapon) == TYPE_DICTIONARY and not weapon.is_empty():
+			var info: Dictionary = item_info(str(weapon.get("id", "")))
+			var desc: String = str(info.get("desc", ""))
+			power += float(maxi(_parse_equipment_bonus(desc, "공격"), _parse_equipment_bonus(desc, "마공")))
+	return power
+
+
+## 캐릭터 방어력 — 장착 장비의 "방어 +N" 합.
+func character_defense(character: Dictionary) -> float:
+	if character.is_empty():
+		return 0.0
+	var total: float = 0.0
+	var equipment = character.get("equipment", {})
+	if typeof(equipment) == TYPE_DICTIONARY:
+		for slot_key in equipment:
+			var item = equipment[slot_key]
+			if typeof(item) == TYPE_DICTIONARY and not item.is_empty():
+				var info: Dictionary = item_info(str(item.get("id", "")))
+				total += float(_parse_equipment_bonus(str(info.get("desc", "")), "방어"))
+	return total
+
+
+## 도감 — 몬스터 처치 수를 기록한다(캐릭터 세이브에 함께 저장).
+func record_monster_kill(monster_id: String) -> int:
+	var character: Dictionary = active_character()
+	if character.is_empty() or monster_id == "":
+		return 0
+	if typeof(character.get("codex", null)) != TYPE_DICTIONARY:
+		character["codex"] = {}
+	var codex: Dictionary = character["codex"]
+	codex[monster_id] = int(codex.get(monster_id, 0)) + 1
+	return int(codex[monster_id])
+
+
+func codex_kill_count(monster_id: String) -> int:
+	var character: Dictionary = active_character()
+	var codex = character.get("codex", {})
+	if typeof(codex) != TYPE_DICTIONARY:
+		return 0
+	return int(codex.get(monster_id, 0))
+
+
+func codex_data() -> Dictionary:
+	var character: Dictionary = active_character()
+	var codex = character.get("codex", {})
+	return codex if typeof(codex) == TYPE_DICTIONARY else {}
 
 
 func active_inventory() -> Array:

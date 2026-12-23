@@ -1,0 +1,1373 @@
+extends "res://scripts/Town.gd"
+
+## KINGrpg 사냥터 — 슬라임 서식지 1 · 2 · 3 (어나더던전식 필드 포탈로 이어지는 구역).
+## Town.gd 의 HUD · ☰ 메뉴 모달(가방·스탯·도감·안내·설정) · 조이스틱 · 이동/충돌 · 발밑 타겟 링 ·
+## 멀티터치를 그대로 상속받고, 사냥터 전용(몬스터 · 전투 · 자동사냥 · 필드 포탈 · EXP 바 · 슬라임 도감)만 다룬다.
+##
+## 진행 구조:
+##   마을 사냥터 포탈 → 슬라임 서식지 1
+##   슬라임 서식지 1 ⇄ 슬라임 서식지 2 ⇄ 슬라임 서식지 3,  서식지 1 · 3 → 마을 귀환 포탈
+##   맵 안 시안색 필드 포탈을 터치하면 이웃 서식지로 짧은 페이드와 함께 이동하고,
+##   도착하면 되돌아가는 포탈 앞에 스폰된다. HP/EXP/레벨/골드/가방/도감(처치 수)은 GameSession 에 유지된다.
+
+const TOWN_SCENE := "res://scenes/Town.tscn"
+const ZONE_COUNT := 3
+## 533 논리 좌표(맵 에셋과 같은 격자) → 1600 월드 좌표.
+const HUNT_SCALE := 1600.0 / 533.0
+
+const ATTACK_RANGE := 132.0
+const ATTACK_COOLDOWN := 0.8
+const MONSTER_ATTACK_RANGE := 96.0
+## 자동 접근은 공격 사거리의 이 비율 안에 들어오면 멈추고 공격한다.
+const APPROACH_STOP_RATIO := 0.82
+const AGGRO_DURATION := 4.0
+const AGGRO_CHASE_LIMIT := 400.0
+const MONSTER_RESPAWN_MIN := 5.0
+const MONSTER_RESPAWN_MAX := 8.0
+const NAMED_RESPAWN_TIME := 20.0
+const AUTO_HUNT_LOW_HP_RATIO := 0.25
+const PLAYER_KNOCKBACK_SPEED := 250.0
+const MONSTER_KNOCKBACK_SPEED := 185.0
+const DEATH_RETURN_DELAY := 0.9
+const DEATH_REVIVE_HP_RATIO := 0.5
+const SPAWN_MARGIN_FROM_PLAYER := 160.0
+
+## 슬라임 종족 — 기본(초록) → 진화 1(뿔 · 독) → 진화 2(날개) → 네임드(왕슬라임).
+## 외형(실루엣)과 능력치 · 보상이 단계별로 다르다.
+const SPECIES := {
+	"slime_green": {
+		"name": "초록 슬라임", "sprite": "monster_slime_green", "tier": "기본",
+		"level": 2, "max_hp": 42, "atk": 7, "def": 1, "exp": 22, "gold": 10,
+		"speed": 46.0, "scale": 1.0, "attack_interval": 1.7,
+		"drops": [{"id": "slime_gel", "chance": 0.5, "count": 1}, {"id": "potion_hp", "chance": 0.08, "count": 1}],
+		"desc": "이끼 숲 입구의 평범한 몽글몽글 기본 슬라임.",
+	},
+	"slime_horn": {
+		"name": "뿔 슬라임", "sprite": "monster_slime_horn", "tier": "진화 1",
+		"level": 4, "max_hp": 74, "atk": 11, "def": 2, "exp": 40, "gold": 20,
+		"speed": 52.0, "scale": 1.08, "attack_interval": 1.6,
+		"drops": [{"id": "blue_gel", "chance": 0.5, "count": 1}, {"id": "slime_gel", "chance": 0.25, "count": 1}, {"id": "potion_hp", "chance": 0.12, "count": 1}],
+		"desc": "뿔과 팔, 배 등껍질이 돋은 한 단계 진화한 슬라임.",
+	},
+	"slime_poison": {
+		"name": "독 슬라임", "sprite": "monster_slime_poison", "tier": "진화 1",
+		"level": 5, "max_hp": 86, "atk": 13, "def": 2, "exp": 50, "gold": 26,
+		"speed": 48.0, "scale": 1.05, "attack_interval": 1.6,
+		"drops": [{"id": "poison_gel", "chance": 0.5, "count": 1}, {"id": "potion_hp", "chance": 0.14, "count": 1}],
+		"desc": "등가시와 독 방울을 단 진화 슬라임. 찡긋 웃는 얼굴이 수상하다.",
+	},
+	"slime_wing": {
+		"name": "날개 슬라임", "sprite": "monster_slime_wing", "tier": "진화 2",
+		"level": 8, "max_hp": 156, "atk": 20, "def": 4, "exp": 95, "gold": 55,
+		"speed": 58.0, "scale": 1.2, "attack_interval": 1.5,
+		"drops": [{"id": "dark_gel", "chance": 0.55, "count": 1}, {"id": "poison_gel", "chance": 0.2, "count": 1}, {"id": "potion_mp", "chance": 0.12, "count": 1}],
+		"desc": "박쥐날개와 이마 룬이 빛나는 최상위 진화 슬라임.",
+	},
+	"slime_king": {
+		"name": "왕슬라임", "sprite": "monster_slime_king", "tier": "네임드",
+		"level": 11, "max_hp": 320, "atk": 29, "def": 6, "exp": 260, "gold": 180,
+		"speed": 36.0, "scale": 1.55, "attack_interval": 1.9, "named": true,
+		"drops": [{"id": "slime_crown", "chance": 1.0, "count": 1}, {"id": "dark_gel", "chance": 1.0, "count": 2}, {"id": "potion_hp", "chance": 0.6, "count": 2}],
+		"desc": "황금 왕관을 쓴 네임드 슬라임. 서식지 3 안쪽 호숫가를 지킨다.",
+	},
+}
+
+const CODEX_ORDER := ["slime_green", "slime_horn", "slime_poison", "slime_wing", "slime_king"]
+
+## 서식지 3종 — 맵 에셋(hunting_field_N.png)과 같은 533 논리 격자 좌표로 충돌 · 포탈 · 몬스터 홈을 정의한다.
+const ZONES := {
+	1: {
+		"name": "슬라임 서식지 1",
+		"subtitle": "이끼 숲 입구 · 초보자 사냥터",
+		"short": "이끼 숲 입구",
+		"map": "res://assets/maps/hunting_field_1.png",
+		"walk": [[95, 350, 345, 125], [70, 120, 110, 260], [350, 110, 100, 280], [70, 70, 380, 70]],
+		"block": [[180, 140, 170, 210], [138, 396, 28, 24], [386, 412, 26, 16], [394, 180, 22, 20]],
+		"portals": [
+			{"id": "to_town", "kind": "town", "title": "귀환 포탈", "target_name": "마을", "tag": "[귀환 포탈]", "pos": Vector2(266, 446), "spawn_offset": Vector2(0, 24)},
+			{"id": "to_zone_2", "kind": "zone", "target": 2, "title": "포탈", "target_name": "슬라임 서식지 2", "tag": "[필드 포탈]", "pos": Vector2(266, 108), "spawn_offset": Vector2(0, 28)},
+		],
+		"spawns": [
+			{"type": "slime_green", "home": Vector2(150, 385)},
+			{"type": "slime_green", "home": Vector2(330, 395)},
+			{"type": "slime_green", "home": Vector2(140, 250)},
+			{"type": "slime_green", "home": Vector2(400, 260)},
+			{"type": "slime_green", "home": Vector2(400, 160)},
+			{"type": "slime_green", "home": Vector2(200, 100)},
+			{"type": "slime_green", "home": Vector2(340, 104)},
+		],
+	},
+	2: {
+		"name": "슬라임 서식지 2",
+		"subtitle": "안개 습지대 · 진화한 슬라임",
+		"short": "안개 습지대",
+		"map": "res://assets/maps/hunting_field_2.png",
+		"walk": [[70, 360, 190, 115], [150, 190, 190, 130], [360, 70, 110, 130], [320, 330, 140, 120], [210, 300, 50, 70], [325, 170, 60, 46], [340, 290, 60, 50]],
+		"block": [[382, 372, 72, 64]],
+		"portals": [
+			{"id": "to_zone_1", "kind": "zone", "target": 1, "title": "포탈", "target_name": "슬라임 서식지 1", "tag": "[필드 포탈]", "pos": Vector2(140, 446), "spawn_offset": Vector2(0, 24)},
+			{"id": "to_zone_3", "kind": "zone", "target": 3, "title": "포탈", "target_name": "슬라임 서식지 3", "tag": "[필드 포탈]", "pos": Vector2(408, 104), "spawn_offset": Vector2(0, 26)},
+		],
+		"spawns": [
+			{"type": "slime_green", "home": Vector2(92, 392)},
+			{"type": "slime_green", "home": Vector2(420, 350)},
+			{"type": "slime_horn", "home": Vector2(190, 230)},
+			{"type": "slime_horn", "home": Vector2(285, 215)},
+			{"type": "slime_horn", "home": Vector2(310, 295)},
+			{"type": "slime_horn", "home": Vector2(410, 158)},
+			{"type": "slime_poison", "home": Vector2(225, 280)},
+			{"type": "slime_poison", "home": Vector2(362, 430)},
+		],
+	},
+	3: {
+		"name": "슬라임 서식지 3",
+		"subtitle": "지하 동굴 거대 연못 · 최상위 서식지",
+		"short": "지하 동굴 거대 연못",
+		"map": "res://assets/maps/hunting_field_3.png",
+		"walk": [[70, 360, 395, 120], [70, 65, 395, 95], [70, 140, 90, 240], [375, 140, 90, 240]],
+		"block": [[160, 155, 215, 195], [74, 384, 30, 26], [415, 85, 32, 26]],
+		"portals": [
+			{"id": "to_zone_2", "kind": "zone", "target": 2, "title": "포탈", "target_name": "슬라임 서식지 2", "tag": "[필드 포탈]", "pos": Vector2(266, 446), "spawn_offset": Vector2(0, 28)},
+			{"id": "to_town", "kind": "town", "title": "귀환 포탈", "target_name": "마을", "tag": "[귀환 포탈]", "pos": Vector2(118, 446), "spawn_offset": Vector2(0, 28)},
+		],
+		"spawns": [
+			{"type": "slime_wing", "home": Vector2(115, 230)},
+			{"type": "slime_wing", "home": Vector2(120, 330)},
+			{"type": "slime_wing", "home": Vector2(420, 230)},
+			{"type": "slime_wing", "home": Vector2(415, 330)},
+			{"type": "slime_wing", "home": Vector2(150, 400)},
+			{"type": "slime_wing", "home": Vector2(390, 400)},
+			{"type": "slime_king", "home": Vector2(266, 122)},
+		],
+	},
+}
+
+# --- 사냥터 상태 ---
+var _zone: int = 1
+var _zone_cfg: Dictionary = {}
+var _fx: HuntingFx = null
+var _monsters: Array = []
+var _monster_portals: Array = []
+var _player_attack_cd: float = 0.0
+var _player_knock: Vector2 = Vector2.ZERO
+var _player_dead: bool = false
+var _death_timer: float = 0.0
+var _auto_hunt_enabled: bool = false
+var _auto_hunt_retarget_cd: float = 0.0
+var _auto_hunt_exclude: TownActor = null
+var _auto_hunt_wait_hint_cd: float = 0.0
+var _kill_count_session: int = 0
+var _hunt_seed: int = 1
+
+# --- 사냥터 HUD ---
+var _attack_button: Button = null
+var _auto_hunt_button: Button = null
+var _exp_bar: ProgressBar = null
+var _exp_label: Label = null
+var _stage_label: Label = null
+var _codex_kill_labels: Dictionary = {}
+
+
+func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_zone = clampi(GameSession.hunting_zone, 1, ZONE_COUNT)
+	GameSession.hunting_zone = _zone
+	_zone_cfg = zone_config(_zone)
+	_hunt_seed = 20261224 + _zone * 101
+	_rng.seed = _hunt_seed
+	_build_collision_rects()
+
+	GameSession.ensure_active_character()
+	GameSession.cloud_status_changed.connect(_on_cloud_status_changed)
+	var character: Dictionary = GameSession.active_character()
+	if int(character.get("hp", 1)) <= 0:
+		character["hp"] = maxi(1, int(character.get("max_hp", 100)) / 2)
+
+	var map_sprite: Sprite2D = get_node_or_null("MapSprite") as Sprite2D
+	if map_sprite != null:
+		var map_path: String = str(_zone_cfg["map"])
+		if ResourceLoader.exists(map_path):
+			map_sprite.texture = load(map_path) as Texture2D
+		map_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+
+	_camera = get_node_or_null("Camera2D") as Camera2D
+	if _camera != null:
+		_camera.position_smoothing_enabled = false
+		_camera.position_smoothing_speed = 0.0
+		_camera.ignore_rotation = true
+	_hud_root = get_node_or_null("HUD/HudRoot") as Control
+	_player = get_node_or_null("Actors/PlayerActor") as TownActor
+
+	var spawn_pos: Vector2 = _resolve_entry_spawn()
+	if _player != null:
+		_player.configure_as_player(character)
+		_player.position = spawn_pos.round()
+		_player.z_index = 10
+
+	_spawn_portals()
+	_spawn_monsters_initial()
+
+	_fx = HuntingFx.new()
+	_fx.name = "FxLayer"
+	_fx.z_index = 60
+	add_child(_fx)
+
+	if _hud_root != null:
+		_build_hud()
+		_build_stage_label()
+
+	_refresh_hud()
+	_update_camera()
+	_fade_in()
+
+	_append_chat("[시스템] %s (%s)에 입장했습니다." % [str(_zone_cfg["name"]), str(_zone_cfg["subtitle"])])
+	_append_chat("[시스템] 왼쪽 조이스틱으로 이동 · 몬스터를 터치하거나 [⚔️ 공격]으로 가장 가까운 몬스터를 자동 타겟팅하세요.")
+	_append_chat("[시스템] 시안색 필드 포탈을 터치하면 이웃 서식지 · 마을로 이동합니다. [🤖 자동사냥]으로 자동 사냥도 가능합니다.")
+	if _player != null:
+		_player.say("%s에 왔어!" % str(_zone_cfg["name"]), 3.0)
+
+
+# ---------------------------------------------------------------------------
+# 구역 데이터 · 충돌
+# ---------------------------------------------------------------------------
+static func zone_config(zone_id: int) -> Dictionary:
+	var key: int = clampi(zone_id, 1, ZONE_COUNT)
+	return ZONES[key]
+
+
+func zone_id() -> int:
+	return _zone
+
+
+func zone_cfg() -> Dictionary:
+	return _zone_cfg
+
+
+func zone_name() -> String:
+	return str(_zone_cfg.get("name", ""))
+
+
+func _build_collision_rects() -> void:
+	_walk_rects.clear()
+	_block_rects.clear()
+	var cfg: Dictionary = zone_config(_zone)
+	for values in cfg["walk"]:
+		_walk_rects.append(_logical_rect(values))
+	for values in cfg["block"]:
+		_block_rects.append(_logical_rect(values))
+
+
+func _logical_rect(values: Array) -> Rect2:
+	return Rect2(float(values[0]) * HUNT_SCALE, float(values[1]) * HUNT_SCALE, float(values[2]) * HUNT_SCALE, float(values[3]) * HUNT_SCALE)
+
+
+func _logical_pos(x: float, y: float) -> Vector2:
+	return Vector2(x, y) * HUNT_SCALE
+
+
+func _portal_spawn_pos(portal: Dictionary) -> Vector2:
+	var lp: Vector2 = portal["pos"] + portal.get("spawn_offset", Vector2(0, 26))
+	var p: Vector2 = (lp * HUNT_SCALE).round()
+	if is_walkable(p):
+		return p
+	return _find_nearest_walkable(p)
+
+
+func _resolve_entry_spawn() -> Vector2:
+	var prev_zone: int = GameSession.hunting_prev_zone
+	for portal in _zone_cfg["portals"]:
+		if prev_zone <= 0 and str(portal["kind"]) == "town":
+			return _portal_spawn_pos(portal)
+		if prev_zone > 0 and str(portal["kind"]) == "zone" and int(portal.get("target", -1)) == prev_zone:
+			return _portal_spawn_pos(portal)
+	return _portal_spawn_pos(_zone_cfg["portals"][0])
+
+
+func _find_nearest_walkable(pos: Vector2) -> Vector2:
+	if is_walkable(pos):
+		return pos
+	for radius in [24.0, 48.0, 72.0, 96.0, 140.0, 200.0]:
+		for i in range(12):
+			var ang: float = float(i) * TAU / 12.0
+			var c: Vector2 = (pos + Vector2(cos(ang), sin(ang)) * radius).round()
+			if is_walkable(c):
+				return c
+	return pos
+
+
+# ---------------------------------------------------------------------------
+# 액터 스폰 — 필드 포탈 · 몬스터
+# ---------------------------------------------------------------------------
+func _spawn_portals() -> void:
+	var actors_root: Node = get_node_or_null("Actors")
+	if actors_root == null:
+		return
+	_monster_portals.clear()
+	for def in _zone_cfg["portals"]:
+		var actor := TownActor.new()
+		actor.name = "Portal_" + str(def["id"])
+		actors_root.add_child(actor)
+		var display_title: String = "%s → %s" % [str(def.get("title", "포탈")), str(def.get("target_name", ""))]
+		actor.configure_as_portal(display_title, str(def.get("tag", "[이동]")))
+		actor.position = ((def["pos"] as Vector2) * HUNT_SCALE).round()
+		actor.z_index = 6
+		actor.set_meta("portal_def", def)
+		_monster_portals.append(actor)
+		_actor_list.append(actor)
+
+
+func _spawn_monsters_initial() -> void:
+	_monsters.clear()
+	for slot in _zone_cfg["spawns"]:
+		var mob: TownActor = _create_monster(str(slot["type"]), (slot["home"] as Vector2) * HUNT_SCALE)
+		if mob != null:
+			_monsters.append(mob)
+			_actor_list.append(mob)
+
+
+func _create_monster(type_id: String, world_home: Vector2) -> TownActor:
+	if not SPECIES.has(type_id):
+		return null
+	var species: Dictionary = SPECIES[type_id]
+	var actors_root: Node = get_node_or_null("Actors")
+	if actors_root == null:
+		return null
+	var mob := TownActor.new()
+	mob.name = "Monster_%s_%d" % [type_id, _monsters.size()]
+	actors_root.add_child(mob)
+	var named: bool = bool(species.get("named", false))
+	mob.configure_as_monster(type_id, str(species["name"]), str(species["sprite"]), int(species["max_hp"]), float(species.get("scale", 1.0)), named)
+	mob.position = _find_nearest_walkable(world_home.round())
+	mob.monster_home = mob.position
+	mob.monster_bob_phase = _rng.randf_range(0.0, TAU)
+	mob.monster_move_timer = _rng.randf_range(0.4, 2.2)
+	mob.z_index = 9 if named else 8
+	mob.set_meta("level", int(species["level"]))
+	return mob
+
+
+func monster_actors() -> Array:
+	return _monsters
+
+
+func portal_actors() -> Array:
+	return _monster_portals
+
+
+func monster_portal(portal_id: String) -> TownActor:
+	for p in _monster_portals:
+		var portal := p as TownActor
+		if portal != null and str((portal.get_meta("portal_def", {}) as Dictionary).get("id", "")) == portal_id:
+			return portal
+	return null
+
+
+func attack_button() -> Button:
+	return _attack_button
+
+
+func auto_hunt_button() -> Button:
+	return _auto_hunt_button
+
+
+func exp_bar() -> ProgressBar:
+	return _exp_bar
+
+
+func exp_label() -> Label:
+	return _exp_label
+
+
+func stage_label() -> Label:
+	return _stage_label
+
+
+func fx_layer() -> HuntingFx:
+	return _fx
+
+
+func is_auto_hunting() -> bool:
+	return _auto_hunt_enabled
+
+
+func is_player_dead() -> bool:
+	return _player_dead
+
+
+func kill_count_session() -> int:
+	return _kill_count_session
+
+
+func _alive_monster_count() -> int:
+	var count: int = 0
+	for m in _monsters:
+		var mob := m as TownActor
+		if mob != null and mob.monster_is_alive():
+			count += 1
+	return count
+
+
+func _monster_cap() -> int:
+	return _zone_cfg["spawns"].size()
+
+
+func _nearest_living_monster(exclude: TownActor = null) -> TownActor:
+	if _player == null:
+		return null
+	var best: TownActor = null
+	var best_dist: float = INF
+	for m in _monsters:
+		var mob := m as TownActor
+		if mob == null or mob == exclude or not mob.monster_is_alive():
+			continue
+		var d: float = _player.position.distance_to(mob.position)
+		if d < best_dist:
+			best_dist = d
+			best = mob
+	return best
+
+
+func _monsters_sorted_by_distance() -> Array:
+	var out: Array = []
+	for m in _monsters:
+		var mob := m as TownActor
+		if mob != null and mob.monster_is_alive():
+			out.append(mob)
+	var from_pos: Vector2 = _player.position if _player != null else Vector2.ZERO
+	out.sort_custom(func(a, b): return from_pos.distance_squared_to(a.position) < from_pos.distance_squared_to(b.position))
+	return out
+
+
+func _find_monster_at_world(world_pos: Vector2) -> TownActor:
+	var best: TownActor = null
+	var best_dist: float = 99999.0
+	for m in _monsters:
+		var mob := m as TownActor
+		if mob == null or not mob.monster_is_alive():
+			continue
+		var d: float = world_pos.distance_to(mob.hit_center())
+		if d <= mob.hit_radius() and d < best_dist:
+			best_dist = d
+			best = mob
+	return best
+
+
+func _find_portal_at_world(world_pos: Vector2) -> TownActor:
+	var best: TownActor = null
+	var best_dist: float = 99999.0
+	for p in _monster_portals:
+		var portal := p as TownActor
+		if portal == null:
+			continue
+		var d: float = world_pos.distance_to(portal.hit_center())
+		if d <= portal.hit_radius() and d < best_dist:
+			best_dist = d
+			best = portal
+	return best
+
+
+# ---------------------------------------------------------------------------
+# 프레임 루프 — 몬스터 AI · 전투 · 자동사냥 · 이동
+# ---------------------------------------------------------------------------
+func _process(delta: float) -> void:
+	if _action_hint_time > 0.0:
+		_action_hint_time -= delta
+		if _action_hint_time <= 0.0:
+			_action_hint_time = 0.0
+			if _action_hint_label != null:
+				_action_hint_label.text = ""
+				_action_hint_label.visible = false
+	if _player == null:
+		return
+	if _transitioning:
+		_update_camera()
+		return
+	if _player_dead:
+		_update_monsters(delta)
+		_death_timer -= delta
+		if _death_timer <= 0.0:
+			GameSession.hunting_zone = 1
+			GameSession.hunting_prev_zone = 0
+			_transition_to_scene(TOWN_SCENE)
+		_update_camera()
+		return
+
+	if _player_attack_cd > 0.0:
+		_player_attack_cd = maxf(0.0, _player_attack_cd - delta)
+	if _auto_hunt_retarget_cd > 0.0:
+		_auto_hunt_retarget_cd = maxf(0.0, _auto_hunt_retarget_cd - delta)
+	if _auto_hunt_wait_hint_cd > 0.0:
+		_auto_hunt_wait_hint_cd = maxf(0.0, _auto_hunt_wait_hint_cd - delta)
+
+	# 플레이어 넉백
+	if _player_knock != Vector2.ZERO:
+		var knock_step: Vector2 = _player_knock * delta
+		_move_player_axis(Vector2(knock_step.x, 0.0))
+		_move_player_axis(Vector2(0.0, knock_step.y))
+		_player_knock = _player_knock.move_toward(Vector2.ZERO, 1400.0 * delta)
+
+	_update_monsters(delta)
+
+	# 플레이어 조작 — 수동 조이스틱이 최우선, 그 다음 자동사냥, 그 다음 단일 자동 접근.
+	var dir: Vector2 = Vector2.ZERO
+	if _joystick != null and not _is_modal_open():
+		dir = _joystick.direction
+	if _is_modal_open():
+		_apply_player_move(Vector2.ZERO, delta)
+	elif dir != Vector2.ZERO:
+		# 수동 조이스틱 입력은 자동 접근을 즉시 취소한다. 자동사냥 토글은 유지되어 손을 떼면 다시 이어서 사냥한다.
+		_cancel_auto_approach()
+		_apply_player_move(dir, delta)
+	elif _auto_hunt_enabled:
+		_update_auto_hunt(delta)
+	elif _auto_approach_target != null:
+		_update_auto_approach(delta)
+	else:
+		_apply_player_move(Vector2.ZERO, delta)
+
+	_update_camera()
+
+
+# ---------------------------------------------------------------------------
+# 몬스터 AI — 배회 · 어그로(피격 시) · 추격 · 반격 · 리스폰
+# ---------------------------------------------------------------------------
+func _update_monsters(delta: float) -> void:
+	for m in _monsters:
+		var mob := m as TownActor
+		if mob == null:
+			continue
+		# 넉백 이동
+		if mob.monster_knock != Vector2.ZERO:
+			var kstep: Vector2 = mob.monster_knock * delta
+			_move_monster_axis(mob, Vector2(kstep.x, 0.0))
+			_move_monster_axis(mob, Vector2(0.0, kstep.y))
+			mob.monster_knock = mob.monster_knock.move_toward(Vector2.ZERO, 1300.0 * delta)
+
+		if mob.monster_state == "dead":
+			mob.monster_respawn_timer -= delta
+			if mob.monster_respawn_timer <= 0.0 and _alive_monster_count() < _monster_cap():
+				_respawn_monster(mob)
+			continue
+		if mob.monster_state != "alive":
+			continue
+
+		if mob.monster_attack_cd > 0.0:
+			mob.monster_attack_cd = maxf(0.0, mob.monster_attack_cd - delta)
+		if mob.monster_aggro > 0.0:
+			mob.monster_aggro = maxf(0.0, mob.monster_aggro - delta)
+
+		var species: Dictionary = SPECIES.get(mob.monster_type_id, {})
+		var to_player: Vector2 = _player.position - mob.position
+		var dist: float = to_player.length()
+		if dist > AGGRO_CHASE_LIMIT:
+			mob.monster_aggro = 0.0
+
+		if mob.monster_aggro > 0.0 and not _player_dead and dist <= AGGRO_CHASE_LIMIT:
+			# 어그로 상태 — 근접 사거리까지 추격하고 반격한다.
+			if dist > MONSTER_ATTACK_RANGE * 0.85:
+				var dir: Vector2 = VirtualJoystick.snap_direction(to_player.normalized())
+				var speed: float = float(species.get("speed", 46.0))
+				var moved: bool = _move_monster(mob, dir, speed * delta)
+				if not moved:
+					moved = _slide_monster(mob, to_player, speed * delta)
+				mob.set_facing_x(to_player.x)
+				mob.set_walking(moved, delta)
+			else:
+				mob.set_walking(false)
+				if mob.monster_attack_cd <= 0.0:
+					mob.monster_attack_cd = float(species.get("attack_interval", 1.7))
+					_monster_attack_player(mob, species)
+		else:
+			# 비선공 — 피격 전에는 홈 주변을 어슬렁거린다.
+			mob.monster_move_timer -= delta
+			if mob.monster_move_timer <= 0.0:
+				if _rng.randf() < 0.35:
+					mob.monster_move_dir = Vector2.ZERO
+					mob.monster_move_timer = _rng.randf_range(1.2, 3.0)
+				else:
+					var ang: float = _rng.randf_range(0.0, TAU)
+					mob.monster_move_dir = Vector2(cos(ang), sin(ang) * 0.66)
+					mob.monster_move_timer = _rng.randf_range(1.0, 2.4)
+			if mob.monster_move_dir != Vector2.ZERO:
+				var wander_speed: float = float(species.get("speed", 46.0)) * 0.55
+				var next: Vector2 = (mob.position + mob.monster_move_dir * wander_speed * delta).round()
+				if next.distance_to(mob.monster_home) <= 150.0 and is_walkable(next):
+					mob.position = next
+					mob.set_walking(true, delta)
+					mob.set_facing_x(mob.monster_move_dir.x)
+				else:
+					mob.monster_move_dir = Vector2.ZERO
+					mob.monster_move_timer = _rng.randf_range(0.4, 1.0)
+					mob.set_walking(false)
+			else:
+				mob.set_walking(false)
+
+
+func _move_monster(mob: TownActor, dir: Vector2, step_dist: float) -> bool:
+	if dir == Vector2.ZERO or step_dist <= 0.0:
+		return false
+	var before: Vector2 = mob.position
+	var step: Vector2 = dir * step_dist
+	_move_monster_axis(mob, Vector2(step.x, 0.0))
+	_move_monster_axis(mob, Vector2(0.0, step.y))
+	return mob.position != before
+
+
+func _slide_monster(mob: TownActor, to_player: Vector2, step_dist: float) -> bool:
+	var dirs: Array = []
+	if absf(to_player.x) > 0.5:
+		dirs.append(Vector2(signf(to_player.x), 0.0))
+	if absf(to_player.y) > 0.5:
+		dirs.append(Vector2(0.0, signf(to_player.y)))
+	for d in dirs:
+		if _move_monster(mob, d, step_dist):
+			return true
+	return false
+
+
+func _move_monster_axis(mob: TownActor, offset: Vector2) -> void:
+	if offset == Vector2.ZERO:
+		return
+	var next: Vector2 = (mob.position + offset).round()
+	if is_walkable(next):
+		mob.position = next
+
+
+func _respawn_monster(mob: TownActor) -> void:
+	var species: Dictionary = SPECIES.get(mob.monster_type_id, {})
+	var home: Vector2 = mob.monster_home
+	var pos: Vector2 = home
+	if _player != null and not _player_dead and pos.distance_to(_player.position) < SPAWN_MARGIN_FROM_PLAYER:
+		pos = _random_walkable_near(home, 190.0)
+	mob.position = pos.round()
+	mob.revive_monster(int(species.get("max_hp", mob.monster_max_hp)))
+	mob.monster_bob_phase = _rng.randf_range(0.0, TAU)
+	if bool(species.get("named", false)):
+		_append_chat("[시스템] 👑 %s이(가) 다시 모습을 드러냈습니다!" % mob.actor_name)
+		_show_action_hint("👑 %s 출현!" % mob.actor_name)
+
+
+func _random_walkable_near(center: Vector2, radius: float) -> Vector2:
+	for i in range(28):
+		var ang: float = _rng.randf_range(0.0, TAU)
+		var d: float = _rng.randf_range(radius * 0.35, radius)
+		var p: Vector2 = (center + Vector2(cos(ang), sin(ang)) * d).round()
+		if is_walkable(p):
+			return p
+	return center
+
+
+# ---------------------------------------------------------------------------
+# 전투 — 몬스터 공격 · 플레이어 공격 · 처치 보상 · 기절
+# ---------------------------------------------------------------------------
+func _monster_attack_player(mob: TownActor, species: Dictionary) -> void:
+	if _player_dead or _player == null:
+		return
+	var character: Dictionary = GameSession.active_character()
+	if character.is_empty():
+		return
+	var defense: float = GameSession.character_defense(character)
+	var raw: float = float(species.get("atk", 5)) * _rng.randf_range(0.85, 1.15) - defense * 0.5
+	var dmg: int = maxi(1, int(round(raw)))
+	_apply_damage_to_player(dmg, mob.position)
+
+
+func _apply_damage_to_player(dmg: int, from_pos: Vector2 = Vector2.ZERO) -> void:
+	if _player_dead:
+		return
+	var character: Dictionary = GameSession.active_character()
+	if character.is_empty():
+		return
+	var amount: int = maxi(dmg, 1)
+	character["hp"] = maxi(0, int(character.get("hp", 1)) - amount)
+	if _player != null:
+		_player.flash_hit(0.18)
+		var away: Vector2 = _player.position - from_pos
+		if away.length() > 0.5:
+			_player_knock = away.normalized() * PLAYER_KNOCKBACK_SPEED
+	if _fx != null and _player != null:
+		_fx.spawn_damage(_player.position + Vector2(0.0, -92.0), amount, false, true)
+		_fx.spawn_spark(_player.position + Vector2(0.0, -52.0), Color(1.0, 0.42, 0.42, 1.0))
+	_refresh_hud()
+	if int(character["hp"]) <= 0:
+		_handle_player_death()
+	elif _auto_hunt_enabled:
+		var max_hp: int = int(character.get("max_hp", 100))
+		var hp: int = int(character.get("hp", 0))
+		if float(hp) / float(maxi(max_hp, 1)) <= AUTO_HUNT_LOW_HP_RATIO:
+			_set_auto_hunt(false)
+			_append_chat("[자동사냥] HP가 낮아 자동사냥을 중지했습니다. (%d/%d)" % [hp, max_hp])
+			_show_action_hint("HP가 낮아 자동사냥 중지")
+
+
+func _handle_player_death() -> void:
+	if _player_dead:
+		return
+	_player_dead = true
+	_set_auto_hunt(false)
+	_cancel_auto_approach()
+	_clear_target()
+	_player_knock = Vector2.ZERO
+	var character: Dictionary = GameSession.active_character()
+	if not character.is_empty():
+		var max_hp: int = int(character.get("max_hp", 100))
+		character["hp"] = maxi(1, int(round(float(max_hp) * DEATH_REVIVE_HP_RATIO)))
+	_append_chat("[전투] 쓰러졌습니다... 정신을 차려 보니 마을로 돌아왔습니다. (HP %d%%)" % int(DEATH_REVIVE_HP_RATIO * 100))
+	if _player != null:
+		_player.say("으악... 쓰러졌다!", 2.4)
+	GameSession.sync_to_cloud()
+	_refresh_hud()
+	_death_timer = DEATH_RETURN_DELAY
+
+
+## 기본 공격 1회 — 직업 주 스탯 · 레벨 · 무기로 피해를 계산하고 크리티컬(LUK) · 플래시 · 넉백 · 소폭 변동을 넣는다.
+func _attack_monster(monster: TownActor) -> bool:
+	if monster == null or not is_instance_valid(monster) or not monster.monster_is_alive() or _player_dead or _player == null:
+		return false
+	if _player.position.distance_to(monster.position) > ATTACK_RANGE + 8.0:
+		return false
+	if _player_attack_cd > 0.0:
+		return false
+	var character: Dictionary = GameSession.active_character()
+	if character.is_empty():
+		return false
+	_player_attack_cd = ATTACK_COOLDOWN
+	_player.set_facing_x(monster.position.x - _player.position.x)
+
+	var power: float = GameSession.character_attack_power(character)
+	var stats: Dictionary = character.get("stats", {})
+	var luk: int = int(stats.get("luk", GameSession.BASE_STAT_VALUE))
+	var crit_chance: float = clampf(0.05 + float(luk) * 0.004, 0.0, 0.4)
+	var is_crit: bool = _rng.randf() < crit_chance
+	var species: Dictionary = SPECIES.get(monster.monster_type_id, {})
+	var defense: float = float(species.get("def", 0))
+	var dmg: int = maxi(1, int(round(power * _rng.randf_range(0.85, 1.15) - defense)))
+	if is_crit:
+		dmg *= 2
+
+	if _fx != null:
+		var origin: Vector2 = _player.position + Vector2(0.0, -48.0)
+		var ang: float = (monster.position + Vector2(0.0, -44.0) - origin).angle()
+		_fx.spawn_slash(origin, ang)
+		_fx.spawn_spark(monster.position + Vector2(0.0, -46.0 * monster.monster_scale), Color(1.0, 0.86, 0.5, 1.0) if is_crit else Color(1.0, 0.95, 0.75, 1.0))
+		_fx.spawn_damage(monster.position + Vector2(0.0, -92.0 * monster.monster_scale), dmg, is_crit, false)
+
+	var away: Vector2 = monster.position - _player.position
+	if away.length() > 0.5:
+		monster.monster_knock = away.normalized() * MONSTER_KNOCKBACK_SPEED
+	monster.monster_hp = maxi(0, monster.monster_hp - dmg)
+	monster.flash_hit(0.16)
+	monster.monster_aggro = AGGRO_DURATION
+	monster.set_walking(false)
+
+	if monster.monster_hp <= 0:
+		_kill_monster(monster)
+	return true
+
+
+func _kill_monster(monster: TownActor) -> void:
+	if monster == null:
+		return
+	var species: Dictionary = SPECIES.get(monster.monster_type_id, {})
+	var named: bool = bool(species.get("named", false))
+	var exp_gain: int = int(species.get("exp", 0))
+	var gold_gain: int = maxi(1, int(round(float(species.get("gold", 0)) * _rng.randf_range(0.9, 1.15))))
+
+	if _target_actor == monster:
+		_clear_target()
+	monster.start_monster_death()
+
+	GameSession.add_gold(gold_gain)
+	var exp_result: Dictionary = GameSession.gain_exp(exp_gain)
+	var kill_total: int = GameSession.record_monster_kill(monster.monster_type_id)
+	_kill_count_session += 1
+
+	var drops: Array = roll_loot(monster.monster_type_id, _rng)
+	var dropped_items: Array = []
+	for drop in drops:
+		var item_id: String = str(drop["id"])
+		var count: int = int(drop.get("count", 1))
+		if GameSession.grant_item(item_id, count):
+			dropped_items.append({"id": item_id, "count": count})
+		else:
+			_append_chat("[전투] 가방이 가득 차 %s을(를) 놓쳤습니다." % GameSession.item_name(item_id))
+
+	var drop_parts: Array = []
+	for d in dropped_items:
+		drop_parts.append("%s x%d" % [GameSession.item_name(str(d["id"])), int(d["count"])])
+	var drop_text: String = (" · 획득: " + ", ".join(drop_parts)) if not drop_parts.is_empty() else ""
+	_append_chat("[전투] %s 처치! +%d EXP · +%d G%s (도감 %d마리)" % [monster.actor_name, exp_gain, gold_gain, drop_text, kill_total])
+
+	monster.monster_respawn_timer = NAMED_RESPAWN_TIME if named else _rng.randf_range(MONSTER_RESPAWN_MIN, MONSTER_RESPAWN_MAX)
+	if named:
+		_show_action_hint("👑 %s 처치! +%d EXP · +%d G" % [monster.actor_name, exp_gain, gold_gain])
+
+	if bool(exp_result.get("leveled_up", false)):
+		var new_level: int = int(exp_result.get("new_level", 1))
+		_append_chat("[레벨업] Lv.%d 달성! 최대 HP/MP 상승 · HP/MP 완전 회복" % new_level)
+		if _player != null:
+			_player.say("레벨 업! Lv.%d" % new_level, 3.0)
+		_show_action_hint("✨ 레벨 업! Lv.%d" % new_level)
+
+	_refresh_hud()
+	GameSession.sync_to_cloud()
+
+
+## 드랍 굴림 — 종족별 확률표(drops)대로 실제 드랍 목록을 돌려준다(테스트 · 전투 공용).
+func roll_loot(monster_type_id: String, rng: RandomNumberGenerator) -> Array:
+	var out: Array = []
+	if not SPECIES.has(monster_type_id):
+		return out
+	for entry in SPECIES[monster_type_id].get("drops", []):
+		if rng.randf() <= float(entry.get("chance", 0.0)):
+			out.append({"id": str(entry["id"]), "count": int(entry.get("count", 1))})
+	return out
+
+
+# ---------------------------------------------------------------------------
+# 입력 — 몬스터 터치 · 포탈 터치 (Town 의 _unhandled_input / 조이스틱 secondary_tap 이 그대로 호출)
+# ---------------------------------------------------------------------------
+func handle_tap_world(world_pos: Vector2) -> void:
+	if _is_modal_open() or _player == null or _player_dead or _transitioning:
+		return
+	var monster: TownActor = _find_monster_at_world(world_pos)
+	if monster != null:
+		if _target_actor == monster:
+			# 이미 대상인 몬스터를 다시 터치 — 사거리 안이면 공격, 밖이면 자동 접근 후 공격.
+			_press_attack_on_target(monster)
+		else:
+			_set_target(monster)
+			var species: Dictionary = SPECIES.get(monster.monster_type_id, {})
+			var prefix: String = "👑 " if bool(species.get("named", false)) else ""
+			if _player.position.distance_to(monster.position) <= ATTACK_RANGE:
+				_show_action_hint("%s%s 선택 — 다시 터치하면 공격합니다" % [prefix, monster.actor_name])
+			else:
+				_show_action_hint("%s%s 선택 — 다시 터치하면 다가가 공격합니다" % [prefix, monster.actor_name])
+		return
+	var portal: TownActor = _find_portal_at_world(world_pos)
+	if portal != null:
+		_handle_portal_interaction(portal)
+		return
+	if _target_actor != null:
+		_clear_target()
+
+
+# ---------------------------------------------------------------------------
+# 타겟팅 · 자동 접근 · 포탈 이동
+# ---------------------------------------------------------------------------
+func _on_attack_pressed() -> void:
+	if _is_modal_open() or _player == null or _player_dead or _transitioning:
+		return
+	if _target_actor != null and _target_actor.is_monster and _target_actor.monster_is_alive():
+		_press_attack_on_target(_target_actor)
+		return
+	var nearest: TownActor = _nearest_living_monster()
+	if nearest == null:
+		_show_action_hint("가까이에 몬스터가 없습니다")
+		return
+	_set_target(nearest)
+	_press_attack_on_target(nearest)
+
+
+## [공격] / 대상 몬스터 재터치 — 사거리 안이면 즉시 공격, 밖이면 자동 접근 후 공격한다.
+func _press_attack_on_target(monster: TownActor) -> void:
+	if monster == null or not is_instance_valid(monster) or not monster.monster_is_alive() or _player == null:
+		return
+	_set_target(monster)
+	var dist: float = _player.position.distance_to(monster.position)
+	if dist <= ATTACK_RANGE:
+		_cancel_auto_approach()
+		_attack_monster(monster)
+	else:
+		_start_auto_approach(monster)
+		var prefix: String = "👑 " if monster.monster_named else ""
+		_show_action_hint("%s%s에게 자동 접근" % [prefix, monster.actor_name])
+
+
+func _on_target_pressed() -> void:
+	if _is_modal_open() or _player == null or _player_dead or _transitioning:
+		return
+	var ordered: Array = _monsters_sorted_by_distance()
+	if ordered.is_empty():
+		_show_action_hint("가까이에 몬스터가 없습니다")
+		return
+	var index: int = ordered.find(_target_actor)
+	var next_monster: TownActor = ordered[(index + 1) % ordered.size()] if index >= 0 else ordered[0]
+	_set_target(next_monster)
+	var species: Dictionary = SPECIES.get(next_monster.monster_type_id, {})
+	var prefix: String = "👑 " if next_monster.monster_named else ""
+	_show_action_hint("%s%s · Lv.%d · %s" % [prefix, next_monster.actor_name, int(species.get("level", 1)), str(species.get("tier", ""))])
+
+
+## Town 의 자동 접근을 사냥터용으로 확장 — 몬스터는 공격 사거리까지, 포탈은 상호작용 거리까지 걸어간다.
+func _update_auto_approach(delta: float) -> void:
+	var target: TownActor = _auto_approach_target
+	if target == null or not is_instance_valid(target) or not target.is_targetable():
+		_cancel_auto_approach()
+		_apply_player_move(Vector2.ZERO, delta)
+		return
+	var stop_dist: float = INTERACT_RANGE * 0.82 if target.is_portal else ATTACK_RANGE * APPROACH_STOP_RATIO
+	var to_target: Vector2 = target.position - _player.position
+	var dist: float = to_target.length()
+	if dist <= stop_dist:
+		_cancel_auto_approach()
+		_apply_player_move(Vector2.ZERO, delta)
+		if target.is_portal:
+			_travel_through_portal(target)
+		else:
+			_attack_monster(target)
+		return
+	_auto_approach_time += delta
+	if _auto_approach_time > AUTO_APPROACH_TIMEOUT:
+		_cancel_auto_approach()
+		_apply_player_move(Vector2.ZERO, delta)
+		_show_action_hint("길이 막혀 있습니다 — 다른 길로 이동해 보세요")
+		if _auto_hunt_enabled:
+			_auto_hunt_retarget_cd = 1.0
+			_auto_hunt_exclude = target
+		return
+	var dir: Vector2 = VirtualJoystick.snap_direction(to_target.normalized())
+	var moved: bool = _apply_player_move(dir, delta)
+	if not moved:
+		# 직선 경로가 막혀 있으면 수평/수직으로 미끄러져 본다.
+		var slide_dirs: Array = []
+		if absf(to_target.x) > 0.5:
+			slide_dirs.append(Vector2(signf(to_target.x), 0.0))
+		if absf(to_target.y) > 0.5:
+			slide_dirs.append(Vector2(0.0, signf(to_target.y)))
+		for slide_dir in slide_dirs:
+			if _apply_player_move(slide_dir, delta):
+				moved = true
+				break
+	if not moved:
+		_cancel_auto_approach()
+		_apply_player_move(Vector2.ZERO, delta)
+		_show_action_hint("길이 막혀 있습니다 — 다른 길로 이동해 보세요")
+		if _auto_hunt_enabled:
+			_auto_hunt_retarget_cd = 1.0
+			_auto_hunt_exclude = target
+
+
+func _handle_portal_interaction(portal: TownActor) -> void:
+	if portal == null:
+		return
+	var def: Dictionary = portal.get_meta("portal_def", {})
+	var target_name: String = str(def.get("target_name", ""))
+	if _player.position.distance_to(portal.position) <= INTERACT_RANGE:
+		_travel_through_portal(portal)
+		return
+	_set_target(portal)
+	_start_auto_approach(portal)
+	_show_action_hint("포탈로 이동 — %s" % target_name)
+
+
+func _travel_through_portal(portal: TownActor) -> void:
+	if _transitioning or portal == null:
+		return
+	var def: Dictionary = portal.get_meta("portal_def", {})
+	if def.is_empty():
+		return
+	_cancel_auto_approach()
+	_clear_target()
+	_set_auto_hunt(false)
+	var kind: String = str(def.get("kind", ""))
+	if kind == "town":
+		GameSession.hunting_zone = 1
+		GameSession.hunting_prev_zone = 0
+		_transition_to_scene(TOWN_SCENE)
+		return
+	var target_zone: int = clampi(int(def.get("target", 1)), 1, ZONE_COUNT)
+	GameSession.hunting_prev_zone = _zone
+	GameSession.hunting_zone = target_zone
+	_transition_to_scene(HUNTING_GROUND_SCENE)
+
+
+# ---------------------------------------------------------------------------
+# 자동사냥 (AUTO) — 가장 가까운 몬스터를 찾아가 자동으로 공격
+# ---------------------------------------------------------------------------
+func _on_auto_hunt_pressed() -> void:
+	if _is_modal_open() or _player == null or _player_dead or _transitioning:
+		return
+	_set_auto_hunt(not _auto_hunt_enabled)
+
+
+## 자동사냥 토글. 켜면 가장 가까운 몬스터를 타겟하고 접근해 공격한다.
+## - 조이스틱을 잡으면 그 순간 수동 이동이 우선이고, 놓으면 토글이 켜져 있는 한 다시 이어서 사냥한다.
+## - 수동 [공격] · [타겟]으로 대상을 바꿔도 토글은 유지된다.
+## - 몬스터가 없으면 리스폰을 기다리고, HP가 25% 이하가 되면 자동으로 꺼진다.
+func _set_auto_hunt(enabled: bool) -> void:
+	if _auto_hunt_enabled == enabled:
+		_refresh_auto_hunt_button()
+		return
+	_auto_hunt_enabled = enabled
+	_auto_hunt_exclude = null
+	if enabled:
+		var character: Dictionary = GameSession.active_character()
+		var max_hp: int = int(character.get("max_hp", 100))
+		var hp: int = int(character.get("hp", max_hp))
+		if float(hp) / float(maxi(max_hp, 1)) <= AUTO_HUNT_LOW_HP_RATIO:
+			_auto_hunt_enabled = false
+			_show_action_hint("HP가 낮아 자동사냥을 시작할 수 없습니다")
+			_append_chat("[자동사냥] HP가 %d%% 이하라 시작할 수 없습니다." % int(AUTO_HUNT_LOW_HP_RATIO * 100))
+		else:
+			_show_action_hint("🤖 자동사냥 시작 — 조이스틱을 잡으면 잠시 멈추고 놓으면 다시 이어서 사냥합니다")
+			_append_chat("[자동사냥] 시작 — 가장 가까운 몬스터를 찾아 자동으로 사냥합니다.")
+	else:
+		_cancel_auto_approach()
+		_show_action_hint("자동사냥 중지")
+		_append_chat("[자동사냥] 중지")
+	_refresh_auto_hunt_button()
+
+
+func _update_auto_hunt(delta: float) -> void:
+	var character: Dictionary = GameSession.active_character()
+	if character.is_empty():
+		_set_auto_hunt(false)
+		return
+	var max_hp: int = int(character.get("max_hp", 100))
+	var hp: int = int(character.get("hp", max_hp))
+	if float(hp) / float(maxi(max_hp, 1)) <= AUTO_HUNT_LOW_HP_RATIO:
+		_set_auto_hunt(false)
+		_show_action_hint("HP가 낮아 자동사냥 중지")
+		_apply_player_move(Vector2.ZERO, delta)
+		return
+	if _auto_hunt_retarget_cd > 0.0:
+		_apply_player_move(Vector2.ZERO, delta)
+		return
+
+	var target: TownActor = _target_actor
+	if target == null or not is_instance_valid(target) or not (target.is_monster and target.monster_is_alive()):
+		_auto_hunt_exclude = null
+		target = _nearest_living_monster(_auto_hunt_exclude if _auto_hunt_exclude != null else null)
+		if target == null:
+			_apply_player_move(Vector2.ZERO, delta)
+			if _auto_hunt_wait_hint_cd <= 0.0:
+				_show_action_hint("주변에 몬스터가 없습니다 — 리스폰을 기다리는 중")
+				_auto_hunt_wait_hint_cd = 2.0
+			return
+		_set_target(target)
+
+	# 멀리 있는 대상을 쫓는 중 더 가까운 몬스터가 있으면 갈아탄다.
+	var nearest: TownActor = _nearest_living_monster(_auto_hunt_exclude)
+	if nearest != null and nearest != target and target.position.distance_to(_player.position) > 320.0 and nearest.position.distance_to(_player.position) < 220.0:
+		target = nearest
+		_set_target(target)
+
+	var to_target: Vector2 = target.position - _player.position
+	var dist: float = to_target.length()
+	if dist <= ATTACK_RANGE * APPROACH_STOP_RATIO:
+		_cancel_auto_approach()
+		_apply_player_move(Vector2.ZERO, delta)
+		_player.set_facing_x(to_target.x)
+		if _player_attack_cd <= 0.0:
+			_attack_monster(target)
+	else:
+		if _auto_approach_target != target:
+			_start_auto_approach(target)
+		_update_auto_approach(delta)
+
+
+# ---------------------------------------------------------------------------
+# 사냥터 HUD — EXP 바 · 액션 패드(공격/타겟/자동사냥) · 구역명 · 슬라임 도감
+# ---------------------------------------------------------------------------
+func _add_badge_extra_rows(info_box: VBoxContainer) -> void:
+	var exp_row := HBoxContainer.new()
+	exp_row.name = "ExpRow"
+	exp_row.add_theme_constant_override("separation", 6)
+	exp_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info_box.add_child(exp_row)
+	exp_row.add_child(_make_label("EXP", 14, Color(1.0, 0.86, 0.45, 1.0)))
+	_exp_bar = _make_bar("EXPBar", Color(0.98, 0.78, 0.28, 1.0), Color(0.2, 0.17, 0.12, 1.0), 190.0, 13.0)
+	exp_row.add_child(_exp_bar)
+	_exp_label = _make_label("0/60", 14, C_TEXT)
+	_exp_label.name = "EXPLabel"
+	exp_row.add_child(_exp_label)
+	# EXP 줄이 붙어 길어진 배지 높이를 맞춘다.
+	var badge: Control = info_box.get_parent().get_parent() as Control
+	if badge != null:
+		badge.custom_minimum_size = Vector2(478.0, 174.0)
+		badge.size = Vector2(478.0, 174.0)
+
+
+func _refresh_badge_extra() -> void:
+	if _exp_bar == null or _exp_label == null:
+		return
+	var character: Dictionary = GameSession.active_character()
+	if character.is_empty():
+		return
+	var level: int = int(character.get("level", 1))
+	var exp: int = int(character.get("exp", 0))
+	var need: int = GameSession.exp_to_next_level(level)
+	_exp_bar.max_value = float(maxi(need, 1))
+	_exp_bar.value = float(clampi(exp, 0, maxi(need, 1)))
+	_exp_label.text = "%d/%d" % [exp, need]
+
+
+func _refresh_hud() -> void:
+	super._refresh_hud()
+	_refresh_auto_hunt_button()
+
+
+func _build_action_pad() -> void:
+	# 왼쪽 아래 조이스틱과 좌우 대칭인 오른쪽 아래 엄지 영역.
+	_action_pad = Control.new()
+	_action_pad.name = "ActionPad"
+	_action_pad.anchor_left = 1.0
+	_action_pad.anchor_right = 1.0
+	_action_pad.anchor_top = 1.0
+	_action_pad.anchor_bottom = 1.0
+	_action_pad.offset_left = -238.0
+	_action_pad.offset_top = -390.0
+	_action_pad.offset_right = -16.0
+	_action_pad.offset_bottom = -186.0
+	_action_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_action_pad)
+
+	_attack_button = _make_action_button("AttackButton", "⚔️\n공격", Vector2(140.0, 140.0), 24)
+	_attack_button.position = Vector2(82.0, 60.0)
+	_attack_button.tooltip_text = "가장 가까운 몬스터 자동 타겟팅 · 사거리 밖이면 자동 접근 후 공격"
+	_attack_button.pressed.connect(_on_attack_pressed)
+	_enable_touch_fallback(_attack_button, _on_attack_pressed)
+	_action_pad.add_child(_attack_button)
+
+	_target_button = _make_action_button("TargetButton", "🎯 타겟", Vector2(96.0, 44.0), 16)
+	_target_button.position = Vector2(126.0, 6.0)
+	_target_button.tooltip_text = "가까운 순서대로 몬스터 대상 전환"
+	_target_button.pressed.connect(_on_target_pressed)
+	_enable_touch_fallback(_target_button, _on_target_pressed)
+	_action_pad.add_child(_target_button)
+
+	_auto_hunt_button = _make_action_button("AutoHuntButton", "🤖 자동사냥", Vector2(118.0, 44.0), 15)
+	_auto_hunt_button.position = Vector2(4.0, 6.0)
+	_auto_hunt_button.tooltip_text = "자동사냥 켜기/끄기 — 몬스터를 찾아가 자동으로 공격합니다"
+	_auto_hunt_button.pressed.connect(_on_auto_hunt_pressed)
+	_enable_touch_fallback(_auto_hunt_button, _on_auto_hunt_pressed)
+	_action_pad.add_child(_auto_hunt_button)
+	_refresh_auto_hunt_button()
+
+	_action_hint_label = _make_label("", 18, Color(1.0, 0.92, 0.66, 1.0))
+	_action_hint_label.name = "ActionHintLabel"
+	_action_hint_label.anchor_left = 1.0
+	_action_hint_label.anchor_right = 1.0
+	_action_hint_label.anchor_top = 1.0
+	_action_hint_label.anchor_bottom = 1.0
+	_action_hint_label.offset_left = -460.0
+	_action_hint_label.offset_top = -436.0
+	_action_hint_label.offset_right = -16.0
+	_action_hint_label.offset_bottom = -398.0
+	_action_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_action_hint_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_action_hint_label.add_theme_color_override("font_outline_color", Color(0.04, 0.05, 0.1, 0.95))
+	_action_hint_label.add_theme_constant_override("outline_size", 6)
+	_action_hint_label.visible = false
+	_hud_root.add_child(_action_hint_label)
+
+
+func _refresh_auto_hunt_button() -> void:
+	if _auto_hunt_button == null:
+		return
+	var radius: int = 22
+	if _auto_hunt_enabled:
+		_auto_hunt_button.text = "🤖 자동사냥 ON"
+		var on_base := Color(0.16, 0.42, 0.32, 0.96)
+		var on_border := Color(0.56, 0.95, 0.68, 1.0)
+		_auto_hunt_button.add_theme_stylebox_override("normal", _stylebox(on_base, on_border, 4, radius, 6.0, 6.0))
+		_auto_hunt_button.add_theme_stylebox_override("hover", _stylebox(on_base.lightened(0.12), on_border.lightened(0.1), 4, radius, 6.0, 6.0))
+		_auto_hunt_button.add_theme_stylebox_override("pressed", _stylebox(on_base.darkened(0.12), Color(0.8, 1.0, 0.86, 1.0), 5, radius, 6.0, 6.0))
+		_auto_hunt_button.add_theme_color_override("font_color", Color(0.9, 1.0, 0.92, 1.0))
+	else:
+		_auto_hunt_button.text = "🤖 자동사냥"
+		var base := Color(0.14, 0.19, 0.36, 0.94)
+		var border := Color(0.96, 0.79, 0.34, 0.95)
+		_auto_hunt_button.add_theme_stylebox_override("normal", _stylebox(base, border, 4, radius, 6.0, 6.0))
+		_auto_hunt_button.add_theme_stylebox_override("hover", _stylebox(base.lightened(0.14), border.lightened(0.16), 4, radius, 6.0, 6.0))
+		_auto_hunt_button.add_theme_stylebox_override("pressed", _stylebox(base.darkened(0.14), Color(1.0, 0.9, 0.56, 1.0), 5, radius, 6.0, 6.0))
+		_auto_hunt_button.add_theme_color_override("font_color", C_TEXT)
+
+
+func _chat_placeholder_text() -> String:
+	return "전투 기록 — 자동으로 쌓입니다 (채팅 입력도 가능)"
+
+
+func _build_stage_label() -> void:
+	if _hud_root == null:
+		return
+	_stage_label = _make_label("%s — %s" % [str(_zone_cfg["name"]), str(_zone_cfg.get("short", _zone_cfg["subtitle"]))], 16, Color(0.86, 0.96, 1.0, 1.0))
+	_stage_label.name = "StageLabel"
+	_stage_label.anchor_left = 1.0
+	_stage_label.anchor_right = 1.0
+	_stage_label.anchor_top = 0.0
+	_stage_label.anchor_bottom = 0.0
+	_stage_label.offset_left = -420.0
+	_stage_label.offset_right = -12.0
+	_stage_label.offset_top = 190.0
+	_stage_label.offset_bottom = 216.0
+	_stage_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_stage_label.add_theme_color_override("font_outline_color", Color(0.04, 0.05, 0.1, 0.95))
+	_stage_label.add_theme_constant_override("outline_size", 6)
+	_stage_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stage_label.z_index = 190
+	_hud_root.add_child(_stage_label)
+
+
+func _build_codex_tab(parent: VBoxContainer) -> Control:
+	var made: Array = _make_menu_page("CodexTab", true)
+	var page: PanelContainer = made[0]
+	var body: VBoxContainer = made[1]
+	parent.add_child(page)
+
+	var title := _make_label("📖 슬라임 도감", 24, C_GOLD)
+	title.name = "CodexTitle"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body.add_child(title)
+
+	var sub := _make_label("슬라임 서식지에서 처치한 몬스터가 기록됩니다. (처치 수는 저장됩니다)", 14, C_TEXT_DIM)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_child(sub)
+
+	var scroll := ScrollContainer.new()
+	scroll.name = "CodexScroll"
+	scroll.custom_minimum_size = Vector2(0.0, 300.0)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	body.add_child(scroll)
+
+	var list := VBoxContainer.new()
+	list.name = "CodexList"
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 6)
+	scroll.add_child(list)
+
+	_codex_kill_labels.clear()
+	for species_id in CODEX_ORDER:
+		var species: Dictionary = SPECIES[species_id]
+		var is_named: bool = bool(species.get("named", false))
+		var card := PanelContainer.new()
+		card.name = "CodexCard_" + str(species_id)
+		card.add_theme_stylebox_override("panel", _stylebox(
+			Color(0.2, 0.16, 0.08, 0.95) if is_named else Color(0.14, 0.17, 0.3, 0.95),
+			Color(0.98, 0.78, 0.32, 0.9) if is_named else Color(0.5, 0.6, 0.85, 0.55), 2, 12, 10.0, 8.0))
+		list.add_child(card)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		card.add_child(row)
+
+		var icon_rect := TextureRect.new()
+		icon_rect.name = "CodexIcon_" + str(species_id)
+		icon_rect.custom_minimum_size = Vector2(64.0, 64.0)
+		icon_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		var sprite_path: String = "res://assets/sprites/monsters/%s.png" % str(species["sprite"])
+		if ResourceLoader.exists(sprite_path):
+			icon_rect.texture = load(sprite_path) as Texture2D
+		row.add_child(icon_rect)
+
+		var info := VBoxContainer.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info.add_theme_constant_override("separation", 2)
+		row.add_child(info)
+		var name_text: String = "%s  ·  Lv.%d  ·  %s" % [str(species["name"]), int(species["level"]), str(species["tier"])]
+		var name_label := _make_label(name_text, 18, TownActor.NAMED_NAME_COLOR if is_named else C_TEXT)
+		info.add_child(name_label)
+		var desc_label := _make_label(str(species.get("desc", "")), 14, C_TEXT_DIM)
+		desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		info.add_child(desc_label)
+		var kill_label := _make_label("", 15, Color(0.58, 0.92, 0.7, 1.0))
+		kill_label.name = "CodexKills_" + str(species_id)
+		info.add_child(kill_label)
+		_codex_kill_labels[species_id] = kill_label
+	_refresh_codex_tab()
+	return page
+
+
+func _refresh_codex_tab() -> void:
+	for species_id in _codex_kill_labels:
+		var label: Label = _codex_kill_labels[species_id]
+		if label == null:
+			continue
+		var kills: int = GameSession.codex_kill_count(str(species_id))
+		if kills > 0:
+			label.text = "처치 %d마리 · 도감 등록 ✓" % kills
+			label.add_theme_color_override("font_color", Color(0.58, 0.92, 0.7, 1.0))
+		else:
+			label.text = "미발견 — 아직 처치하지 않았습니다"
+			label.add_theme_color_override("font_color", Color(0.55, 0.6, 0.72, 1.0))
+
+
+func _build_settings_tab(parent: VBoxContainer) -> Control:
+	var made: Array = _make_menu_page("SettingsTab", true)
+	var page: PanelContainer = made[0]
+	var content: VBoxContainer = made[1]
+	parent.add_child(page)
+
+	var guide_title := _make_label("🗺️ 사냥터 안내 — " + str(_zone_cfg["name"]), 21, C_GOLD)
+	content.add_child(guide_title)
+
+	var scroll := ScrollContainer.new()
+	scroll.name = "GuideScroll"
+	scroll.custom_minimum_size = Vector2(0.0, 280.0)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	content.add_child(scroll)
+
+	var body_lines := [
+		"챕터 1 · 슬라임 서식지 (초보자 사냥터) — 챕터 1~6 × 2구역, 총 12개 구역 중 1번 구역",
+		"· 슬라임 서식지 1 — 이끼 숲 입구 (기본 초록 슬라임)",
+		"· 슬라임 서식지 2 — 안개 습지대 (초록 · 뿔 · 독 슬라임)",
+		"· 슬라임 서식지 3 — 지하 동굴 거대 연못 (날개 슬라임 + 네임드 왕슬라임)",
+		"",
+		"🗺️ 사냥터 지도 — 마을 사냥터 포탈(또는 아래 [사냥터 지도 보기])에서 전체 12개 구역 중 입장할 곳을 고릅니다. (현재 슬라임 서식지만 오픈 · 나머지 11개 구역은 준비 중)",
+		"🌀 시안색 필드 포탈을 터치하면 이웃 서식지 · 마을로 이동합니다.",
+		"⚔️ [공격] — 대상이 없으면 가장 가까운 몬스터를 자동 타겟팅(빨간 링)하고, 사거리 밖이면 다가가 공격합니다.",
+		"👆 몬스터를 직접 터치해 선택하고, 대상인 몬스터를 다시 터치하면 공격합니다.",
+		"🎯 [타겟] — 가까운 순서대로 몬스터를 바꿔 선택합니다.",
+		"🤖 [자동사냥] — 가장 가까운 몬스터를 찾아가 자동으로 공격합니다. 조이스틱을 잡으면 잠시 멈추고 놓으면 다시 이어서 사냥합니다. HP가 25% 이하가 되면 자동으로 꺼집니다.",
+		"💚 몬스터를 처치하면 EXP · 골드 · 슬라임 젤리를 얻고, 레벨업하면 최대 HP/MP가 오르며 HP/MP가 완전 회복됩니다.",
+		"☠️ HP가 0이 되면 기절해 마을로 귀환합니다. (HP 50%로 회복)",
+		"",
+		"현재 구역: %s (%s)" % [str(_zone_cfg["name"]), str(_zone_cfg["subtitle"])],
+	]
+	_guide_body_label = _make_label("\n".join(body_lines), 17, C_TEXT)
+	_guide_body_label.name = "GuideBody"
+	_guide_body_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_guide_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_guide_body_label.add_theme_constant_override("line_spacing", 5)
+	scroll.add_child(_guide_body_label)
+
+	_logout_note_label = _make_label("게스트 모드 — 이 플레이는 저장되지 않습니다.", 15, C_TEXT_DIM)
+	_logout_note_label.name = "LogoutNoteLabel"
+	content.add_child(_logout_note_label)
+
+	var map_button := _make_dark_button("FieldMapOpenButton", "🗺️ 사냥터 지도 보기", 21, Vector2(0.0, 54.0))
+	map_button.pressed.connect(open_field_map)
+	_enable_touch_fallback(map_button, open_field_map)
+	content.add_child(map_button)
+
+	_back_to_select_button = _make_dark_button("BackToSelectButton", "← 캐릭터 선택창으로", 21, Vector2(0.0, 54.0))
+	_back_to_select_button.pressed.connect(_on_back_pressed)
+	_enable_touch_fallback(_back_to_select_button, _on_back_pressed)
+	content.add_child(_back_to_select_button)
+
+	_logout_button = _make_dark_button("LogoutButton", "로그아웃", 21, Vector2(0.0, 54.0))
+	_style_dark_button(_logout_button, 21, Color(0.42, 0.2, 0.24, 1.0), Color(0.92, 0.55, 0.58, 1.0))
+	_logout_button.pressed.connect(_on_logout_pressed)
+	_enable_touch_fallback(_logout_button, _on_logout_pressed)
+	content.add_child(_logout_button)
+	_refresh_settings_tab()
+	return page
+
+
+# ---------------------------------------------------------------------------
+# 씬 페이드 인
+# ---------------------------------------------------------------------------
+func _fade_in() -> void:
+	if _hud_root == null:
+		return
+	var rect: ColorRect = _ensure_fade_rect()
+	rect.visible = true
+	rect.modulate = Color(1, 1, 1, 1)
+	var tween := create_tween()
+	tween.tween_property(rect, "modulate", Color(1, 1, 1, 0), FADE_DURATION)
+	tween.tween_callback(func(): rect.visible = false)

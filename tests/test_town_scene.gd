@@ -442,7 +442,7 @@ func _run() -> void:
 	check(npc_titles.has("대장장이"), "NPC 대장장이 placed")
 	check(npc_titles.has("거래소 관리인"), "NPC 거래소 관리인 placed")
 	check(npc_titles.has("사냥터 포탈"), "NPC 사냥터 포탈 placed")
-	check(npc_portal != null and npc_portal.is_portal and npc_portal.roleplate_text() == "[곧 오픈]", "사냥터 포탈 marked as portal with [곧 오픈] tag")
+	check(npc_portal != null and npc_portal.is_portal and npc_portal.roleplate_text() == "[사냥터]", "사냥터 포탈 marked as portal with [사냥터] tag")
 	check(npc_shop != null and npc_shop.base_sprite_name() == "base_novice_male", "잡화상인 uses novice male sprite")
 	check(npc_smith != null and npc_smith.base_sprite_name() == "base_warrior_male" and npc_smith.hair_sprite_name() == "hair_m_perm", "대장장이 uses warrior male + hair_m_perm")
 	check(npc_exchange != null and npc_exchange.base_sprite_name() == "base_mage_female" and npc_exchange.hair_sprite_name() == "hair_f_bob", "거래소 관리인 uses mage female + hair_f_bob")
@@ -1242,8 +1242,11 @@ func _run() -> void:
 	await _wait(2)
 	check(town.target_actor() == npc_portal, "대화하기 near the portal auto-targets the portal")
 	check(npc_portal.is_targeted and npc_portal.target_ring_color == actor_consts.TARGET_RING_COLOR_PORTAL, "Portal target ring uses cyan")
-	check(ring_dialog.visible and (_find(town, "NpcDialogTitle") as Label).text.contains("사냥터 포탈"), "Portal auto-target opens the hunting ground portal dialog")
-	await _tap_control(_find(town, "NpcDialogCloseButton"))
+	var field_map_check: Control = _find(town, "FieldMapModal")
+	check(field_map_check != null and field_map_check.visible, "Portal auto-target opens the 사냥터 지도 (FieldMapModal) screen instead of the NPC dialog")
+	check(_find(town, "FieldRegionButton_slime") != null and _find(town, "FieldRegionButton_boar") != null, "Field map lists region cards (slime / boar)")
+	await _tap_control(_find(town, "FieldMapCloseButton"))
+	check(field_map_check != null and not field_map_check.visible, "FieldMapCloseButton closes the 사냥터 지도")
 
 	# --- 대화하기: 대상 없음 → 가장 가까운 다른 모험가 자동 타겟 + 1:1 거래 메뉴 ---
 	var partner_ring = partners["검성민수"]
@@ -1530,10 +1533,23 @@ func _run() -> void:
 	check(not npc_dialog.visible, "Closing 거래소 관리인 dialog")
 
 	await _tap_actor(town, npc_portal)
-	check(npc_dialog.visible and npc_title.text.contains("사냥터 포탈"), "Tapping 사냥터 포탈 opens the hunting ground notice")
-	check(npc_body.text.contains("준비 중") or npc_body.text.contains("곧 오픈"), "사냥터 포탈 notice says 준비 중 / 곧 오픈")
-	await _tap_control(npc_close)
-	check(not npc_dialog.visible, "Closing 사냥터 포탈 dialog")
+	var field_map_modal: Control = _find(town, "FieldMapModal")
+	check(field_map_modal != null and field_map_modal.visible, "Tapping 사냥터 포탈 opens the 사냥터 전체 지도 (FieldMapModal)")
+	check(not npc_dialog.visible, "Portal tap no longer opens the old NPC notice dialog")
+	var slime_card: Button = _find(town, "FieldRegionButton_slime")
+	check(slime_card != null and not bool(slime_card.get_meta("locked", true)), "슬라임 서식지 region card is open/selectable")
+	var slime_status: Label = _find(town, "RegionStatus_slime")
+	check(slime_status != null and slime_status.text.contains("입장 가능"), "슬라임 서식지 card shows 입장 가능")
+	check(gs.FIELD_REGIONS.size() == 12, "Field map holds 12 regions (6 chapters x 2)")
+	for locked_id in ["boar", "skeleton", "lizard", "unknown_5", "unknown_12"]:
+		var locked_card: Button = _find(town, "FieldRegionButton_" + locked_id)
+		check(locked_card != null and bool(locked_card.get_meta("locked", false)), "%s region is locked (준비 중)" % locked_id)
+		check(locked_card != null and (_find(town, "RegionStatus_" + locked_id) as Label).text.contains("준비 중"), "%s region card shows 준비 중" % locked_id)
+	await _tap_control(_find(town, "FieldRegionButton_boar"))
+	await _wait(2)
+	check(field_map_modal.visible and town.field_map_status_text().contains("준비 중"), "Tapping a locked region only shows a 준비 중 notice (%s)" % town.field_map_status_text())
+	await _tap_control(_find(town, "FieldMapCancelButton"))
+	check(not field_map_modal.visible, "Closing 사냥터 지도 modal with 닫기")
 
 	# =====================================================================
 	# 11) 다른 모험가 터치 → 메뉴(1:1 거래 신청 · 정보 보기) → 정보 보기

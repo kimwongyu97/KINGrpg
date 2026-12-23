@@ -1,0 +1,37 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/HuntingGround.gd" id="1_hunting"]
+[ext_resource type="Texture2D" path="res://assets/maps/hunting_field_1.png" id="2_map"]
+[ext_resource type="Script" path="res://scripts/TownActor.gd" id="3_actor"]
+
+[node name="HuntingGround" type="Node2D"]
+texture_filter = 1
+script = ExtResource("1_hunting")
+
+[node name="MapSprite" type="Sprite2D" parent="."]
+texture_filter = 1
+centered = false
+texture = ExtResource("2_map")
+
+[node name="Actors" type="Node2D" parent="."]
+
+[node name="PlayerActor" type="Node2D" parent="Actors"]
+script = ExtResource("3_actor")
+
+[node name="Camera2D" type="Camera2D" parent="."]
+position = Vector2(800, 1350)
+limit_left = 0
+limit_top = 0
+limit_right = 1600
+limit_bottom = 1600
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="HudRoot" type="Control" parent="HUD"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
