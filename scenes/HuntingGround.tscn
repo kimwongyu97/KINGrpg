@@ -10,6 +10,7 @@ script = ExtResource("1_hunting")
 
 [node name="MapSprite" type="Sprite2D" parent="."]
 texture_filter = 1
+scale = Vector2(2, 2)
 centered = false
 texture = ExtResource("2_map")
 
@@ -19,11 +20,11 @@ texture = ExtResource("2_map")
 script = ExtResource("3_actor")
 
 [node name="Camera2D" type="Camera2D" parent="."]
-position = Vector2(800, 1350)
+position = Vector2(1600, 2678)
 limit_left = 0
 limit_top = 0
-limit_right = 1600
-limit_bottom = 1600
+limit_right = 3200
+limit_bottom = 3200
 
 [node name="HUD" type="CanvasLayer" parent="."]
 

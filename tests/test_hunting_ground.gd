@@ -8,7 +8,7 @@ extends SceneTree
 ## 검증 항목:
 ##  - 마을 사냥터 포탈 → 사냥터 전체 지도(FieldMapModal, 챕터 1~6 × 2구역 = 12개 구역) → 슬라임 서식지 입장
 ##  - 잠금(준비 중) 구역 11개는 선택 불가 표시 · 탭하면 "준비 중" 안내만
-##  - 슬라임 서식지 1·2·3 맵 로드 · 1600×1600 맵 에셋 · 구역별 충돌/워크 영역
+##  - 슬라임 서식지 1·2·3 맵 로드 · 1600×1600 맵 에셋 ×2(3200×3200 월드) · 구역별 충돌/워크 영역
 ##  - 2x 도트 몬스터 스프라이트(64×64 논리 격자, 128×128 PNG) — 5종 슬라임 서식지/형태 차이
 ##  - 구역별 몬스터 구성 · 난이도 차등(초록 → 뿔·독 → 날개 + 네임드 왕슬라임)
 ##  - 몬스터 배회 · 피격 어그로 · 반격 · 리스폰
@@ -19,7 +19,7 @@ extends SceneTree
 ##  - 시안 필드 포탈로 서식지 1→2→3→2→1 이동 · 도착 포탈 앞 스폰 · 상태 유지 · 마을 귀환(포탈/기절)
 
 const VIEWPORT_SIZE := Vector2i(720, 1280)
-const HUNT_SCALE := 1600.0 / 533.0
+const HUNT_SCALE := 3200.0 / 533.0
 const ENEMY_RING := Color(1.0, 0.3, 0.3, 1.0)
 const PORTAL_RING := Color(0.32, 0.9, 1.0, 1.0)
 const SLIME_SPRITES := {
@@ -152,7 +152,7 @@ func _check_tappable(control: Control, name: String) -> void:
 
 
 func _actor_screen_pos(actor: Node) -> Vector2:
-	var hit_offset := Vector2(0.0, -76.0) if actor.is_portal else Vector2(0.0, -56.0)
+	var hit_offset: Vector2 = actor.hit_center() - actor.global_position
 	return actor.get_global_transform_with_canvas() * hit_offset
 
 
@@ -202,6 +202,9 @@ func _freeze_monsters(hunting: Node, keep: Array = []) -> void:
 func _step(hunting: Node, delta: float, times: int = 1) -> void:
 	for i in range(times):
 		hunting._process(delta)
+		var fx = hunting.fx_layer()
+		if fx != null:
+			fx._process(delta)
 
 
 func _inventory_count(gs: Node, item_id: String) -> int:
@@ -404,6 +407,18 @@ func _enter_region_from_town(town_node: Node, region_id: String) -> Node:
 	return scene
 
 
+## 지정 구역의 새 HuntingGround 씬을 바로 연다(멀티터치 · 직업별 공격 테스트용).
+func _open_hunting_fresh(gs: Node, zone: int) -> Node:
+	gs.hunting_zone = zone
+	gs.hunting_prev_zone = 0
+	change_scene_to_file("res://scenes/HuntingGround.tscn")
+	await _wait(5)
+	var scene: Node = current_scene
+	if scene != null:
+		scene.set_process(false)
+	return scene
+
+
 func _run() -> void:
 	await _wait(2)
 	root.size = VIEWPORT_SIZE
@@ -598,11 +613,12 @@ func _run() -> void:
 	# =====================================================================
 	check(hunting.zone_id() == 1 and hunting.zone_name() == "슬라임 서식지 1", "Zone 1 is 슬라임 서식지 1")
 	var map_sprite: Sprite2D = hunting.get_node_or_null("MapSprite") as Sprite2D
-	check(map_sprite != null and map_sprite.texture != null and map_sprite.texture.get_size() == Vector2(1600.0, 1600.0), "Zone 1 map sprite is 1600x1600")
+	check(map_sprite != null and map_sprite.texture != null and map_sprite.texture.get_size() == Vector2(1600.0, 1600.0), "Zone 1 map PNG is 1600x1600")
+	check(map_sprite != null and map_sprite.scale == Vector2(2.0, 2.0) and map_sprite.texture.get_size() * map_sprite.scale == Vector2(3200.0, 3200.0), "Zone 1 map is scaled 2x NEAREST to a 3200x3200 world (scale %s)" % (str(map_sprite.scale) if map_sprite != null else "<null>"))
 	check(map_sprite.texture.resource_path.ends_with("hunting_field_1.png"), "Zone 1 uses hunting_field_1.png (%s)" % map_sprite.texture.resource_path)
 	check(map_sprite.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST, "MapSprite uses NEAREST")
 	var camera: Camera2D = hunting.get_node_or_null("Camera2D") as Camera2D
-	check(camera != null and camera.limit_right == 1600 and camera.limit_bottom == 1600 and camera.enabled, "Camera2D clamped to 1600x1600")
+	check(camera != null and camera.limit_right == 3200 and camera.limit_bottom == 3200 and camera.enabled, "Camera2D clamped to 3200x3200")
 	check(hunting.is_walkable(_L(266, 420)), "South clearing (portal spawn) is walkable")
 	check(not hunting.is_walkable(_L(266, 250)), "Pond center is blocked")
 	check(not hunting.is_walkable(_L(20, 20)), "Outer forest border is blocked")
@@ -622,7 +638,7 @@ func _run() -> void:
 	check(portal_town != null and portal_town.is_portal and portal_town.actor_name == "귀환 포탈 → 마을" and portal_town.roleplate_text() == "[귀환 포탈]", "Zone 1 return portal labelled 귀환 포탈 → 마을")
 	check(portal_2 != null and portal_2.is_portal and portal_2.actor_name == "포탈 → 슬라임 서식지 2" and portal_2.roleplate_text() == "[필드 포탈]", "Zone 1 field portal labelled 포탈 → 슬라임 서식지 2")
 	check(portal_town.default_target_ring_color() == PORTAL_RING and portal_2.default_target_ring_color() == PORTAL_RING, "Hunting portals use the cyan ring color")
-	check(player.position.distance_to(portal_town.position) <= 140.0, "Player spawns beside the town-return portal (dist %.0f)" % player.position.distance_to(portal_town.position))
+	check(player.position.distance_to(portal_town.position) <= 180.0, "Player spawns beside the town-return portal (dist %.0f)" % player.position.distance_to(portal_town.position))
 
 	# HUD
 	var player_name_label: Label = _find(hunting, "PlayerNameLabel") as Label
@@ -672,7 +688,7 @@ func _run() -> void:
 		check(m.monster_state == "alive" and m.monster_hp == 42 and m.monster_max_hp == 42, "%s has 42/42 HP" % m.actor_name)
 		check(hunting.is_walkable(m.position), "%s spawns on a walkable tile" % m.actor_name)
 		check(m.default_target_ring_color() == ENEMY_RING, "Monster target ring is reserved red (1.0, 0.3, 0.3)")
-		check(not m.monster_named and m.monster_scale == 1.0, "Zone 1 slimes are basic un-named monsters")
+		check(not m.monster_named and is_equal_approx(m.monster_scale, 0.7), "Zone 1 slimes are basic un-named monsters drawn at 0.7x (got %.2f)" % m.monster_scale)
 	check(all_green, "Zone 1 spawns only 기본 초록 슬라임")
 	check(hunting.SPECIES["slime_green"]["level"] == 2 and hunting.SPECIES["slime_green"]["exp"] == 22 and hunting.SPECIES["slime_green"]["gold"] == 10, "초록 슬라임: Lv.2 · EXP 22 · 10 G")
 	check(hunting.SPECIES["slime_horn"]["level"] > hunting.SPECIES["slime_green"]["level"] and hunting.SPECIES["slime_horn"]["max_hp"] > hunting.SPECIES["slime_green"]["max_hp"], "뿔 슬라임 is stronger than 초록 슬라임")
@@ -809,7 +825,7 @@ func _run() -> void:
 	var start_dist: float = player.position.distance_to(mob.position)
 	_step(hunting, 0.05, 30)
 	var end_dist: float = player.position.distance_to(mob.position)
-	check(end_dist < start_dist and end_dist <= 132.0 + 1.0, "Auto-approach walks into attack range (%.0f → %.0f)" % [start_dist, end_dist])
+	check(end_dist < start_dist and end_dist <= 125.0 + 1.0, "Auto-approach walks into melee attack range 125px (%.0f → %.0f)" % [start_dist, end_dist])
 	check(mob.monster_hp < hp_before_button, "[공격] auto-approach attacks once in range (hp %d)" % mob.monster_hp)
 	check(not hunting.is_auto_approaching(), "Auto-approach ends after the attack")
 	hunting._player_attack_cd = 0.0
@@ -1081,7 +1097,7 @@ func _run() -> void:
 	var p2_to = hunting.monster_portal("to_zone_3")
 	check(p2_from != null and p2_from.actor_name == "포탈 → 슬라임 서식지 1", "Zone 2 has portal back to 슬라임 서식지 1")
 	check(p2_to != null and p2_to.actor_name == "포탈 → 슬라임 서식지 3", "Zone 2 has portal to 슬라임 서식지 3")
-	check(hunting.player_actor().position.distance_to(p2_from.position) <= 140.0, "Arriving from zone 1 spawns beside the portal back to zone 1 (dist %.0f)" % hunting.player_actor().position.distance_to(p2_from.position))
+	check(hunting.player_actor().position.distance_to(p2_from.position) <= 180.0, "Arriving from zone 1 spawns beside the portal back to zone 1 (dist %.0f)" % hunting.player_actor().position.distance_to(p2_from.position))
 	check(hunting.is_walkable(hunting.player_actor().position), "Zone 2 arrival spawn is walkable")
 	# 충돌: 다리 워커블 · 독 웅덩이 블록 · 물 비워커블
 	check(hunting.is_walkable(_L(235, 335)), "Zone 2 wooden bridge A–B is walkable")
@@ -1126,7 +1142,7 @@ func _run() -> void:
 	var p3_town = hunting.monster_portal("to_town")
 	check(p3_from != null and p3_from.actor_name == "포탈 → 슬라임 서식지 2", "Zone 3 has portal back to 슬라임 서식지 2")
 	check(p3_town != null and p3_town.actor_name == "귀환 포탈 → 마을" and p3_town.roleplate_text() == "[귀환 포탈]", "Zone 3 has a return portal to 마을")
-	check(hunting.player_actor().position.distance_to(p3_from.position) <= 140.0, "Arriving from zone 2 spawns beside the portal back to zone 2")
+	check(hunting.player_actor().position.distance_to(p3_from.position) <= 180.0, "Arriving from zone 2 spawns beside the portal back to zone 2")
 	check(hunting.is_walkable(hunting.player_actor().position), "Zone 3 arrival spawn is walkable")
 	check(not hunting.is_walkable(_L(267, 252)), "Zone 3 giant lake center is blocked")
 	check(hunting.is_walkable(_L(400, 400)) and hunting.is_walkable(_L(115, 230)) and hunting.is_walkable(_L(267, 110)), "Zone 3 ring floor is walkable")
@@ -1144,15 +1160,15 @@ func _run() -> void:
 	check(z3_kings.size() == 1, "Zone 3 has exactly 1 named king slime")
 	var king = z3_kings[0]
 	check(king.actor_name == "왕슬라임" and king.monster_named and king.is_monster and king.monster_type_id == "slime_king", "Named monster is 왕슬라임")
-	check(king.monster_max_hp == 320 and king.monster_hp == 320 and king.monster_scale == 1.55, "왕슬라임: 320 HP · bigger scale 1.55")
+	check(king.monster_max_hp == 320 and king.monster_hp == 320 and is_equal_approx(king.monster_scale, 1.55 * 0.7), "왕슬라임: 320 HP · bigger scale 1.55×0.7=1.085 (got %.3f)" % king.monster_scale)
 	check(king.default_target_ring_color() == ENEMY_RING and king.is_targetable(), "왕슬라임 still uses the red enemy target ring")
 	check(king.position.distance_to(_L(266, 122)) <= 8.0, "왕슬라임 guards the inner north shore of the underground lake")
 	check(hunting.is_walkable(king.position), "왕슬라임 spawn is walkable")
 	var wing_hp_ok: bool = true
 	for m in hunting.monster_actors():
-		if m.monster_type_id == "slime_wing" and (m.monster_max_hp != 156 or m.monster_scale <= 1.0):
+		if m.monster_type_id == "slime_wing" and (m.monster_max_hp != 156 or m.monster_scale <= 0.7):
 			wing_hp_ok = false
-	check(wing_hp_ok, "날개 슬라임 are 진화 2 monsters (156 HP, larger scale)")
+	check(wing_hp_ok, "날개 슬라임 are 진화 2 monsters (156 HP, larger than 0.7x basic)")
 	check(_state_snapshot(gs) == snap_before_travel, "HP/EXP/gold/inventory/codex are preserved across the 2→3 portal")
 
 	# 네임드 왕슬라임 처치 — 큰 보상 + 확정 특별 드랍 + 20초 리스폰
@@ -1194,7 +1210,7 @@ func _run() -> void:
 	hunting.set_process(false)
 	check(gs.hunting_prev_zone == 3 and gs.hunting_zone == 2, "Zone state after 3→2 (zone=2 prev=3)")
 	var p2_from_again = hunting.monster_portal("to_zone_1")
-	check(hunting.player_actor().position.distance_to(hunting.monster_portal("to_zone_3").position) <= 160.0, "Arriving from zone 3 spawns beside the zone-3 portal in zone 2")
+	check(hunting.player_actor().position.distance_to(hunting.monster_portal("to_zone_3").position) <= 190.0, "Arriving from zone 3 spawns beside the zone-3 portal in zone 2")
 	check(_state_snapshot(gs) == snap_after_king, "HP/EXP/gold/inventory/codex are preserved across the 3→2 portal")
 	# 2 → 1
 	hunting.clear_target()
@@ -1207,7 +1223,7 @@ func _run() -> void:
 	check(hunting != null and hunting.name == "HuntingGround" and hunting.zone_id() == 1, "Portal 2→1 returns to 슬라임 서식지 1")
 	hunting.set_process(false)
 	check(gs.hunting_prev_zone == 2 and gs.hunting_zone == 1, "Zone state after 2→1 (zone=1 prev=2)")
-	check(hunting.player_actor().position.distance_to(hunting.monster_portal("to_zone_2").position) <= 140.0, "Arriving from zone 2 spawns beside the zone-2 portal in zone 1")
+	check(hunting.player_actor().position.distance_to(hunting.monster_portal("to_zone_2").position) <= 180.0, "Arriving from zone 2 spawns beside the zone-2 portal in zone 1")
 	check(_state_snapshot(gs) == snap_after_king, "HP/EXP/gold/inventory/codex are preserved across the 2→1 portal")
 	# 서식지 1 → 마을 귀환 포탈
 	var p1_town = hunting.monster_portal("to_town")
@@ -1241,7 +1257,7 @@ func _run() -> void:
 	hunting = current_scene
 	check(hunting != null and hunting.name == "HuntingGround" and hunting.zone_id() == 1 and gs.hunting_prev_zone == 0, "Re-entering 슬라임 서식지 from the field map always starts at 서식지 1")
 	hunting.set_process(false)
-	check(hunting.player_actor().position.distance_to(hunting.monster_portal("to_town").position) <= 140.0, "Re-entry spawns beside the town-return portal")
+	check(hunting.player_actor().position.distance_to(hunting.monster_portal("to_town").position) <= 180.0, "Re-entry spawns beside the town-return portal")
 	check(_state_snapshot(gs) == snap_after_king, "State is preserved after leaving and re-entering the habitat")
 
 	# =====================================================================
@@ -1288,14 +1304,14 @@ func _run() -> void:
 	var pig1_next = pig1.monster_portal("to_zone_5")
 	check(pig1_town != null and pig1_town.actor_name == "귀환 포탈 → 마을" and pig1_town.roleplate_text() == "[귀환 포탈]", "돼지 서식지 1 has 귀환 포탈 → 마을")
 	check(pig1_next != null and pig1_next.actor_name == "포탈 → 돼지 서식지 2" and pig1_next.roleplate_text() == "[필드 포탈]", "돼지 서식지 1 has 포탈 → 돼지 서식지 2")
-	check(pig1.player_actor().position.distance_to(pig1_town.position) <= 140.0, "Entering 돼지 서식지 1 spawns beside the town-return portal")
+	check(pig1.player_actor().position.distance_to(pig1_town.position) <= 180.0, "Entering 돼지 서식지 1 spawns beside the town-return portal")
 	var pig1_mobs: Array = pig1.monster_actors()
 	check(pig1_mobs.size() == 7, "돼지 서식지 1 spawns 7 monsters (got %d)" % pig1_mobs.size())
 	var pig1_all_basic: bool = true
 	for m in pig1_mobs:
-		if m.monster_type_id != "pig_pink" or m.actor_name != "분홍 돼지" or m.monster_max_hp != 150 or m.monster_named or m.monster_scale != 1.0 or not pig1.is_walkable(m.position):
+		if m.monster_type_id != "pig_pink" or m.actor_name != "분홍 돼지" or m.monster_max_hp != 150 or m.monster_named or not is_equal_approx(m.monster_scale, 0.7) or not pig1.is_walkable(m.position):
 			pig1_all_basic = false
-	check(pig1_all_basic, "돼지 서식지 1 spawns only basic 분홍 돼지 (Lv.12 · 150 HP · scale 1.0)")
+	check(pig1_all_basic, "돼지 서식지 1 spawns only basic 분홍 돼지 (Lv.12 · 150 HP · scale 0.7)")
 	check(pig1.SPECIES["pig_pink"]["level"] == 12 and pig1.SPECIES["pig_spotted"]["level"] == 14 and pig1.SPECIES["pig_armor"]["level"] == 17 and pig1.SPECIES["pig_king"]["level"] == 19, "Pig line levels: 12 → 14 → 17 → named 19")
 	check(pig1.SPECIES["pig_king"]["named"] == true and pig1.SPECIES["pig_king"]["max_hp"] == 700 and pig1.SPECIES["pig_king"]["exp"] == 650 and pig1.SPECIES["pig_king"]["gold"] == 450 and pig1.SPECIES["pig_king"]["scale"] == 1.55, "Named 황금 돼지: 700 HP · 650 EXP · 450 G · scale 1.55")
 	# 돼지 기본 몹 처치 — EXP/골드/도감/로그
@@ -1339,7 +1355,7 @@ func _run() -> void:
 	var pig2_from = pig2.monster_portal("to_zone_4")
 	var pig2_to = pig2.monster_portal("to_zone_6")
 	check(pig2_from != null and pig2_from.actor_name == "포탈 → 돼지 서식지 1" and pig2_to != null and pig2_to.actor_name == "포탈 → 돼지 서식지 3", "돼지 서식지 2 portals lead to 1 and 3")
-	check(pig2.player_actor().position.distance_to(pig2_from.position) <= 140.0 and pig2.is_walkable(pig2.player_actor().position), "Arriving from 돼지 1 spawns beside the portal back to 돼지 1")
+	check(pig2.player_actor().position.distance_to(pig2_from.position) <= 180.0 and pig2.is_walkable(pig2.player_actor().position), "Arriving from 돼지 1 spawns beside the portal back to 돼지 1")
 	check(pig2.blocked_rects().size() == 3, "돼지 서식지 2 has 3 block rects (mud bath · field · shed)")
 	check(not pig2.is_walkable(_L(267, 235)) and not pig2.is_walkable(_L(130, 388)) and not pig2.is_walkable(_L(414, 218)) and pig2.is_walkable(_L(267, 430)), "돼지 서식지 2 collisions match mud bath · fenced field · shed")
 	var pig2_types: Dictionary = {}
@@ -1380,7 +1396,7 @@ func _run() -> void:
 	var pig3_from = pig3.monster_portal("to_zone_5")
 	var pig3_town = pig3.monster_portal("to_town")
 	check(pig3_from != null and pig3_from.actor_name == "포탈 → 돼지 서식지 2" and pig3_town != null and pig3_town.actor_name == "귀환 포탈 → 마을", "돼지 서식지 3 has portals to 2 and 마을")
-	check(pig3.player_actor().position.distance_to(pig3_from.position) <= 140.0, "Arriving from 돼지 2 spawns beside the portal back to 돼지 2")
+	check(pig3.player_actor().position.distance_to(pig3_from.position) <= 180.0, "Arriving from 돼지 2 spawns beside the portal back to 돼지 2")
 	check(pig3.blocked_rects().size() == 3 and not pig3.is_walkable(_L(266, 250)) and not pig3.is_walkable(_L(102, 379)) and not pig3.is_walkable(_L(421, 103)), "돼지 서식지 3 collisions match royal pavilion · trough · hay tower")
 	check(pig3.is_walkable(_L(115, 240)) and pig3.is_walkable(_L(420, 240)) and pig3.is_walkable(_L(266, 400)), "돼지 서식지 3 ring around the pavilion is walkable")
 	var pig3_armor: int = 0
@@ -1392,7 +1408,7 @@ func _run() -> void:
 			pig3_kings.append(m)
 	check(pig3.monster_actors().size() == 7 and pig3_armor == 6 and pig3_kings.size() == 1, "돼지 서식지 3 spawns 6 흙갑옷 돼지 + 1 named 황금 돼지")
 	var pig_king = pig3_kings[0]
-	check(pig_king.actor_name == "황금 돼지" and pig_king.monster_named and pig_king.monster_type_id == "pig_king" and pig_king.monster_scale == 1.55, "Named pig is 황금 돼지 with scale 1.55")
+	check(pig_king.actor_name == "황금 돼지" and pig_king.monster_named and pig_king.monster_type_id == "pig_king" and is_equal_approx(pig_king.monster_scale, 1.55 * 0.7), "Named pig is 황금 돼지 with scale 1.55×0.7")
 	check(pig_king.monster_max_hp == 700 and pig_king.monster_hp == 700 and pig_king.position.distance_to(_L(266, 122)) <= 8.0 and pig3.is_walkable(pig_king.position), "황금 돼지 guards the north royal yard with 700 HP")
 	check(_state_snapshot(gs) == snap_pig_zone2, "HP/EXP/gold/inventory/codex persist across 돼지 2→3")
 	# 네임드 황금 돼지 처치
@@ -1418,16 +1434,16 @@ func _run() -> void:
 	check(town_pig != null and town_pig.name == "Town" and gs.hunting_zone == 1 and gs.hunting_prev_zone == 0, "돼지 서식지 3 귀환 포탈 returns to Town and resets hunting zone")
 	check(_state_snapshot(gs) == snap_pig_after, "State persists across 돼지 3→마을")
 	var pig_reentry: Node = await _enter_region_from_town(town_pig, "pig")
-	check(pig_reentry != null and pig_reentry.zone_id() == 4 and gs.hunting_prev_zone == 0 and pig_reentry.player_actor().position.distance_to(pig_reentry.monster_portal("to_town").position) <= 140.0, "Re-entering 돼지 서식지 from the field map always starts at 서식지 1")
+	check(pig_reentry != null and pig_reentry.zone_id() == 4 and gs.hunting_prev_zone == 0 and pig_reentry.player_actor().position.distance_to(pig_reentry.monster_portal("to_town").position) <= 180.0, "Re-entering 돼지 서식지 from the field map always starts at 서식지 1")
 	# 4→5→6→5→4 왕복과 상태 유지
 	var pig_p2: Node = await _take_portal(pig_reentry, "to_zone_5")
 	check(pig_p2 != null and pig_p2.zone_id() == 5 and gs.hunting_prev_zone == 4 and _state_snapshot(gs) == snap_pig_after, "돼지 4→5 roundtrip keeps state")
 	var pig_p3: Node = await _take_portal(pig_p2, "to_zone_6")
 	check(pig_p3 != null and pig_p3.zone_id() == 6 and gs.hunting_prev_zone == 5 and _state_snapshot(gs) == snap_pig_after, "돼지 5→6 roundtrip keeps state")
 	var pig_back5: Node = await _take_portal(pig_p3, "to_zone_5")
-	check(pig_back5 != null and pig_back5.zone_id() == 5 and gs.hunting_prev_zone == 6 and pig_back5.player_actor().position.distance_to(pig_back5.monster_portal("to_zone_6").position) <= 160.0 and _state_snapshot(gs) == snap_pig_after, "돼지 6→5 returns and spawns beside the zone-6 portal")
+	check(pig_back5 != null and pig_back5.zone_id() == 5 and gs.hunting_prev_zone == 6 and pig_back5.player_actor().position.distance_to(pig_back5.monster_portal("to_zone_6").position) <= 190.0 and _state_snapshot(gs) == snap_pig_after, "돼지 6→5 returns and spawns beside the zone-6 portal")
 	var pig_back4: Node = await _take_portal(pig_back5, "to_zone_4")
-	check(pig_back4 != null and pig_back4.zone_id() == 4 and gs.hunting_prev_zone == 5 and pig_back4.player_actor().position.distance_to(pig_back4.monster_portal("to_zone_5").position) <= 140.0 and _state_snapshot(gs) == snap_pig_after, "돼지 5→4 returns and spawns beside the zone-5 portal")
+	check(pig_back4 != null and pig_back4.zone_id() == 4 and gs.hunting_prev_zone == 5 and pig_back4.player_actor().position.distance_to(pig_back4.monster_portal("to_zone_5").position) <= 180.0 and _state_snapshot(gs) == snap_pig_after, "돼지 5→4 returns and spawns beside the zone-5 portal")
 	var town_pig2: Node = await _take_portal(pig_back4, "to_town")
 	check(town_pig2 != null and town_pig2.name == "Town" and gs.hunting_zone == 1 and gs.hunting_prev_zone == 0 and _state_snapshot(gs) == snap_pig_after, "돼지 서식지 1 귀환 포탈 returns to Town and preserves state")
 
@@ -1446,7 +1462,7 @@ func _run() -> void:
 	var boar1_town = boar1.monster_portal("to_town")
 	var boar1_next = boar1.monster_portal("to_zone_8")
 	check(boar1_town != null and boar1_town.actor_name == "귀환 포탈 → 마을" and boar1_next != null and boar1_next.actor_name == "포탈 → 멧돼지 서식지 2", "멧돼지 서식지 1 portals lead to 마을 and 멧돼지 서식지 2")
-	check(boar1.player_actor().position.distance_to(boar1_town.position) <= 140.0, "Entering 멧돼지 서식지 1 spawns beside the town-return portal")
+	check(boar1.player_actor().position.distance_to(boar1_town.position) <= 180.0, "Entering 멧돼지 서식지 1 spawns beside the town-return portal")
 	check(boar1.blocked_rects().size() == 3 and not boar1.is_walkable(_L(250, 240)) and not boar1.is_walkable(_L(420, 384)) and not boar1.is_walkable(_L(108, 408)) and not boar1.is_walkable(_L(20, 20)), "멧돼지 서식지 1 collisions match dry mound · rockpile · puddle · border")
 	var boar1_mobs: Array = boar1.monster_actors()
 	var boar1_all_basic: bool = true
@@ -1494,7 +1510,7 @@ func _run() -> void:
 	var boar2_from = boar2.monster_portal("to_zone_7")
 	var boar2_to = boar2.monster_portal("to_zone_9")
 	check(boar2_from != null and boar2_from.actor_name == "포탈 → 멧돼지 서식지 1" and boar2_to != null and boar2_to.actor_name == "포탈 → 멧돼지 서식지 3", "멧돼지 서식지 2 portals lead to 1 and 3")
-	check(boar2.player_actor().position.distance_to(boar2_from.position) <= 140.0 and boar2.is_walkable(boar2.player_actor().position), "Arriving from 멧돼지 1 spawns beside the portal back to 멧돼지 1")
+	check(boar2.player_actor().position.distance_to(boar2_from.position) <= 180.0 and boar2.is_walkable(boar2.player_actor().position), "Arriving from 멧돼지 1 spawns beside the portal back to 멧돼지 1")
 	check(boar2.blocked_rects().size() == 3 and not boar2.is_walkable(_L(267, 235)) and not boar2.is_walkable(_L(130, 378)) and not boar2.is_walkable(_L(427, 98)) and boar2.is_walkable(_L(267, 430)), "멧돼지 서식지 2 collisions match canyon ridge · thorns · NE boulder")
 	var boar2_types: Dictionary = {}
 	for m in boar2.monster_actors():
@@ -1529,7 +1545,7 @@ func _run() -> void:
 	var boar3_from = boar3.monster_portal("to_zone_8")
 	var boar3_town = boar3.monster_portal("to_town")
 	check(boar3_from != null and boar3_from.actor_name == "포탈 → 멧돼지 서식지 2" and boar3_town != null and boar3_town.actor_name == "귀환 포탈 → 마을", "멧돼지 서식지 3 has portals to 2 and 마을")
-	check(boar3.player_actor().position.distance_to(boar3_from.position) <= 140.0, "Arriving from 멧돼지 2 spawns beside the portal back to 멧돼지 2")
+	check(boar3.player_actor().position.distance_to(boar3_from.position) <= 180.0, "Arriving from 멧돼지 2 spawns beside the portal back to 멧돼지 2")
 	check(boar3.blocked_rects().size() == 3 and not boar3.is_walkable(_L(266, 250)) and not boar3.is_walkable(_L(96, 396)) and not boar3.is_walkable(_L(422, 104)) and boar3.is_walkable(_L(115, 240)), "멧돼지 서식지 3 collisions match swamp den · SW rock · NE roots")
 	var boar3_armor: int = 0
 	var boar3_kings: Array = []
@@ -1540,7 +1556,7 @@ func _run() -> void:
 			boar3_kings.append(m)
 	check(boar3.monster_actors().size() == 7 and boar3_armor == 6 and boar3_kings.size() == 1, "멧돼지 서식지 3 spawns 6 철갑 멧돼지 + 1 named 대왕 멧돼지")
 	var boar_king = boar3_kings[0]
-	check(boar_king.actor_name == "대왕 멧돼지" and boar_king.monster_named and boar_king.monster_type_id == "boar_king" and boar_king.monster_scale == 1.55, "Named boar is 대왕 멧돼지 with scale 1.55")
+	check(boar_king.actor_name == "대왕 멧돼지" and boar_king.monster_named and boar_king.monster_type_id == "boar_king" and is_equal_approx(boar_king.monster_scale, 1.55 * 0.7), "Named boar is 대왕 멧돼지 with scale 1.55×0.7")
 	check(boar_king.monster_max_hp == 1300 and boar_king.monster_hp == 1300 and boar_king.position.distance_to(_L(266, 122)) <= 8.0 and boar3.is_walkable(boar_king.position), "대왕 멧돼지 guards the northern den with 1300 HP")
 	check(_state_snapshot(gs) == snap_boar_zone2, "HP/EXP/gold/inventory/codex persist across 멧돼지 2→3")
 	# 네임드 대왕 멧돼지 처치
@@ -1565,15 +1581,15 @@ func _run() -> void:
 	var town_boar: Node = await _take_portal(boar3, "to_town")
 	check(town_boar != null and town_boar.name == "Town" and gs.hunting_zone == 1 and gs.hunting_prev_zone == 0 and _state_snapshot(gs) == snap_boar_after, "멧돼지 서식지 3 귀환 포탈 returns to Town and preserves state")
 	var boar_reentry: Node = await _enter_region_from_town(town_boar, "boar")
-	check(boar_reentry != null and boar_reentry.zone_id() == 7 and gs.hunting_prev_zone == 0 and boar_reentry.player_actor().position.distance_to(boar_reentry.monster_portal("to_town").position) <= 140.0, "Re-entering 멧돼지 서식지 from the field map always starts at 서식지 1")
+	check(boar_reentry != null and boar_reentry.zone_id() == 7 and gs.hunting_prev_zone == 0 and boar_reentry.player_actor().position.distance_to(boar_reentry.monster_portal("to_town").position) <= 180.0, "Re-entering 멧돼지 서식지 from the field map always starts at 서식지 1")
 	var boar_r2: Node = await _take_portal(boar_reentry, "to_zone_8")
 	check(boar_r2 != null and boar_r2.zone_id() == 8 and gs.hunting_prev_zone == 7 and _state_snapshot(gs) == snap_boar_after, "멧돼지 7→8 roundtrip keeps state")
 	var boar_r3: Node = await _take_portal(boar_r2, "to_zone_9")
 	check(boar_r3 != null and boar_r3.zone_id() == 9 and gs.hunting_prev_zone == 8 and _state_snapshot(gs) == snap_boar_after, "멧돼지 8→9 roundtrip keeps state")
 	var boar_r8: Node = await _take_portal(boar_r3, "to_zone_8")
-	check(boar_r8 != null and boar_r8.zone_id() == 8 and gs.hunting_prev_zone == 9 and boar_r8.player_actor().position.distance_to(boar_r8.monster_portal("to_zone_9").position) <= 160.0 and _state_snapshot(gs) == snap_boar_after, "멧돼지 9→8 returns and spawns beside the zone-9 portal")
+	check(boar_r8 != null and boar_r8.zone_id() == 8 and gs.hunting_prev_zone == 9 and boar_r8.player_actor().position.distance_to(boar_r8.monster_portal("to_zone_9").position) <= 190.0 and _state_snapshot(gs) == snap_boar_after, "멧돼지 9→8 returns and spawns beside the zone-9 portal")
 	var boar_r7: Node = await _take_portal(boar_r8, "to_zone_7")
-	check(boar_r7 != null and boar_r7.zone_id() == 7 and gs.hunting_prev_zone == 8 and boar_r7.player_actor().position.distance_to(boar_r7.monster_portal("to_zone_8").position) <= 140.0 and _state_snapshot(gs) == snap_boar_after, "멧돼지 8→7 returns and spawns beside the zone-8 portal")
+	check(boar_r7 != null and boar_r7.zone_id() == 7 and gs.hunting_prev_zone == 8 and boar_r7.player_actor().position.distance_to(boar_r7.monster_portal("to_zone_8").position) <= 180.0 and _state_snapshot(gs) == snap_boar_after, "멧돼지 8→7 returns and spawns beside the zone-8 portal")
 	var town_boar2: Node = await _take_portal(boar_r7, "to_town")
 	check(town_boar2 != null and town_boar2.name == "Town" and _state_snapshot(gs) == snap_boar_after, "멧돼지 서식지 1 귀환 포탈 returns to Town and preserves state")
 
@@ -1596,6 +1612,213 @@ func _run() -> void:
 		check(codex_counts_ok, "Unified codex shows kill counts for slime, pig and boar regions together")
 	else:
 		check(false, "Could re-enter slime habitat to open the unified codex")
+
+	# =====================================================================
+	# 15) 멀티터치(사냥터) · 직업별 원거리 공격/공격속도/공격모션 · 0.7× 스케일
+	# =====================================================================
+	# --- 15-a) 조이스틱을 잡은 채 둘째 손가락으로 공격/타겟/자동사냥/메뉴/포탈 ---
+	gs.enter_game(0)
+	var mt: Node = await _open_hunting_fresh(gs, 1)
+	check(mt != null and mt.name == "HuntingGround", "Fresh HuntingGround opened for multi-touch checks")
+	mt.set_process(false)
+	var mt_joystick = _find(mt, "Joystick")
+	var mt_attack: Button = _find(mt, "AttackButton") as Button
+	var mt_target: Button = _find(mt, "TargetButton") as Button
+	var mt_auto: Button = _find(mt, "AutoHuntButton") as Button
+	var mt_menu: Button = _find(mt, "MenuButton") as Button
+	var mt_player = mt.player_actor()
+	_freeze_monsters(mt, [])
+	var mt_stick_origin := Vector2(150.0, 920.0)
+	var mt_stick_drag := Vector2(210.0, 920.0)
+	_touch_down(0, mt_stick_origin)
+	await _wait(2)
+	_touch_drag(0, mt_stick_drag, Vector2(60.0, 0.0))
+	await _wait(2)
+	check(mt_joystick.active and mt_joystick._touch_index == 0 and mt_joystick.direction == Vector2(1, 0), "Hunting joystick is held by finger 0 (direction right)")
+	var mt_pos0: Vector2 = mt_player.position
+	mt.set_process(true)
+	await _wait(3)
+	mt.set_process(false)
+	check(mt_player.position.x > mt_pos0.x, "Holding the joystick walks the player in the hunting ground")
+	# 🎯 타겟 — 둘째 손가락
+	var tgt_center: Vector2 = mt_target.get_global_rect().get_center()
+	_touch_down(1, tgt_center)
+	await _wait(2)
+	_touch_up(1, tgt_center)
+	await _wait(2)
+	check(mt.target_actor() != null and mt.target_actor().is_targeted, "Second-finger tap on 🎯 타겟 selects a monster while the joystick is held")
+	check(mt_joystick.active and mt_joystick._touch_index == 0 and mt_joystick.direction == Vector2(1, 0), "Joystick stays held after the second-finger 타겟 tap")
+	# 🤖 자동사냥 — 둘째 손가락 토글
+	var auto_center: Vector2 = mt_auto.get_global_rect().get_center()
+	_touch_down(1, auto_center)
+	await _wait(2)
+	_touch_up(1, auto_center)
+	await _wait(2)
+	check(mt.is_auto_hunting(), "Second-finger tap on 🤖 자동사냥 toggles it ON while the joystick is held")
+	_touch_down(1, auto_center)
+	await _wait(2)
+	_touch_up(1, auto_center)
+	await _wait(2)
+	check(not mt.is_auto_hunting(), "Second-finger tap on 🤖 자동사냥 toggles it OFF again")
+	# ⚔️ 공격 — 근접 사거리에 둔 몬스터를 둘째 손가락으로 공격
+	var mt_mob = mt.monster_actors()[0]
+	_freeze_monsters(mt, [mt_mob])
+	mt_mob.monster_max_hp = 500
+	mt_mob.monster_hp = 500
+	mt_mob.monster_aggro = 0.0
+	mt_player.position = _L(150, 420)
+	mt_mob.position = (mt_player.position + Vector2(80.0, 0.0)).round()
+	mt.clear_target()
+	mt._player_attack_cd = 0.0
+	mt._update_camera()
+	await _wait(2)
+	var atk_center: Vector2 = mt_attack.get_global_rect().get_center()
+	_touch_down(1, atk_center)
+	await _wait(2)
+	_touch_up(1, atk_center)
+	await _wait(2)
+	check(mt.target_actor() == mt_mob and mt_mob.monster_hp < 500, "Second-finger tap on ⚔️ 공격 attacks the nearest monster while the joystick is held")
+	check(mt_player.is_attack_motion_active() and mt_player.attack_motion_style() == "melee", "Warrior attack starts the melee sword-swing motion")
+	check(is_equal_approx(mt._player_attack_cd, 1.0 / 1.2) and is_equal_approx(mt.player_attack_aps(), 1.2) and mt.player_attack_range() == 125.0, "Warrior APS 1.2 -> cooldown ~0.833s, melee range 125px")
+	check(is_equal_approx(mt._player_attack_cd, 0.833333) and mt._player_attack_cd > 0.8 and mt._player_attack_cd < 0.86, "Warrior attack cooldown is ~0.833s (%.3f)" % mt._player_attack_cd)
+	# ☰ 메뉴 — 둘째 손가락으로 열면 잡고 있던 조이스틱이 해제된다
+	var menu_center: Vector2 = mt_menu.get_global_rect().get_center()
+	_touch_down(1, menu_center)
+	await _wait(2)
+	_touch_up(1, menu_center)
+	await _wait(2)
+	check((_find(mt, "MenuModal") as Control).visible, "Second-finger tap on ☰ 메뉴 opens the menu while the joystick is held")
+	check(not mt_joystick.active, "Opening the menu resets the held joystick")
+	_touch_up(0, mt_stick_drag)
+	await _wait(2)
+	await _tap_control(_find(mt, "MenuCloseButton") as Control)
+	# 포탈 — 조이스틱으로 이동 중 둘째 손가락으로 사거리 안 포탈을 탭하면 바로 다음 맵으로 이동
+	var mt_portal = mt.monster_portal("to_zone_2")
+	check(mt_portal != null, "Zone 1 field portal exists for the multi-touch portal tap")
+	mt.clear_target()
+	mt_player.position = (mt_portal.position + Vector2(0.0, 140.0)).round()
+	mt_player.set_walking(false)
+	mt._update_camera()
+	await _wait(3)
+	_touch_down(0, mt_stick_origin)
+	await _wait(2)
+	_touch_drag(0, mt_stick_drag, Vector2(60.0, 0.0))
+	await _wait(2)
+	check(mt_joystick.active and mt_joystick.direction == Vector2(1, 0), "Finger 0 is moving the player right before the portal tap")
+	_step(mt, 0.04, 1)
+	mt._update_camera()
+	await _wait(2)
+	var mt_portal_screen: Vector2 = _actor_screen_pos(mt_portal)
+	check(mt_player.position.distance_to(mt_portal.position) <= mt.INTERACT_RANGE, "Player is in portal interact range while moving (%.0f <= %.0f)" % [mt_player.position.distance_to(mt_portal.position), mt.INTERACT_RANGE])
+	_touch_down(1, mt_portal_screen)
+	await _wait(2)
+	_touch_up(1, mt_portal_screen)
+	await _wait(2)
+	check(mt._transitioning, "Second-finger portal tap while moving with the joystick starts the zone transition")
+	check(not mt_joystick.active, "Portal transition resets the held joystick")
+	_touch_up(0, mt_stick_drag)
+	await _wait_seconds(0.5)
+	await _wait(4)
+	mt = current_scene
+	check(mt != null and mt.name == "HuntingGround" and gs.hunting_zone == 2 and gs.hunting_prev_zone == 1, "Portal tap while moving lands in 슬라임 서식지 2 (zone=%d)" % gs.hunting_zone)
+	if mt != null:
+		mt.set_process(false)
+
+	# --- 15-b) 레인저(궁수) — 활 화살 원거리 공격 (~360px) · 1.7 APS · 활 모션 ---
+	var ranger_stats := {"str": 7, "vit": 7, "int": 7, "dex": 12, "mp": 7, "luk": 7}
+	check(gs.create_character(1, "하린", "female", "ranger", "ponytail", "black", ranger_stats), "GameSession ranger character created in slot 1")
+	gs.enter_game(1)
+	var hr: Node = await _open_hunting_fresh(gs, 1)
+	hr.set_process(false)
+	check(hr.player_attack_style() == "bow" and hr.player_attack_range() == 360.0, "Ranger uses bow style with 360px ranged range")
+	check(is_equal_approx(hr.player_attack_aps(), 1.7) and is_equal_approx(hr.player_attack_cooldown(), 1.0 / 1.7), "Ranger attack speed 1.7 APS -> cooldown ~0.588s (%.4f)" % hr.player_attack_cooldown())
+	var hr_mob = hr.monster_actors()[0]
+	_freeze_monsters(hr, [hr_mob])
+	hr_mob.monster_max_hp = 500
+	hr_mob.monster_hp = 500
+	hr_mob.monster_aggro = 0.0
+	_place_player(hr, _L(150, 420))
+	hr_mob.position = (hr.player_actor().position + Vector2(300.0, 0.0)).round()
+	check(hr.is_walkable(hr_mob.position), "Ranger test target 300px away is walkable")
+	hr.clear_target()
+	hr._player_attack_cd = 0.0
+	var hr_start_pos: Vector2 = hr.player_actor().position
+	hr.fx_layer().clear_all()
+	var hr_fired: bool = hr._attack_monster(hr_mob)
+	check(hr_fired, "Ranger fires from 300px without walking into melee")
+	check(hr.player_actor().position == hr_start_pos, "Ranger stays at ranged distance (no melee approach)")
+	check(hr_mob.monster_hp == 500, "Arrow damage is applied on impact, not at launch")
+	check(hr.fx_layer().projectile_count() == 1 and hr.fx_layer().projectile_kinds().has("arrow"), "Ranger launched a visible arrow projectile")
+	check(hr.player_actor().is_attack_motion_active() and hr.player_actor().attack_motion_style() == "bow", "Ranger attack starts the bow-draw/fire motion")
+	check(is_equal_approx(hr._player_attack_cd, 1.0 / 1.7), "Ranger cooldown set to ~0.588s")
+	check(not hr._attack_monster(hr_mob), "Ranger attack rejected while on cooldown")
+	hr._player_attack_cd = 0.0
+	for i in range(12):
+		hr.fx_layer()._process(0.05)
+		if hr_mob.monster_hp < 500:
+			break
+	check(hr_mob.monster_hp < 500, "Arrow reaches the slime and deals damage on impact (hp %d)" % hr_mob.monster_hp)
+	check(hr.fx_layer().projectile_count() == 0 and hr.fx_layer().burst_count() > 0, "Arrow impact consumes the projectile and spawns an impact burst")
+	hr_mob.monster_hp = 500
+	hr._player_attack_cd = 0.0
+	hr_mob.position = (hr.player_actor().position + Vector2(500.0, 0.0)).round()
+	check(not hr._attack_monster(hr_mob), "Ranger cannot attack beyond 360px range")
+	hr.fx_layer().clear_all()
+	hr_mob.monster_hp = 500
+	hr_mob.monster_aggro = 0.0
+	_place_player(hr, _L(150, 420))
+	hr_mob.position = (hr.player_actor().position + Vector2(340.0, 0.0)).round()
+	hr.clear_target()
+	hr._player_attack_cd = 0.0
+	hr._set_auto_hunt(true)
+	var hr_auto_shot: bool = false
+	for i in range(40):
+		_step(hr, 0.05, 1)
+		hr.fx_layer()._process(0.05)
+		if hr_mob.monster_hp < 500:
+			hr_auto_shot = true
+			break
+	check(hr_auto_shot, "Ranger auto-hunt shoots arrows and damages the slime (hp %d)" % hr_mob.monster_hp)
+	check(hr.player_actor().position.distance_to(hr_mob.position) >= 200.0, "Ranger auto-hunt stops at range instead of walking into melee (dist %.0f)" % hr.player_actor().position.distance_to(hr_mob.position))
+	hr._set_auto_hunt(false)
+
+	# --- 15-c) 메이지(법사) — 매직미사일 원거리 공격 · 2.2 APS · 지팡이 시전 모션 ---
+	var mage_stats := {"str": 7, "vit": 7, "int": 12, "dex": 7, "mp": 7, "luk": 7}
+	check(gs.create_character(2, "도니", "female", "mage", "wave", "white", mage_stats), "GameSession mage character created in slot 2")
+	gs.enter_game(2)
+	var hm: Node = await _open_hunting_fresh(gs, 1)
+	hm.set_process(false)
+	check(hm.player_attack_style() == "magic" and hm.player_attack_range() == 360.0, "Mage uses magic style with 360px ranged range")
+	check(is_equal_approx(hm.player_attack_aps(), 2.2) and is_equal_approx(hm.player_attack_cooldown(), 1.0 / 2.2), "Mage attack speed 2.2 APS -> cooldown ~0.455s (%.4f)" % hm.player_attack_cooldown())
+	var hm_mob = hm.monster_actors()[0]
+	_freeze_monsters(hm, [hm_mob])
+	hm_mob.monster_max_hp = 500
+	hm_mob.monster_hp = 500
+	hm_mob.monster_aggro = 0.0
+	_place_player(hm, _L(150, 420))
+	hm_mob.position = (hm.player_actor().position + Vector2(300.0, 0.0)).round()
+	hm.clear_target()
+	hm._player_attack_cd = 0.0
+	hm.fx_layer().clear_all()
+	var hm_fired: bool = hm._attack_monster(hm_mob)
+	check(hm_fired, "Mage fires a magic missile from 300px")
+	check(hm.fx_layer().projectile_count() == 1 and hm.fx_layer().projectile_kinds().has("magic_missile"), "Mage launched a visible magic missile projectile")
+	check(hm.player_actor().is_attack_motion_active() and hm.player_actor().attack_motion_style() == "magic", "Mage attack starts the staff-cast motion")
+	check(is_equal_approx(hm._player_attack_cd, 1.0 / 2.2), "Mage cooldown set to ~0.455s")
+	check(hm_mob.monster_hp == 500, "Magic missile damage is applied on impact, not at launch")
+	hm._player_attack_cd = 0.0
+	for i in range(12):
+		hm.fx_layer()._process(0.05)
+		if hm_mob.monster_hp < 500:
+			break
+	check(hm_mob.monster_hp < 500, "Magic missile hits and deals damage (hp %d)" % hm_mob.monster_hp)
+	check(hm.fx_layer().projectile_count() == 0 and hm.fx_layer().burst_count() > 0, "Magic missile impact spawns a magic burst")
+	hm._player_attack_cd = 0.0
+	hm_mob.monster_hp = 500
+	hm._attack_monster(hm_mob)
+	check(not hm._attack_monster(hm_mob), "Mage attack rejected during 0.455s cooldown")
+	hm._player_attack_cd = maxf(0.0, hm._player_attack_cd - 0.46)
+	check(hm._attack_monster(hm_mob), "Mage can attack again after ~0.455s at 2.2 APS")
 
 	_finish()
 

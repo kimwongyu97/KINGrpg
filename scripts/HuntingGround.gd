@@ -12,25 +12,34 @@ extends "res://scripts/Town.gd"
 
 const TOWN_SCENE := "res://scenes/Town.tscn"
 const ZONE_COUNT := 9
-## 533 논리 좌표(맵 에셋과 같은 격자) → 1600 월드 좌표.
-const HUNT_SCALE := 1600.0 / 533.0
+## 533 논리 좌표(맵 에셋과 같은 격자) → 3200 월드 좌표 (2× 확장 맵).
+const HUNT_SCALE := 3200.0 / 533.0
 
-const ATTACK_RANGE := 132.0
-const ATTACK_COOLDOWN := 0.8
-const MONSTER_ATTACK_RANGE := 96.0
+## 기본 근접 공격 사거리 — 워리어/노비스(검 휘두름).
+const ATTACK_RANGE := 125.0
+## 원거리 공격 사거리 — 레인저(활 화살) · 메이지(매직미사일).
+const RANGED_ATTACK_RANGE := 360.0
+## 직업별 초당 공격속도(APS) — 사용자 지정: 전사 1.2 · 궁수 1.7 · 법사 2.2.
+const CLASS_ATTACK_APS := {"warrior": 1.2, "novice": 1.2, "ranger": 1.7, "mage": 2.2}
+## 직업별 기본 공격 스타일 — melee(검) · bow(활+화살) · magic(지팡이+매직미사일).
+const CLASS_ATTACK_STYLE := {"warrior": "melee", "novice": "melee", "ranger": "bow", "mage": "magic"}
+const ATTACK_COOLDOWN := 1.0 / 1.2
+const MONSTER_ATTACK_RANGE := 100.0
 ## 자동 접근은 공격 사거리의 이 비율 안에 들어오면 멈추고 공격한다.
 const APPROACH_STOP_RATIO := 0.82
 const AGGRO_DURATION := 4.0
-const AGGRO_CHASE_LIMIT := 400.0
+const AGGRO_CHASE_LIMIT := 620.0
 const MONSTER_RESPAWN_MIN := 5.0
 const MONSTER_RESPAWN_MAX := 8.0
 const NAMED_RESPAWN_TIME := 20.0
 const AUTO_HUNT_LOW_HP_RATIO := 0.25
-const PLAYER_KNOCKBACK_SPEED := 250.0
-const MONSTER_KNOCKBACK_SPEED := 185.0
+const PLAYER_KNOCKBACK_SPEED := 380.0
+const MONSTER_KNOCKBACK_SPEED := 270.0
+const MONSTER_SPEED_SCALE := 1.4
+const ROAM_RADIUS := 220.0
 const DEATH_RETURN_DELAY := 0.9
 const DEATH_REVIVE_HP_RATIO := 0.5
-const SPAWN_MARGIN_FROM_PLAYER := 160.0
+const SPAWN_MARGIN_FROM_PLAYER := 240.0
 
 ## 슬라임 종족 — 기본(초록) → 진화 1(뿔 · 독) → 진화 2(날개) → 네임드(왕슬라임).
 ## 외형(실루엣)과 능력치 · 보상이 단계별로 다르다.
@@ -383,12 +392,18 @@ func _ready() -> void:
 		if ResourceLoader.exists(map_path):
 			map_sprite.texture = load(map_path) as Texture2D
 		map_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		map_sprite.centered = false
+		map_sprite.scale = Vector2(MAP_SPRITE_SCALE, MAP_SPRITE_SCALE)
 
 	_camera = get_node_or_null("Camera2D") as Camera2D
 	if _camera != null:
 		_camera.position_smoothing_enabled = false
 		_camera.position_smoothing_speed = 0.0
 		_camera.ignore_rotation = true
+		_camera.limit_left = 0
+		_camera.limit_top = 0
+		_camera.limit_right = int(MAP_SIZE.x)
+		_camera.limit_bottom = int(MAP_SIZE.y)
 	_hud_root = get_node_or_null("HUD/HudRoot") as Control
 	_player = get_node_or_null("Actors/PlayerActor") as TownActor
 
@@ -405,6 +420,7 @@ func _ready() -> void:
 	_fx.name = "FxLayer"
 	_fx.z_index = 60
 	add_child(_fx)
+	_fx.projectile_hit.connect(_on_projectile_hit)
 
 	if _hud_root != null:
 		_build_hud()
@@ -439,6 +455,50 @@ func zone_cfg() -> Dictionary:
 
 func zone_name() -> String:
 	return str(_zone_cfg.get("name", ""))
+
+
+# ---------------------------------------------------------------------------
+# 직업별 기본 공격 스타일 · 사거리 · 공격속도(APS)
+# ---------------------------------------------------------------------------
+static func class_attack_style(class_id: String) -> String:
+	return str(CLASS_ATTACK_STYLE.get(class_id, "melee"))
+
+
+static func class_attack_aps(class_id: String) -> float:
+	return float(CLASS_ATTACK_APS.get(class_id, 1.2))
+
+
+static func class_attack_cooldown(class_id: String) -> float:
+	return 1.0 / class_attack_aps(class_id)
+
+
+static func class_attack_range(class_id: String) -> float:
+	if class_attack_style(class_id) == "melee":
+		return ATTACK_RANGE
+	return RANGED_ATTACK_RANGE
+
+
+func player_class_id() -> String:
+	var character: Dictionary = GameSession.active_character()
+	if character.is_empty():
+		return "warrior"
+	return str(character.get("class", "warrior"))
+
+
+func player_attack_style() -> String:
+	return class_attack_style(player_class_id())
+
+
+func player_attack_aps() -> float:
+	return class_attack_aps(player_class_id())
+
+
+func player_attack_cooldown() -> float:
+	return class_attack_cooldown(player_class_id())
+
+
+func player_attack_range() -> float:
+	return class_attack_range(player_class_id())
 
 
 func _build_collision_rects() -> void:
@@ -760,7 +820,7 @@ func _update_monsters(delta: float) -> void:
 			# 어그로 상태 — 근접 사거리까지 추격하고 반격한다.
 			if dist > MONSTER_ATTACK_RANGE * 0.85:
 				var dir: Vector2 = VirtualJoystick.snap_direction(to_player.normalized())
-				var speed: float = float(species.get("speed", 46.0))
+				var speed: float = float(species.get("speed", 46.0)) * MONSTER_SPEED_SCALE
 				var moved: bool = _move_monster(mob, dir, speed * delta)
 				if not moved:
 					moved = _slide_monster(mob, to_player, speed * delta)
@@ -783,9 +843,9 @@ func _update_monsters(delta: float) -> void:
 					mob.monster_move_dir = Vector2(cos(ang), sin(ang) * 0.66)
 					mob.monster_move_timer = _rng.randf_range(1.0, 2.4)
 			if mob.monster_move_dir != Vector2.ZERO:
-				var wander_speed: float = float(species.get("speed", 46.0)) * 0.55
+				var wander_speed: float = float(species.get("speed", 46.0)) * 0.55 * MONSTER_SPEED_SCALE
 				var next: Vector2 = (mob.position + mob.monster_move_dir * wander_speed * delta).round()
-				if next.distance_to(mob.monster_home) <= 150.0 and is_walkable(next):
+				if next.distance_to(mob.monster_home) <= ROAM_RADIUS and is_walkable(next):
 					mob.position = next
 					mob.set_walking(true, delta)
 					mob.set_facing_x(mob.monster_move_dir.x)
@@ -832,7 +892,7 @@ func _respawn_monster(mob: TownActor) -> void:
 	var home: Vector2 = mob.monster_home
 	var pos: Vector2 = home
 	if _player != null and not _player_dead and pos.distance_to(_player.position) < SPAWN_MARGIN_FROM_PLAYER:
-		pos = _random_walkable_near(home, 190.0)
+		pos = _random_walkable_near(home, 280.0)
 	mob.position = pos.round()
 	mob.revive_monster(int(species.get("max_hp", mob.monster_max_hp)))
 	mob.monster_bob_phase = _rng.randf_range(0.0, TAU)
@@ -880,8 +940,8 @@ func _apply_damage_to_player(dmg: int, from_pos: Vector2 = Vector2.ZERO) -> void
 		if away.length() > 0.5:
 			_player_knock = away.normalized() * PLAYER_KNOCKBACK_SPEED
 	if _fx != null and _player != null:
-		_fx.spawn_damage(_player.position + Vector2(0.0, -92.0), amount, false, true)
-		_fx.spawn_spark(_player.position + Vector2(0.0, -52.0), Color(1.0, 0.42, 0.42, 1.0))
+		_fx.spawn_damage(_player.position + Vector2(0.0, -78.0), amount, false, true)
+		_fx.spawn_spark(_player.position + Vector2(0.0, -42.0), Color(1.0, 0.42, 0.42, 1.0))
 	_refresh_hud()
 	if int(character["hp"]) <= 0:
 		_handle_player_death()
@@ -914,19 +974,28 @@ func _handle_player_death() -> void:
 	_death_timer = DEATH_RETURN_DELAY
 
 
-## 기본 공격 1회 — 직업 주 스탯 · 레벨 · 무기로 피해를 계산하고 크리티컬(LUK) · 플래시 · 넉백 · 소폭 변동을 넣는다.
+## 기본 공격 1회 — 직업별 방식(근접 검 / 궁수 화살 / 법사 매직미사일)으로 공격한다.
+## 공격속도(APS)는 전사 1.2 · 궁수 1.7 · 법사 2.2 로 직업마다 다르다.
+## 원거리 직업은 투사체를 날려 명중 시점에 피해를 주고, 근접 직업은 즉시 피해를 준다.
 func _attack_monster(monster: TownActor) -> bool:
 	if monster == null or not is_instance_valid(monster) or not monster.monster_is_alive() or _player_dead or _player == null:
-		return false
-	if _player.position.distance_to(monster.position) > ATTACK_RANGE + 8.0:
-		return false
-	if _player_attack_cd > 0.0:
 		return false
 	var character: Dictionary = GameSession.active_character()
 	if character.is_empty():
 		return false
-	_player_attack_cd = ATTACK_COOLDOWN
-	_player.set_facing_x(monster.position.x - _player.position.x)
+	var class_id: String = str(character.get("class", "warrior"))
+	var style: String = class_attack_style(class_id)
+	var attack_range: float = class_attack_range(class_id)
+	if _player.position.distance_to(monster.position) > attack_range + 8.0:
+		return false
+	if _player_attack_cd > 0.0:
+		return false
+	_player_attack_cd = class_attack_cooldown(class_id)
+	var to_monster: Vector2 = monster.position - _player.position
+	var attack_dir: Vector2 = to_monster.normalized() if to_monster.length() > 0.01 else Vector2(float(_player.facing), 0.0)
+	_player.set_facing_x(to_monster.x)
+	# 직업별 공격 모션 — 검 휘두름 / 활 겨눔·시위 / 지팡이 시전
+	_player.play_attack_motion(attack_dir, style)
 
 	var power: float = GameSession.character_attack_power(character)
 	var stats: Dictionary = character.get("stats", {})
@@ -939,13 +1008,54 @@ func _attack_monster(monster: TownActor) -> bool:
 	if is_crit:
 		dmg *= 2
 
-	if _fx != null:
-		var origin: Vector2 = _player.position + Vector2(0.0, -48.0)
-		var ang: float = (monster.position + Vector2(0.0, -44.0) - origin).angle()
-		_fx.spawn_slash(origin, ang)
-		_fx.spawn_spark(monster.position + Vector2(0.0, -46.0 * monster.monster_scale), Color(1.0, 0.86, 0.5, 1.0) if is_crit else Color(1.0, 0.95, 0.75, 1.0))
-		_fx.spawn_damage(monster.position + Vector2(0.0, -92.0 * monster.monster_scale), dmg, is_crit, false)
+	if style == "melee":
+		if _fx != null:
+			var origin: Vector2 = _player.position + Vector2(0.0, -36.0)
+			var ang: float = (monster.position + Vector2(0.0, -34.0) - origin).angle()
+			_fx.spawn_slash(origin, ang)
+		_apply_monster_damage(monster, dmg, is_crit, style)
+	else:
+		# 원거리 — 화살(궁수) · 매직미사일(법사) 투사체를 날린다. 명중 시 피해.
+		var kind: String = "arrow" if style == "bow" else "magic_missile"
+		if _fx != null:
+			var from_pos: Vector2 = _player.position + Vector2(0.0, -38.0) + attack_dir * 22.0
+			var target_pos: Vector2 = monster.position + Vector2(0.0, -36.0)
+			var payload: Dictionary = {"target": monster, "damage": dmg, "crit": is_crit, "style": style, "kind": kind}
+			_fx.spawn_projectile(kind, from_pos, target_pos, 0.0, payload)
+	return true
 
+
+## 투사체 명중 — 화살/매직미사일이 대상을 맞힌 순간의 버스트 + 피해 적용.
+func _on_projectile_hit(payload: Dictionary, hit_pos: Vector2) -> void:
+	var target = payload.get("target", null)
+	if target == null or not is_instance_valid(target):
+		return
+	var mob := target as TownActor
+	if mob == null or not mob.monster_is_alive():
+		return
+	if _player_dead:
+		return
+	var kind: String = str(payload.get("kind", "arrow"))
+	if _fx != null:
+		if kind == "magic_missile":
+			_fx.spawn_magic_burst(hit_pos)
+		elif kind == "arrow":
+			_fx.spawn_arrow_hit(hit_pos)
+	_apply_monster_damage(mob, int(payload.get("damage", 1)), bool(payload.get("crit", false)), str(payload.get("style", "melee")))
+
+
+## 몬스터 1마리에게 피해 적용 — 피격 스파크·데미지 숫자·넉백·플래시·어그로·처치.
+func _apply_monster_damage(monster: TownActor, dmg: int, is_crit: bool, style: String = "melee") -> void:
+	if monster == null or not is_instance_valid(monster) or not monster.monster_is_alive():
+		return
+	if _fx != null:
+		var spark_color: Color = Color(1.0, 0.86, 0.5, 1.0) if is_crit else Color(1.0, 0.95, 0.75, 1.0)
+		if style == "magic":
+			spark_color = Color(0.76, 0.58, 1.0, 1.0)
+		elif style == "bow":
+			spark_color = Color(1.0, 0.9, 0.6, 1.0)
+		_fx.spawn_spark(monster.position + Vector2(0.0, -52.0 * monster.monster_scale), spark_color)
+		_fx.spawn_damage(monster.position + Vector2(0.0, -120.0 * monster.monster_scale), dmg, is_crit, false)
 	var away: Vector2 = monster.position - _player.position
 	if away.length() > 0.5:
 		monster.monster_knock = away.normalized() * MONSTER_KNOCKBACK_SPEED
@@ -953,11 +1063,8 @@ func _attack_monster(monster: TownActor) -> bool:
 	monster.flash_hit(0.16)
 	monster.monster_aggro = AGGRO_DURATION
 	monster.set_walking(false)
-
 	if monster.monster_hp <= 0:
 		_kill_monster(monster)
-	return true
-
 
 func _kill_monster(monster: TownActor) -> void:
 	if monster == null:
@@ -1033,7 +1140,7 @@ func handle_tap_world(world_pos: Vector2) -> void:
 			_set_target(monster)
 			var species: Dictionary = SPECIES.get(monster.monster_type_id, {})
 			var prefix: String = "👑 " if bool(species.get("named", false)) else ""
-			if _player.position.distance_to(monster.position) <= ATTACK_RANGE:
+			if _player.position.distance_to(monster.position) <= player_attack_range():
 				_show_action_hint("%s%s 선택 — 다시 터치하면 공격합니다" % [prefix, monster.actor_name])
 			else:
 				_show_action_hint("%s%s 선택 — 다시 터치하면 다가가 공격합니다" % [prefix, monster.actor_name])
@@ -1069,7 +1176,7 @@ func _press_attack_on_target(monster: TownActor) -> void:
 		return
 	_set_target(monster)
 	var dist: float = _player.position.distance_to(monster.position)
-	if dist <= ATTACK_RANGE:
+	if dist <= player_attack_range():
 		_cancel_auto_approach()
 		_attack_monster(monster)
 	else:
@@ -1100,7 +1207,7 @@ func _update_auto_approach(delta: float) -> void:
 		_cancel_auto_approach()
 		_apply_player_move(Vector2.ZERO, delta)
 		return
-	var stop_dist: float = INTERACT_RANGE * 0.82 if target.is_portal else ATTACK_RANGE * APPROACH_STOP_RATIO
+	var stop_dist: float = INTERACT_RANGE * 0.82 if target.is_portal else player_attack_range() * APPROACH_STOP_RATIO
 	var to_target: Vector2 = target.position - _player.position
 	var dist: float = to_target.length()
 	if dist <= stop_dist:
@@ -1243,13 +1350,13 @@ func _update_auto_hunt(delta: float) -> void:
 
 	# 멀리 있는 대상을 쫓는 중 더 가까운 몬스터가 있으면 갈아탄다.
 	var nearest: TownActor = _nearest_living_monster(_auto_hunt_exclude)
-	if nearest != null and nearest != target and target.position.distance_to(_player.position) > 320.0 and nearest.position.distance_to(_player.position) < 220.0:
+	if nearest != null and nearest != target and target.position.distance_to(_player.position) > 480.0 and nearest.position.distance_to(_player.position) < 340.0:
 		target = nearest
 		_set_target(target)
 
 	var to_target: Vector2 = target.position - _player.position
 	var dist: float = to_target.length()
-	if dist <= ATTACK_RANGE * APPROACH_STOP_RATIO:
+	if dist <= player_attack_range() * APPROACH_STOP_RATIO:
 		_cancel_auto_approach()
 		_apply_player_move(Vector2.ZERO, delta)
 		_player.set_facing_x(to_target.x)

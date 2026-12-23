@@ -15,6 +15,22 @@ const MONSTER_DEATH_DURATION := 0.45
 const NAMED_NAME_COLOR := Color(1.0, 0.86, 0.36, 1.0)
 const NAMED_BAR_COLOR := Color(0.98, 0.74, 0.22, 1.0)
 
+## 캐릭터·NPC·다른 모험가의 시각 크기 — 기존의 30% 축소(0.7×).
+const ACTOR_SCALE := 0.7
+## 사냥터 몬스터의 시각 크기 배율 — 종족 scale 에 곱해 30% 축소한다(네임드 1.55 → 1.085).
+const MONSTER_SCALE_FACTOR := 0.7
+## 캐릭터 머리 위 이름표 · 말풍선 기준선 (0.7× 축소된 몸에 맞춘 높이).
+const NAMEPLATE_BASELINE_Y := -96.0
+const BUBBLE_BASELINE_Y := -120.0
+## 발밑 그림자 크기 (0.7× 캐릭터 기준).
+const ACTOR_SHADOW_RADIUS := 22.0
+
+# --- 직업별 공격 모션 ---
+const ATTACK_STYLE_MELEE := "melee"
+const ATTACK_STYLE_BOW := "bow"
+const ATTACK_STYLE_MAGIC := "magic"
+const ATTACK_DURATION_BY_STYLE := {"melee": 0.30, "bow": 0.30, "magic": 0.34}
+
 # --- 걷기 모션 (클래식 2D 픽셀 MMORPG 4프레임 사이클, ~9 FPS) ---
 # 0: 왼발 접지(뒤) · 1: 통과(오른발 들며 앞으로) · 2: 오른발 접지(뒤) · 3: 통과(왼발 들며 앞으로)
 const WALK_PHASE_COUNT := 4
@@ -70,8 +86,8 @@ const TARGET_RING_COLOR_PLAYER := Color(0.45, 0.74, 1.0, 1.0)
 const TARGET_RING_COLOR_PLAYER_ACCENT := Color(1.0, 0.62, 0.24, 1.0)
 const TARGET_RING_COLOR_ENEMY := Color(1.0, 0.3, 0.3, 1.0)
 const TARGET_RING_COLOR_ENEMY_ACCENT := Color(1.0, 0.72, 0.62, 1.0)
-const TARGET_RING_OUTER_RADIUS := 52.0
-const TARGET_RING_INNER_RADIUS := 43.0
+const TARGET_RING_OUTER_RADIUS := 44.0
+const TARGET_RING_INNER_RADIUS := 36.0
 const TARGET_RING_SQUASH_Y := 0.42
 
 var actor_name: String = ""
@@ -111,6 +127,12 @@ var monster_bob_phase: float = 0.0
 var portal_tag: String = ""
 ## 피격 플래시(플레이어 · 몬스터 공용) 남은 시간.
 var _hit_flash: float = 0.0
+
+## 공격 모션 — play_attack_motion() 으로 켜지고 _process 에서 진행/종료된다.
+var attack_style: String = ""
+var attack_dir: Vector2 = Vector2.RIGHT
+var attack_elapsed: float = 0.0
+var attack_duration: float = 0.0
 
 ## 현재 대상으로 선택되어 발밑 타겟 링이 표시되는지.
 var is_targeted: bool = false
@@ -190,7 +212,8 @@ func configure_as_monster(type_id: String, display_name: String, sprite_name: St
 	monster_sprite_name = sprite_name
 	monster_max_hp = maxi(max_hp, 1)
 	monster_hp = monster_max_hp
-	monster_scale = sprite_scale
+	# 종족 scale 은 논리 배율 — 실제 그리기 크기는 30% 축소(0.7×)해 저장한다.
+	monster_scale = sprite_scale * MONSTER_SCALE_FACTOR
 	monster_named = named
 	monster_state = "alive"
 	monster_flash = 0.0
@@ -498,16 +521,18 @@ func bubble_text() -> String:
 
 func hit_center() -> Vector2:
 	if is_portal:
-		return global_position + Vector2(0, -76)
-	return global_position + Vector2(0, -56)
+		return global_position + Vector2(0, -92)
+	return global_position + Vector2(0, -44)
 
 
 func hit_radius() -> float:
 	if is_portal:
-		return 84.0
+		return 88.0
 	if is_monster:
-		return 68.0 * maxf(monster_scale, 0.85)
-	return 68.0
+		# 종족 논리 배율(monster_scale / 0.7) 기준으로 탭 영역을 정한다 — 기본 62px, 네임드 ~96px.
+		var logical_scale: float = monster_scale / MONSTER_SCALE_FACTOR
+		return 62.0 * maxf(logical_scale, 0.85)
+	return 52.0
 
 
 func _sprite_texture(sprite_name: String) -> Texture2D:
@@ -699,10 +724,68 @@ func has_walk_frames() -> bool:
 	return not frames.is_empty()
 
 
+## 직업별 기본 공격 모션을 시작한다 — "melee"(검 휘두름) · "bow"(활 겨눔/시위) · "magic"(지팡이 시전).
+## dir 은 대상 방향(월드 좌표계)이며, 비어 있으면 바라보는 방향으로 친다.
+func play_attack_motion(dir: Vector2 = Vector2.ZERO, style: String = "") -> void:
+	var d: Vector2 = dir
+	if d.length() < 0.01:
+		d = Vector2(float(facing), 0.0)
+	attack_dir = d.normalized()
+	if absf(attack_dir.x) > 0.05:
+		set_facing_x(attack_dir.x)
+	var use_style: String = style
+	if use_style == "":
+		if class_id == "ranger":
+			use_style = ATTACK_STYLE_BOW
+		elif class_id == "mage":
+			use_style = ATTACK_STYLE_MAGIC
+		else:
+			use_style = ATTACK_STYLE_MELEE
+	if not ATTACK_DURATION_BY_STYLE.has(use_style):
+		use_style = ATTACK_STYLE_MELEE
+	attack_style = use_style
+	attack_elapsed = 0.0
+	attack_duration = float(ATTACK_DURATION_BY_STYLE[use_style])
+	queue_redraw()
+
+
+func is_attack_motion_active() -> bool:
+	return attack_duration > 0.0 and attack_elapsed < attack_duration
+
+
+func attack_motion_progress() -> float:
+	if attack_duration <= 0.0:
+		return 0.0
+	return clampf(attack_elapsed / attack_duration, 0.0, 1.0)
+
+
+func attack_motion_style() -> String:
+	return attack_style
+
+
+func attack_motion_remaining() -> float:
+	if attack_duration <= 0.0:
+		return 0.0
+	return maxf(0.0, attack_duration - attack_elapsed)
+
+
+func cancel_attack_motion() -> void:
+	attack_style = ""
+	attack_elapsed = 0.0
+	attack_duration = 0.0
+	queue_redraw()
+
+
 func _process(delta: float) -> void:
 	_time += delta
 	if _hit_flash > 0.0:
 		_hit_flash = maxf(0.0, _hit_flash - delta)
+	if attack_duration > 0.0:
+		attack_elapsed += delta
+		if attack_elapsed >= attack_duration:
+			attack_style = ""
+			attack_elapsed = 0.0
+			attack_duration = 0.0
 	if is_monster:
 		if monster_flash > 0.0:
 			monster_flash = maxf(0.0, monster_flash - delta)
@@ -729,8 +812,8 @@ func _draw() -> void:
 	if is_portal:
 		_draw_target_ring(-2.0)
 		_draw_portal()
-		_draw_nameplate(-186.0)
-		_draw_bubble(-206.0)
+		_draw_portal_label()
+		_draw_bubble(-236.0)
 		return
 
 	# 발밑 타겟 링 — 캐릭터보다 먼저 그려 땅에 깔린 표시처럼 보이게 한다.
@@ -744,7 +827,7 @@ func _draw() -> void:
 
 	# 바닥 그림자 — 걷기 홉에 맞춰 살짝 줄었다가 발이 내려오면 다시 넓어진다.
 	draw_set_transform(Vector2(0.0, -4.0), 0.0, Vector2(shadow_scale, 0.42 * shadow_scale))
-	draw_circle(Vector2.ZERO, 30.0, Color(0.05, 0.04, 0.08, shadow_alpha))
+	draw_circle(Vector2.ZERO, ACTOR_SHADOW_RADIUS, Color(0.05, 0.04, 0.08, shadow_alpha))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	# 발밑 픽셀 먼지 퍼프 (걷는 동안 접지 프레임마다 잠깐씩)
@@ -755,15 +838,48 @@ func _draw() -> void:
 	if not is_walking:
 		idle_bob = -round((0.5 + 0.5 * sin(_time * 2.2)) * 1.2)
 
-	var flip: float = -1.0 if facing < 0 else 1.0
-	# 발밑(0, -4) 을 축으로 몸 전체를 ±2.5° 기울인다 — 바디와 헤어가 같은 변환 아래에서
-	# 그려지므로 홉 · 스웨이 · 기울기에서 머리카락이 얼굴에서 떨어지지 않는다.
-	# 좌우 반전(flip) 시 스웨이와 기울기 방향도 함께 거울처럼 뒤집힌다.
-	var pivot := Vector2(offset.x * flip, -4.0 + offset.y)
-	var tilt_rad: float = deg_to_rad(tilt_deg) * flip
-	var sprite_rect := Rect2(Vector2(-64.0, -108.0 + idle_bob), Vector2(SPRITE_SIZE, SPRITE_SIZE))
+	# 공격 모션 — 몸통 기울기 · 살짝 돌진/반동/들썩임을 걷기 모션에 더한다.
+	var attacking: bool = is_attack_motion_active()
+	var attack_off: Vector2 = Vector2.ZERO
+	var attack_tilt: float = 0.0
+	var attack_stretch: Vector2 = Vector2.ONE
+	if attacking:
+		var ap: float = attack_motion_progress()
+		var ad: Vector2 = attack_dir
+		match attack_style:
+			ATTACK_STYLE_MELEE:
+				# 적 방향으로 살짝 전진 스냅 + 몸통을 뒤로 젖혔다가 앞으로 기울인다.
+				var lunge: float = sin(clampf(ap / 0.62, 0.0, 1.0) * PI)
+				attack_off = ad * lunge * 13.0
+				attack_tilt = lerpf(-13.0, 15.0, smoothstep(0.12, 0.62, ap))
+				if ap > 0.75:
+					attack_tilt = lerpf(15.0, 0.0, clampf((ap - 0.75) / 0.25, 0.0, 1.0))
+			ATTACK_STYLE_BOW:
+				# 시위를 당기며 살짝 뒤로 당겼다가 발사 순간 앞으로 튕긴다.
+				var draw_phase: float = clampf(ap / 0.42, 0.0, 1.0)
+				var release_phase: float = clampf((ap - 0.42) / 0.58, 0.0, 1.0)
+				var pull_back: float = sin(draw_phase * PI * 0.5) * 5.0
+				var kick: float = sin(release_phase * PI) * 6.0
+				attack_off = -ad * pull_back + ad * kick
+				attack_tilt = lerpf(-7.0, 6.0, release_phase) if ap >= 0.42 else -7.0 * draw_phase
+				attack_stretch = Vector2(1.0 + 0.05 * sin(release_phase * PI), 1.0 - 0.04 * sin(release_phase * PI))
+			ATTACK_STYLE_MAGIC:
+				# 지팡이를 치켜들며 상체가 살짝 들썩인다.
+				var lift: float = sin(clampf(ap / 0.7, 0.0, 1.0) * PI)
+				attack_off = Vector2(ad.x * lift * 2.0, -lift * 6.0)
+				attack_tilt = lerpf(-5.0, 6.0, smoothstep(0.1, 0.55, ap)) - 6.0 * clampf((ap - 0.72) / 0.28, 0.0, 1.0)
+				attack_stretch = Vector2(1.0 - 0.03 * lift, 1.0 + 0.05 * lift)
 
-	draw_set_transform(pivot, tilt_rad, Vector2(flip, 1.0))
+	var flip: float = -1.0 if facing < 0 else 1.0
+	# 발밑(0, -4) 을 축으로 몸 전체를 기울인다 — 바디와 헤어가 같은 변환 아래에서
+	# 그려지므로 홉 · 스웨이 · 기울기에서 머리카락이 얼굴에서 떨어지지 않는다.
+	# 0.7× 축소(30% 작게) — 맵은 2배가 됐지만 캐릭터는 오밀조밀하게 보인다.
+	var pivot := Vector2(offset.x * flip + attack_off.x, -4.0 + offset.y + attack_off.y)
+	var tilt_rad: float = deg_to_rad(tilt_deg + attack_tilt) * flip
+	var sprite_rect := Rect2(Vector2(-64.0, -108.0 + idle_bob), Vector2(SPRITE_SIZE, SPRITE_SIZE))
+	var body_scale := Vector2(flip * ACTOR_SCALE * attack_stretch.x, ACTOR_SCALE * attack_stretch.y)
+
+	draw_set_transform(pivot, tilt_rad, body_scale)
 	var base_tex: Texture2D = current_base_texture()
 	var sprite_mod: Color = Color(1.0, 1.0, 1.0, 1.0)
 	if _hit_flash > 0.0:
@@ -775,14 +891,177 @@ func _draw() -> void:
 		draw_texture_rect(hair_tex, sprite_rect, false, sprite_mod)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
+	# 직업별 무기 공격 모션 (검 휘두름 · 활 겨눔/시위 · 지팡이 시전)
+	if attacking:
+		_draw_attack_motion()
+
 	# 다른 모험가·NPC 위쪽의 은은한 표식 (교류 가능 표시)
 	if not is_player:
 		var accent: Color = accent_color()
 		var pulse: float = 0.55 + 0.45 * sin(_time * 2.6)
-		draw_circle(Vector2(0.0, 6.0), 26.0, Color(accent.r, accent.g, accent.b, 0.10 + 0.08 * pulse))
+		draw_circle(Vector2(0.0, 4.0), 19.0, Color(accent.r, accent.g, accent.b, 0.10 + 0.08 * pulse))
 
-	_draw_nameplate(-124.0)
-	_draw_bubble(-148.0)
+	_draw_nameplate(NAMEPLATE_BASELINE_Y)
+	_draw_bubble(BUBBLE_BASELINE_Y)
+
+
+## 직업별 공격 모션의 무기 · 궤적 이펙트 — 캐릭터 몸통 변환을 풀고 월드 로컬 좌표로 그린다.
+func _draw_attack_motion() -> void:
+	var p: float = attack_motion_progress()
+	var dir: Vector2 = attack_dir.normalized() if attack_dir.length() > 0.01 else Vector2(float(facing), 0.0)
+	var base_angle: float = dir.angle()
+	var chest := Vector2(0.0, -38.0)
+	match attack_style:
+		ATTACK_STYLE_MELEE:
+			_draw_melee_attack_motion(p, dir, base_angle, chest)
+		ATTACK_STYLE_BOW:
+			_draw_bow_attack_motion(p, dir, base_angle, chest)
+		ATTACK_STYLE_MAGIC:
+			_draw_magic_attack_motion(p, dir, base_angle, chest)
+
+
+## 워리어/노비스 — 머리 위에서 대각선 아래로 크게 휘두르는 도트 검 + 검 아크 잔상.
+func _draw_melee_attack_motion(p: float, dir: Vector2, base_angle: float, chest: Vector2) -> void:
+	var swing_done: float = clampf(p / 0.68, 0.0, 1.0)
+	var swing_ease: float = swing_done * swing_done * (3.0 - 2.0 * swing_done)
+	var cur_angle: float = lerpf(base_angle - 1.95, base_angle + 0.95, swing_ease)
+	var fade: float = 1.0 - clampf((p - 0.7) / 0.3, 0.0, 1.0)
+	if fade <= 0.0:
+		return
+	# 검 아크 잔상 — 휘두른 궤적을 따라 3겹 반투명 호를 그린다.
+	var arc_start: float = base_angle - 1.95
+	var trail_span: float = maxf(0.25, cur_angle - arc_start)
+	for layer in range(3):
+		var la: float = fade * (0.30 - 0.08 * float(layer))
+		var rad: float = 54.0 - 5.0 * float(layer)
+		var from_a: float = maxf(arc_start, cur_angle - trail_span * (1.0 - 0.18 * float(layer)))
+		draw_arc(chest, rad, from_a, cur_angle, 22, Color(1.0, 0.96, 0.72, la), 8.0 - 2.0 * float(layer), true)
+	draw_arc(chest, 58.0, maxf(arc_start, cur_angle - 0.9), cur_angle, 18, Color(1.0, 0.66, 0.26, fade * 0.75), 4.0, true)
+	# 픽셀 검 — 손잡이/가드/날을 회전 변환으로 휘두른다.
+	var blade_grow: float = clampf(p / 0.16, 0.15, 1.0)
+	draw_set_transform(chest, cur_angle, Vector2.ONE)
+	var a: float = fade
+	draw_rect(Rect2(-10.0, -4.0, 12.0, 8.0), Color(0.24, 0.15, 0.08, a))
+	draw_rect(Rect2(-10.0, -4.0, 12.0, 3.0), Color(0.5, 0.34, 0.16, a))
+	draw_rect(Rect2(2.0, -10.0, 6.0, 20.0), Color(0.9, 0.74, 0.28, a))
+	draw_rect(Rect2(2.0, -10.0, 2.0, 20.0), Color(1.0, 0.92, 0.6, a))
+	var blade_len: float = 46.0 * blade_grow
+	# 도트 검날: 어두운 외곽선 → 강철 몸체 → 하얀 날끝 하이라이트
+	draw_rect(Rect2(8.0, -5.0, blade_len, 10.0), Color(0.16, 0.2, 0.32, a))
+	draw_rect(Rect2(8.0, -3.0, blade_len, 6.0), Color(0.78, 0.86, 0.98, a))
+	draw_rect(Rect2(8.0, -3.0, blade_len, 2.0), Color(1.0, 1.0, 1.0, a))
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(8.0 + blade_len, -5.0), Vector2(18.0 + blade_len, 0.0), Vector2(8.0 + blade_len, 5.0)
+	]), Color(0.92, 0.97, 1.0, a))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# 칼끝 스파크 (휘두름 정점)
+	if swing_done > 0.62 and swing_done < 0.95:
+		var tip: Vector2 = chest + Vector2(cos(cur_angle), sin(cur_angle)) * 58.0
+		var spark_a: float = fade * 0.9
+		for i in range(4):
+			var ang: float = cur_angle + float(i) * PI * 0.5
+			draw_rect(Rect2(floor(tip.x + cos(ang) * 6.0) - 2.0, floor(tip.y + sin(ang) * 6.0) - 2.0, 4.0, 4.0), Color(1.0, 0.95, 0.7, spark_a))
+
+
+## 레인저/궁수 — 목표 방향으로 활을 겨누고 시위를 당겼다가 놓는 포즈 + 활끝 발사 섬광.
+func _draw_bow_attack_motion(p: float, dir: Vector2, base_angle: float, chest: Vector2) -> void:
+	var fade: float = 1.0 - clampf((p - 0.78) / 0.22, 0.0, 1.0)
+	if fade <= 0.0:
+		return
+	var draw_t: float = clampf(p / 0.42, 0.0, 1.0)
+	var release_t: float = clampf((p - 0.42) / 0.58, 0.0, 1.0)
+	var anchor: Vector2 = chest + dir * 22.0 + Vector2(0.0, -2.0)
+	# 활 — 진행 방향으로 회전시킨 로컬 좌표(오른쪽 = +x).
+	draw_set_transform(anchor, base_angle, Vector2.ONE)
+	var wood_dark := Color(0.26, 0.16, 0.07, fade)
+	var wood := Color(0.64, 0.44, 0.2, fade)
+	var wood_hi := Color(0.92, 0.72, 0.38, fade)
+	var string_col := Color(0.94, 0.95, 1.0, fade * 0.95)
+	# 활 몸체 호 (앞쪽으로 볼록한 활)
+	draw_arc(Vector2(-10.0, 0.0), 36.0, -1.12, 1.12, 22, wood_dark, 7.0, true)
+	draw_arc(Vector2(-10.0, 0.0), 36.0, -1.06, 1.06, 22, wood, 4.0, true)
+	draw_arc(Vector2(-10.0, 0.0), 36.0, -0.1, 0.1, 4, wood_hi, 4.0, true)
+	# 활시위 — 당김(0~0.42) → 발사 순간 앞으로 튕김(0.42~) → 안정
+	var tip_dx: float = -10.0 + 36.0 * cos(1.12)
+	var tip_dy: float = 36.0 * sin(1.12)
+	var pull: float = 0.0
+	if p < 0.42:
+		pull = -16.0 * sin(draw_t * PI * 0.5)
+	else:
+		pull = 5.0 * sin(release_t * PI * 2.2) * (1.0 - release_t)
+	var nock := Vector2(tip_dx + pull, 0.0)
+	draw_line(Vector2(tip_dx, -tip_dy), nock, string_col, 2.5, true)
+	draw_line(Vector2(tip_dx, tip_dy), nock, string_col, 2.5, true)
+	# 당겨진 시위 강조선
+	if p < 0.42 and pull < -2.0:
+		draw_line(Vector2(tip_dx + pull + 6.0, -8.0), Vector2(tip_dx + pull + 6.0, 8.0), Color(1.0, 0.9, 0.55, fade * 0.85), 3.0)
+	# 화살 — 발사 전까지 시위에 걸려 목표를 겨눈다.
+	if p < 0.44:
+		draw_line(nock + Vector2(-12.0, 0.0), nock + Vector2(42.0, 0.0), Color(0.9, 0.92, 0.98, fade), 3.0, true)
+		draw_colored_polygon(PackedVector2Array([
+			nock + Vector2(42.0, 0.0), nock + Vector2(32.0, -6.0), nock + Vector2(32.0, 6.0)
+		]), Color(0.88, 0.94, 1.0, fade))
+		draw_rect(Rect2(nock.x - 14.0, -5.0, 8.0, 10.0), Color(0.45, 0.86, 0.55, fade))
+	# 발사 섬광 — 활 끝에서 화살표처럼 터지는 별빛.
+	if p >= 0.38 and p < 0.68:
+		var flash: float = 1.0 - clampf((p - 0.38) / 0.30, 0.0, 1.0)
+		var tip := Vector2(tip_dx + 26.0, 0.0)
+		for i in range(6):
+			var ang: float = float(i) * TAU / 6.0
+			var d0: float = 5.0 + 10.0 * (1.0 - flash)
+			var d1: float = d0 + 12.0 * flash
+			draw_line(tip + Vector2(cos(ang), sin(ang)) * d0, tip + Vector2(cos(ang), sin(ang)) * d1, Color(1.0, 0.96, 0.76, flash), 3.0)
+		draw_rect(Rect2(tip.x - 4.0, tip.y - 4.0, 8.0, 8.0), Color(1.0, 1.0, 1.0, flash))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## 메이지/마법사 — 지팡이를 위로/앞으로 치켜들며 지팡이 끝 보석에 시전 원형진 · 빛이 번쩍인다.
+func _draw_magic_attack_motion(p: float, dir: Vector2, base_angle: float, chest: Vector2) -> void:
+	var fade: float = 1.0 - clampf((p - 0.8) / 0.2, 0.0, 1.0)
+	if fade <= 0.0:
+		return
+	var raise: float = clampf(p / 0.42, 0.0, 1.0)
+	raise = raise * raise * (3.0 - 2.0 * raise)
+	var lower_back: float = clampf((p - 0.72) / 0.28, 0.0, 1.0)
+	var lift: float = raise * (1.0 - lower_back * 0.55)
+	var hand: Vector2 = chest + dir * 8.0 + Vector2(0.0, 8.0)
+	var tip: Vector2 = chest + dir * 26.0 + Vector2(0.0, -46.0 * lift + 10.0)
+	var staff_dir: Vector2 = (tip - hand).normalized()
+	var staff_col := Color(0.5, 0.32, 0.14, fade)
+	var staff_hi := Color(0.86, 0.62, 0.28, fade)
+	# 지팡이 자루 — 어두운 외곽선 + 나무 + 하이라이트
+	draw_line(hand - staff_dir * 10.0, tip, Color(0.16, 0.1, 0.05, fade), 7.0, true)
+	draw_line(hand - staff_dir * 10.0, tip, staff_col, 4.0, true)
+	draw_line(hand - staff_dir * 4.0 + staff_dir.orthogonal() * 1.5, tip + staff_dir.orthogonal() * 1.5, staff_hi, 1.5, true)
+	# 지팡이 끝 보석 — 맥동하는 아케인 오브
+	var pulse: float = 0.5 + 0.5 * sin(_time * 18.0)
+	var orb_r: float = 7.0 + 2.0 * pulse + 3.0 * lift
+	draw_circle(tip, orb_r + 8.0, Color(0.55, 0.36, 1.0, fade * (0.22 + 0.12 * pulse)))
+	draw_circle(tip, orb_r + 2.0, Color(0.12, 0.08, 0.28, fade * 0.9))
+	draw_circle(tip, orb_r, Color(0.62, 0.45, 1.0, fade))
+	draw_circle(tip + Vector2(-2.0, -2.0), orb_r * 0.55, Color(0.92, 0.86, 1.0, fade))
+	draw_rect(Rect2(floor(tip.x - 2.0), floor(tip.y - 2.0), 4.0, 4.0), Color(1.0, 1.0, 1.0, fade))
+	# 시전 원형진 — 지팡이 끝 주변으로 회전하며 커지는 마법진 링 + 사각 룬.
+	if p >= 0.22 and p < 0.82:
+		var cast_t: float = clampf((p - 0.22) / 0.5, 0.0, 1.0)
+		var cast_a: float = fade * sin(clampf((p - 0.22) / 0.6, 0.0, 1.0) * PI)
+		var ring_r: float = 12.0 + 26.0 * cast_t
+		draw_arc(tip, ring_r, 0.0, TAU, 28, Color(0.72, 0.56, 1.0, cast_a), 3.0, true)
+		draw_arc(tip, ring_r + 6.0, _time * 3.0, _time * 3.0 + TAU * 0.72, 22, Color(0.55, 0.9, 1.0, cast_a * 0.9), 2.5, true)
+		draw_arc(tip, maxf(4.0, ring_r * 0.5), -_time * 4.0, -_time * 4.0 + TAU * 0.8, 18, Color(1.0, 0.9, 0.62, cast_a), 2.5, true)
+		for i in range(6):
+			var ang: float = _time * 2.4 + float(i) * TAU / 6.0
+			var rp: Vector2 = tip + Vector2(cos(ang), sin(ang)) * (ring_r + 9.0)
+			draw_rect(Rect2(floor(rp.x) - 2.0, floor(rp.y) - 2.0, 5.0, 5.0), Color(0.85, 0.95, 1.0, cast_a))
+	# 시전 섬광 — 발사 순간 지팡이 끝에서 별빛이 터진다.
+	if p >= 0.42 and p < 0.72:
+		var flash: float = 1.0 - clampf((p - 0.42) / 0.30, 0.0, 1.0)
+		for i in range(8):
+			var ang: float = float(i) * TAU / 8.0 + 0.3
+			var d0: float = 8.0 + 14.0 * (1.0 - flash)
+			var d1: float = d0 + 16.0 * flash
+			draw_line(tip + Vector2(cos(ang), sin(ang)) * d0, tip + Vector2(cos(ang), sin(ang)) * d1, Color(0.9, 0.82, 1.0, flash), 3.0)
+
 
 
 ## 몬스터 그리기 — 2x 도트 몬스터 스프라이트(발밑 그림자 · 둥둥 숨쉬기 · 피격 플래시 · 쓰러짐 연출 · 이름표/HP 바).
@@ -871,35 +1150,214 @@ func _draw_target_ring(base_y: float) -> void:
 		draw_colored_polygon(diamond, Color(accent.r, accent.g, accent.b, 0.95))
 
 
+## 포탈 팔레트 — 필드 포탈은 시안/청록 마력, 귀환 포탈은 따뜻한 금빛/에메랄드 빛으로 구분한다.
+func _portal_palette() -> Dictionary:
+	var is_return: bool = actor_name.contains("귀환") or portal_tag.contains("귀환") or actor_name.contains("마을")
+	if is_return:
+		return {
+			"glow": Color(0.44, 1.0, 0.72, 1.0),
+			"deep": Color(0.08, 0.44, 0.34, 1.0),
+			"dark": Color(0.03, 0.16, 0.14, 1.0),
+			"core": Color(0.88, 1.0, 0.94, 1.0),
+			"rune": Color(1.0, 0.9, 0.5, 1.0),
+			"accent": Color(1.0, 0.82, 0.36, 1.0),
+		}
+	return {
+		"glow": Color(0.32, 0.82, 1.0, 1.0),
+		"deep": Color(0.14, 0.32, 0.8, 1.0),
+		"dark": Color(0.04, 0.08, 0.28, 1.0),
+		"core": Color(0.86, 0.98, 1.0, 1.0),
+		"rune": Color(0.6, 0.95, 1.0, 1.0),
+		"accent": Color(0.45, 0.86, 1.0, 1.0),
+	}
+
+
+## 고퀄리티 레트로 픽셀 RPG 워프 게이트 — 룬 석조 석대와 아치 기둥, 소용돌이치는 마력 소용돌이와
+## 회전 룬 링, 맥동하는 코어, 위로 솟는 마력 불꼬리까지 그린다. (마을 · 사냥터 포탈 공용)
 func _draw_portal() -> void:
+	var pal: Dictionary = _portal_palette()
+	var glow: Color = pal["glow"]
+	var deep: Color = pal["deep"]
+	var dark: Color = pal["dark"]
+	var core: Color = pal["core"]
+	var rune: Color = pal["rune"]
+	var accent: Color = pal["accent"]
 	var pulse: float = 0.5 + 0.5 * sin(_time * 2.8)
-	var outer := Color(0.35, 0.62, 1.0, 0.55 + 0.25 * pulse)
-	var inner := Color(0.72, 0.9, 1.0, 0.6)
-	# 바닥 그림자
-	draw_set_transform(Vector2(0.0, -2.0), 0.0, Vector2(1.0, 0.4))
-	draw_circle(Vector2.ZERO, 46.0, Color(0.05, 0.06, 0.14, 0.35))
+	var cx: float = 0.0
+	var cy: float = -96.0
+
+	# --- 1) 바닥 마력 빛무리 + 그림자 ---
+	draw_set_transform(Vector2(0.0, -2.0), 0.0, Vector2(1.0, 0.36))
+	draw_circle(Vector2.ZERO, 86.0, Color(0.03, 0.04, 0.1, 0.42))
+	draw_circle(Vector2.ZERO, 66.0 + 4.0 * pulse, Color(glow.r, glow.g, glow.b, 0.16 + 0.08 * pulse))
+	draw_arc(Vector2.ZERO, 70.0, 0.0, TAU, 40, Color(glow.r, glow.g, glow.b, 0.5), 4.0, true)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	# 포탈 타원 (겹친 원으로 발광 표현)
-	draw_circle(Vector2(0.0, -78.0), 62.0, Color(0.16, 0.32, 0.72, 0.35))
-	draw_set_transform(Vector2(0.0, -78.0), 0.0, Vector2(0.72, 1.0))
-	draw_circle(Vector2.ZERO, 54.0, outer)
-	draw_set_transform(Vector2(0.0, -78.0), 0.0, Vector2(0.5, 0.72))
-	draw_circle(Vector2.ZERO, 44.0, Color(0.12, 0.2, 0.55, 0.85))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	# 소용돌이 점들
-	for i in range(10):
-		var angle: float = _time * 1.4 + float(i) * TAU / 10.0
-		var radius: float = 26.0 + 10.0 * sin(_time * 2.0 + float(i))
-		var spark := Vector2(cos(angle) * radius * 0.72, -78.0 + sin(angle) * radius)
-		draw_rect(Rect2(floor(spark.x), floor(spark.y), 5.0, 5.0), inner)
-	# 반짝이는 별
+
+	# 깔린 픽셀 룬 링 — 회전하는 바닥 마법진
+	for i in range(8):
+		var ang: float = _time * 0.5 + float(i) * TAU / 8.0
+		var rx: float = 62.0 * cos(ang)
+		var ry: float = -2.0 + 20.0 * sin(ang)
+		var rs: float = 5.0 if i % 2 == 0 else 3.0
+		draw_rect(Rect2(floor(rx - rs * 0.5), floor(ry - rs * 0.5), rs, rs), Color(rune.r, rune.g, rune.b, 0.55 + 0.25 * pulse))
+
+	# --- 2) 석조 받침대 (계단형 픽셀 석대) ---
+	var stone_dark := Color(0.14, 0.16, 0.24, 1.0)
+	var stone_mid := Color(0.38, 0.43, 0.54, 1.0)
+	var stone_hi := Color(0.62, 0.68, 0.82, 1.0)
+	var stone_shadow := Color(0.24, 0.27, 0.37, 1.0)
+	draw_rect(Rect2(-84.0, -12.0, 168.0, 16.0), stone_dark)
+	draw_rect(Rect2(-80.0, -16.0, 160.0, 12.0), stone_mid)
+	draw_rect(Rect2(-80.0, -16.0, 160.0, 3.0), stone_hi)
+	draw_rect(Rect2(-66.0, -28.0, 132.0, 14.0), stone_dark)
+	draw_rect(Rect2(-62.0, -31.0, 124.0, 12.0), stone_mid)
+	draw_rect(Rect2(-62.0, -31.0, 124.0, 3.0), stone_hi)
+	draw_rect(Rect2(-30.0, -36.0, 60.0, 8.0), stone_shadow)
+	# 받침대 룬 홈 — 맥동하는 발광 픽셀
 	for i in range(5):
-		var phase: float = _time * 1.7 + float(i) * 1.9
-		var sx: float = sin(phase) * 54.0
-		var sy: float = -78.0 + cos(phase * 0.8) * 60.0
-		var tw: float = 0.35 + 0.45 * sin(phase * 1.6)
-		if tw > 0.05:
-			draw_rect(Rect2(floor(sx), floor(sy), 4.0, 4.0), Color(1.0, 0.95, 0.7, tw))
+		var rx0: float = -52.0 + float(i) * 26.0
+		var glow_a: float = (0.55 + 0.4 * sin(_time * 3.2 + float(i) * 0.9)) * (0.6 + 0.4 * pulse)
+		draw_rect(Rect2(rx0, -25.0, 8.0, 4.0), Color(rune.r, rune.g, rune.b, glow_a))
+		draw_rect(Rect2(rx0 + 2.0, -27.0, 4.0, 2.0), Color(core.r, core.g, core.b, glow_a))
+
+	# --- 3) 석조 아치 기둥 두 개 (룬 새김 + 하이라이트 + 균열) ---
+	for side in [-1.0, 1.0]:
+		var px: float = 58.0 if side > 0.0 else -76.0
+		# 기둥 몸체
+		draw_rect(Rect2(px, -166.0, 18.0, 138.0), stone_dark)
+		draw_rect(Rect2(px + 2.0, -164.0, 14.0, 134.0), stone_mid)
+		draw_rect(Rect2(px + 2.0, -164.0, 4.0, 134.0), stone_hi)
+		draw_rect(Rect2(px + 12.0, -164.0, 4.0, 134.0), stone_shadow)
+		# 기둥 밑동 · 머리 장식
+		draw_rect(Rect2(px - 4.0, -32.0, 26.0, 10.0), stone_dark)
+		draw_rect(Rect2(px - 4.0, -34.0, 26.0, 8.0), stone_hi.darkened(0.2))
+		draw_rect(Rect2(px - 4.0, -170.0, 26.0, 10.0), stone_dark)
+		draw_rect(Rect2(px - 2.0, -172.0, 22.0, 8.0), stone_hi.darkened(0.1))
+		# 기둥 룬 글리프 3개 — 회전하는 듯 밝아졌다 어두워진다.
+		for r in range(3):
+			var ry: float = -138.0 + float(r) * 34.0
+			var ra: float = 0.5 + 0.5 * sin(_time * 2.6 + float(r) * 1.4 + side * 0.8)
+			var rc := Color(rune.r, rune.g, rune.b, 0.45 + 0.55 * ra)
+			draw_rect(Rect2(px + 6.0, ry, 6.0, 4.0), rc)
+			draw_rect(Rect2(px + 6.0, ry - 4.0, 2.0, 2.0), rc)
+			draw_rect(Rect2(px + 10.0, ry + 4.0, 2.0, 2.0), rc)
+			draw_rect(Rect2(px + 4.0, ry + 4.0, 8.0, 2.0), Color(rune.r, rune.g, rune.b, 0.25 + 0.3 * ra))
+		# 기둥 균열 디테일
+		draw_rect(Rect2(px + 4.0, -92.0, 2.0, 10.0), stone_dark)
+		draw_rect(Rect2(px + 6.0, -84.0, 2.0, 6.0), stone_dark)
+
+	# --- 4) 윗 아치 보 + 중앙 룬 키스톤 ---
+	draw_rect(Rect2(-78.0, -186.0, 156.0, 18.0), stone_dark)
+	draw_rect(Rect2(-74.0, -183.0, 148.0, 12.0), stone_mid)
+	draw_rect(Rect2(-74.0, -183.0, 148.0, 3.0), stone_hi)
+	draw_rect(Rect2(-10.0, -196.0, 20.0, 22.0), stone_dark)
+	draw_rect(Rect2(-7.0, -193.0, 14.0, 16.0), stone_hi.darkened(0.15))
+	# 키스톤 룬 다이아몬드 (맥동하며 빛난다)
+	var gem_a: float = 0.65 + 0.35 * pulse
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(0.0, -200.0), Vector2(6.0, -190.0), Vector2(0.0, -180.0), Vector2(-6.0, -190.0)
+	]), Color(glow.r, glow.g, glow.b, gem_a))
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(0.0, -196.0), Vector2(3.0, -190.0), Vector2(0.0, -184.0), Vector2(-3.0, -190.0)
+	]), Color(core.r, core.g, core.b, gem_a))
+
+	# --- 5) 소용돌이치는 마력 워프 게이트 (타원형 보텍스) ---
+	# 뒤쪽 어두운 깊이
+	draw_set_transform(Vector2(cx, cy), 0.0, Vector2(0.68, 1.0))
+	draw_circle(Vector2.ZERO, 66.0, Color(glow.r, glow.g, glow.b, 0.28 + 0.1 * pulse))
+	draw_circle(Vector2.ZERO, 58.0, Color(deep.r, deep.g, deep.b, 0.96))
+	draw_circle(Vector2.ZERO, 48.0, Color(dark.r, dark.g, dark.b, 1.0))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	# 회전 소용돌이 팔 — 3개의 소용돌이 아크가 계속 돌아간다.
+	for arm in range(3):
+		var arm_rot: float = _time * 2.6 + float(arm) * TAU / 3.0
+		draw_set_transform(Vector2(cx, cy), arm_rot, Vector2(0.68, 1.0))
+		for ring in range(2):
+			var r0: float = 16.0 + 14.0 * float(ring)
+			var arc_col := Color(core.r, core.g, core.b, 0.78 - 0.25 * float(ring)) if ring == 0 else Color(glow.r, glow.g, glow.b, 0.62)
+			draw_arc(Vector2.ZERO, r0, 0.0, 1.9, 16, arc_col, 6.0 - float(ring) * 2.0, true)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	# 맥동하는 밝은 코어
+	draw_set_transform(Vector2(cx, cy), 0.0, Vector2(0.68, 1.0))
+	draw_circle(Vector2.ZERO, 17.0 + 4.0 * pulse, Color(glow.r, glow.g, glow.b, 0.55 + 0.25 * pulse))
+	draw_circle(Vector2.ZERO, 11.0 + 2.0 * pulse, Color(core.r, core.g, core.b, 0.95))
+	draw_circle(Vector2.ZERO, 5.0 + 1.0 * pulse, Color(1.0, 1.0, 1.0, 1.0))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	# 회전 룬 링 — 보텍스 둘레를 도는 룬 타일 10개
+	for i in range(10):
+		var ra2: float = _time * 1.15 + float(i) * TAU / 10.0
+		var rx2: float = cx + cos(ra2) * 52.0 * 0.68
+		var ry2: float = cy + sin(ra2) * 52.0
+		var size: float = 6.0 if i % 2 == 0 else 4.0
+		var pulse_a: float = 0.55 + 0.45 * sin(_time * 3.0 + float(i) * 1.1)
+		draw_rect(Rect2(floor(rx2 - size * 0.5), floor(ry2 - size * 0.5), size, size), Color(rune.r, rune.g, rune.b, 0.7 + 0.3 * pulse_a))
+		if i % 2 == 0:
+			draw_rect(Rect2(floor(rx2 - 1.0), floor(ry2 - size * 0.5 - 3.0), 2.0, 3.0), Color(core.r, core.g, core.b, 0.75 * pulse_a))
+
+	# --- 6) 위로 솟는 마력 불꼬리 · 반짝이 ---
+	for i in range(18):
+		var seed: float = float(i) * 37.7
+		var speed: float = 24.0 + float(i % 5) * 8.0
+		var cyc: float = fmod(_time * speed + seed, 190.0)
+		var py: float = -14.0 - cyc
+		var spread: float = 62.0 - cyc * 0.14
+		var px: float = sin(_time * 1.7 + float(i) * 2.3) * spread
+		var life_t: float = cyc / 190.0
+		var alpha: float = clampf(sin(life_t * PI) * 1.2, 0.0, 1.0)
+		var sz: float = 5.0 if i % 3 == 0 else 3.0
+		var col: Color = core if i % 4 == 0 else (rune if i % 4 == 1 else glow)
+		draw_rect(Rect2(floor(px), floor(py), sz, sz), Color(col.r, col.g, col.b, alpha * 0.9))
+	# 큰 반짝이 별 (십자 픽셀)
+	for i in range(4):
+		var ph: float = _time * 1.6 + float(i) * 1.9
+		var sx: float = sin(ph * 0.8 + float(i)) * 54.0
+		var sy: float = cy - 26.0 + cos(ph) * 46.0
+		var tw: float = 0.3 + 0.55 * maxf(0.0, sin(ph * 2.1))
+		if tw > 0.1:
+			var c := Color(1.0, 0.98, 0.82, tw)
+			draw_rect(Rect2(floor(sx) - 3.0, floor(sy), 7.0, 2.0), c)
+			draw_rect(Rect2(floor(sx), floor(sy) - 3.0, 2.0, 7.0), c)
+
+	# --- 7) 포탈 안쪽 가장자리 빛 테두리 ---
+	draw_set_transform(Vector2(cx, cy), 0.0, Vector2(0.68, 1.0))
+	draw_arc(Vector2.ZERO, 60.0, 0.0, TAU, 44, Color(glow.r, glow.g, glow.b, 0.72 + 0.2 * pulse), 5.0, true)
+	draw_arc(Vector2.ZERO, 54.0, _time * 1.4, _time * 1.4 + TAU * 0.78, 30, Color(core.r, core.g, core.b, 0.9), 3.0, true)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## 포탈 머리 위 — 어두운 둥근 알약 배경 위에 이름표와 태그를 또렷하게 올린다.
+func _draw_portal_label() -> void:
+	var font: Font = ThemeDB.fallback_font
+	if font == null:
+		return
+	var pal: Dictionary = _portal_palette()
+	var accent: Color = pal["accent"]
+	var title_text: String = nameplate_text()
+	var role_text: String = roleplate_text()
+	var title_size: int = 18
+	var role_size: int = 13
+	var title_w: float = font.get_string_size(title_text, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size).x
+	var role_w: float = font.get_string_size(role_text, HORIZONTAL_ALIGNMENT_LEFT, -1, role_size).x if role_text != "" else 0.0
+	var box_w: float = maxf(title_w, role_w) + 26.0
+	var box_h: float = 30.0 if role_text == "" else 48.0
+	var bottom_y: float = -208.0
+	var rect := Rect2(-box_w * 0.5, bottom_y - box_h, box_w, box_h)
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(0.04, 0.06, 0.13, 0.88)
+	box.border_color = Color(accent.r, accent.g, accent.b, 0.8)
+	box.set_border_width_all(2)
+	box.set_corner_radius_all(12)
+	draw_style_box(box, rect)
+	# 작은 포탈 마커 점
+	draw_rect(Rect2(floor(rect.position.x + 8.0), floor(rect.position.y + box_h * 0.5 - 3.0), 6.0, 6.0), accent)
+	var title_color := Color(0.97, 0.99, 1.0, 1.0)
+	var title_y: float = rect.position.y + 21.0
+	_draw_centered_text(font, title_text, title_y, title_size, title_color)
+	if role_text != "":
+		_draw_centered_text(font, role_text, title_y + 17.0, role_size, accent)
 
 
 func _draw_nameplate(baseline_y: float) -> void:

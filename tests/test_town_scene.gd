@@ -7,7 +7,7 @@ extends SceneTree
 ##
 ## 720×1280 세로 화면에서 검증한다:
 ##  - Main 화면의 [게임 입장 ▶] → Town.tscn 전환 · GameSession 활성 캐릭터/시작 아이템
-##  - 마을 배경(1600×1600) · Camera2D 경계 고정 · 플레이어 SD 스프라이트 레이어 · 이동/충돌/좌우 반전
+##  - 마을 배경(1600×1600 PNG × 2 = 3200×3200 월드) · Camera2D 경계 고정 · 플레이어 SD 스프라이트 레이어 · 이동/충돌/좌우 반전
 ##  - 가상 조이스틱 터치 드래그 · HUD(이름 · Lv · HP/MP · 골드) · 하단 채팅/말풍선
 ##  - NPC 4명 대화(잡화상인 구매 · 대장장이 · 거래소 · 사냥터 포탈)
 ##  - 다른 모험가 4명 · 가방/장비(9칸) 모달 · 스탯 모달 · 마을 안내 모달
@@ -218,7 +218,7 @@ func _place_player_near_actor(town: Node, actor: Node) -> void:
 
 
 func _actor_screen_pos(actor: Node) -> Vector2:
-	var hit_offset := Vector2(0.0, -76.0) if actor.is_portal else Vector2(0.0, -56.0)
+	var hit_offset: Vector2 = actor.hit_center() - actor.global_position
 	return actor.get_global_transform_with_canvas() * hit_offset
 
 
@@ -295,14 +295,15 @@ func _run() -> void:
 	var map_sprite: Sprite2D = town.get_node_or_null("MapSprite")
 	check(map_sprite != null and map_sprite.texture != null, "MapSprite with town plaza texture exists")
 	if map_sprite != null and map_sprite.texture != null:
-		check(map_sprite.texture.get_size() == Vector2(1600.0, 1600.0), "Town plaza map is 1600x1600 (got %s)" % str(map_sprite.texture.get_size()))
+		check(map_sprite.texture.get_size() == Vector2(1600.0, 1600.0), "Town plaza map PNG is 1600x1600 (got %s)" % str(map_sprite.texture.get_size()))
+		check(map_sprite.scale == Vector2(2.0, 2.0) and map_sprite.texture.get_size() * map_sprite.scale == Vector2(3200.0, 3200.0), "Town map is drawn 2x NEAREST for a 3200x3200 world (scale %s)" % str(map_sprite.scale))
 	check(map_sprite != null and map_sprite.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST, "MapSprite uses TEXTURE_FILTER_NEAREST")
 	check(ResourceLoader.exists("res://assets/maps/town_plaza.png"), "town_plaza.png asset exists")
 
 	var camera: Camera2D = town.get_node_or_null("Camera2D")
 	check(camera != null, "Camera2D exists")
 	if camera != null:
-		check(camera.limit_left == 0 and camera.limit_top == 0 and camera.limit_right == 1600 and camera.limit_bottom == 1600, "Camera2D clamped to map bounds (0,0)-(1600,1600)")
+		check(camera.limit_left == 0 and camera.limit_top == 0 and camera.limit_right == 3200 and camera.limit_bottom == 3200, "Camera2D clamped to map bounds (0,0)-(3200,3200)")
 		check(camera.enabled, "Camera2D enabled")
 
 	var player = town.player_actor()
@@ -476,56 +477,56 @@ func _run() -> void:
 	for i in range(700):
 		town.step_player(Vector2(-1.0, -1.0), 0.05)
 	check(town.is_walkable(player.position), "After long up-left walk the player is still on a walkable tile (%s)" % str(player.position))
-	check(player.position.x >= 28.0 - 0.5 and player.position.y >= 367.0 - 0.5, "Player clamped at left/top edge of plaza (%s)" % str(player.position))
+	check(player.position.x >= 56.25 - 0.5 and player.position.y >= 734.375 - 0.5, "Player clamped at left/top edge of plaza (%s)" % str(player.position))
 	check(player.facing_sign() == -1 and player.flip_h(), "Walking left flips the sprite (facing=%d)" % player.facing_sign())
 	check(player.is_walking, "Player marked walking while moving")
 
 	for i in range(1200):
 		town.step_player(Vector2(1.0, 0.0), 0.05)
-	check(player.position.x <= 1572.0 + 0.5, "Player clamped at right edge of plaza (x=%.1f)" % player.position.x)
+	check(player.position.x <= 3143.75 + 0.5, "Player clamped at right edge of plaza (x=%.1f)" % player.position.x)
 	check(player.facing_sign() == 1 and not player.flip_h(), "Walking right flips the sprite back (facing=%d)" % player.facing_sign())
 	town.step_player(Vector2.ZERO, 0.016)
 	check(not player.is_walking, "Player stops walking when direction is zero")
 
 	# 분수대 충돌 — 분수대 돌 수반 본체만 막고, 뒤쪽(위쪽) 바깥 타일 링은 지나갈 수 있다.
-	player.position = Vector2(800.0, 1040.0)
+	player.position = Vector2(1600.0, 2080.0)
 	for i in range(240):
 		town.step_player(Vector2(0.0, -1.0), 0.05)
-	# 새 분수대 충돌 박스(ref y 462..604) → 월드 y 721.9..943.75. 수반 아래 모서리(943.75)에서 멈춘다.
-	check(player.position.y >= 943.75 - 0.5, "Fountain basin blocks the player from walking through (y=%.1f)" % player.position.y)
-	check(player.position.y <= 943.75 + 20.0, "Player stops right at the stone basin edge, not out on the shadow ring (y=%.1f)" % player.position.y)
+	# 새 분수대 충돌 박스(ref y 462..604) → 월드 y 1443.75..1887.5. 수반 아래 모서리(1887.5)에서 멈춘다.
+	check(player.position.y >= 1887.5 - 0.5, "Fountain basin blocks the player from walking through (y=%.1f)" % player.position.y)
+	check(player.position.y <= 1887.5 + 20.0, "Player stops right at the stone basin edge, not out on the shadow ring (y=%.1f)" % player.position.y)
 	check(town.is_walkable(player.position), "Player rests on a walkable tile beside the fountain")
 	# 분수대 바로 뒤(ref 512,448 → 월드 800,700)를 가로질러 걸을 수 있다 — 예전처럼 크게 돌아가지 않는다.
-	var behind_fountain_y: float = 448.0 * 1.5625
-	check(town.is_walkable(Vector2(800.0, behind_fountain_y)), "Tile right behind the fountain (ref 512,448) is walkable")
-	player.position = Vector2(600.0, behind_fountain_y)
+	var behind_fountain_y: float = 448.0 * 3.125
+	check(town.is_walkable(Vector2(1600.0, behind_fountain_y)), "Tile right behind the fountain (ref 512,448) is walkable")
+	player.position = Vector2(1200.0, behind_fountain_y)
 	for i in range(35):
 		town.step_player(Vector2(1.0, 0.0), 0.05)
-	check(player.position.x >= 1090.0 - 0.5 and absf(player.position.y - behind_fountain_y) <= 0.5, "Player walks cleanly across behind the fountain without detour (pos=%s)" % str(player.position))
+	check(player.position.x >= 1200.0 + 420.0 * 0.05 * 35.0 - 1.5 and absf(player.position.y - behind_fountain_y) <= 0.5, "Player walks cleanly across behind the fountain without detour (pos=%s)" % str(player.position))
 	# 돌 수반 한가운데(ref 512,535 → 월드 800,835.9)는 여전히 막혀 있다.
-	check(not town.is_walkable(Vector2(512.0, 535.0) * 1.5625), "Stone basin center (ref 512,535) is still blocked")
+	check(not town.is_walkable(Vector2(512.0, 535.0) * 3.125), "Stone basin center (ref 512,535) is still blocked")
 	# 예전에는 막혔던 수반 위쪽 물줄기·바깥 타일 링(ref 512,400)은 이제 통행 가능하다.
-	check(town.is_walkable(Vector2(512.0, 400.0) * 1.5625), "Upper fountain ring above the basin (ref 512,400) is walkable")
+	check(town.is_walkable(Vector2(512.0, 400.0) * 3.125), "Upper fountain ring above the basin (ref 512,400) is walkable")
 	# 위쪽 성문(지도 위쪽 경계)으로 계속 걸어도 광장 밖으로 나가지 못한다.
-	player.position = Vector2(800.0, 420.0)
+	player.position = Vector2(1600.0, 840.0)
 	for i in range(160):
 		town.step_player(Vector2(0.0, -1.0), 0.05)
-	check(player.position.y >= 367.0 - 0.5, "North plaza edge stops the player before the town wall (y=%.1f)" % player.position.y)
+	check(player.position.y >= 734.375 - 0.5, "North plaza edge stops the player before the town wall (y=%.1f)" % player.position.y)
 
 	# Camera2D follow + clamp
-	player.position = Vector2(100.0, 760.0)
+	player.position = Vector2(200.0, 1520.0)
 	await _wait(3)
 	check(absf(camera.position.x - player.position.x) <= 1.0 and absf(camera.position.y - (player.position.y - 40.0)) <= 1.0, "Camera2D follows the player (%s)" % str(camera.position))
 	check(not camera.position_smoothing_enabled, "Camera2D position smoothing is disabled (crisp instant follow)")
 	check(camera.position == camera.position.round(), "Camera2D follows on whole pixels (%s)" % str(camera.position))
 	var screen_center: Vector2 = camera.get_screen_center_position()
 	check(screen_center.x >= 360.0 - 1.0, "Camera clamped at left map bound (center.x=%.1f)" % screen_center.x)
-	player.position = Vector2(1500.0, 700.0)
+	player.position = Vector2(3000.0, 1400.0)
 	await _wait(3)
 	screen_center = camera.get_screen_center_position()
-	check(screen_center.x <= 1240.0 + 1.0, "Camera clamped at right map bound (center.x=%.1f)" % screen_center.x)
+	check(screen_center.x <= 2840.0 + 1.0, "Camera clamped at right map bound (center.x=%.1f)" % screen_center.x)
 	# 플레이어를 시작 위치로 복귀
-	player.position = Vector2(800.0, 1078.0)
+	player.position = Vector2(1600.0, 2156.0)
 	player.clear_speech()
 	await _wait(3)
 
@@ -577,7 +578,7 @@ func _run() -> void:
 	# =====================================================================
 	# 6-b) 수동 조작감 — 즉시 정지 · 즉시 방향 전환 · 8방향 디지털 · 데드존
 	# =====================================================================
-	var open_spot := Vector2(800.0, 1100.0)
+	var open_spot := Vector2(1600.0, 2200.0)
 	check(town.is_walkable(open_spot), "Open plaza test spot is walkable")
 	# 1) 아날로그 세기와 무관하게 데드존 밖이면 누르는 순간 풀 스피드 (가속 램프 없음)
 	player.position = open_spot
@@ -586,7 +587,7 @@ func _run() -> void:
 	player.position = open_spot
 	town.step_player(Vector2(1.0, 0.0), 0.1)
 	var dx_full: float = player.position.x - open_spot.x
-	check(dx_partial == dx_full and dx_full >= 28.0 and dx_full <= 29.0, "Partial tilt and full tilt move the same full-speed distance on the first step (%s vs %s)" % [str(dx_partial), str(dx_full)])
+	check(dx_partial == dx_full and dx_full >= 41.0 and dx_full <= 43.0, "Partial tilt and full tilt move the same full-speed distance on the first step (%s vs %s)" % [str(dx_partial), str(dx_full)])
 	# 2) 입력 0 → 그 호출에서 바로 정지 (관성 · 감속 · 밀림 없음)
 	var stopped_at: Vector2 = player.position
 	town.step_player(Vector2.ZERO, 0.5)
@@ -597,7 +598,7 @@ func _run() -> void:
 	var after_right: Vector2 = player.position
 	town.step_player(Vector2(-1.0, 0.0), 0.1)
 	var reversal_dx: float = after_right.x - player.position.x
-	check(reversal_dx >= 28.0 and reversal_dx <= 29.0, "Reversing direction moves left at full speed on the very next step (%s -> %s)" % [str(after_right), str(player.position)])
+	check(reversal_dx >= 41.0 and reversal_dx <= 43.0, "Reversing direction moves left at full speed on the very next step (%s -> %s)" % [str(after_right), str(player.position)])
 	check(player.facing_sign() == -1, "Facing flips immediately on reversal")
 	# 4) 데드존 안 입력은 무시, 비스듬한 입력은 45° 대각선으로 스냅
 	player.position = open_spot
@@ -685,13 +686,13 @@ func _run() -> void:
 	js.queue_free()
 	await _wait(2)
 	# 플레이어를 시작 위치로 복귀
-	player.position = Vector2(800.0, 1078.0)
+	player.position = Vector2(1600.0, 2156.0)
 	await _wait(2)
 
 	# =====================================================================
 	# 6-d) 걷기 모션 — 4프레임 다리 보폭 · 홉 · 기울기 · 그림자 · 발밑 먼지
 	# =====================================================================
-	var walk_spot := Vector2(800.0, 1100.0)
+	var walk_spot := Vector2(1600.0, 2200.0)
 	check(town.is_walkable(walk_spot), "Walk-motion test spot is walkable")
 	player.set_walking(false)
 	player.position = walk_spot
@@ -795,7 +796,45 @@ func _run() -> void:
 	walker.set_meta("move_timer", 2.0)
 	walker.set_meta("speech_timer", 30.0)
 	check(walker.walk_phase == 0 and walker.walk_visual_offset() == Vector2.ZERO and walker.walk_tilt_degrees() == 0.0, "Roaming adventurer snaps back to idle when it stops")
-	player.position = Vector2(800.0, 1078.0)
+	player.position = Vector2(1600.0, 2156.0)
+	await _wait(2)
+
+	# =====================================================================
+	# 6-e) 30% 축소(0.7×) · 고퀄리티 포탈 팔레트 · 직업별 공격 모션 상태
+	# =====================================================================
+	var actor_script = load("res://scripts/TownActor.gd")
+	check(actor_script.ACTOR_SCALE == 0.7 and actor_script.MONSTER_SCALE_FACTOR == 0.7, "Characters and monsters are shrunk to 0.7x (30%% smaller)")
+	check(player.hit_radius() == 52.0 and npc_portal.hit_radius() == 88.0, "Tap hit radii follow the 0.7x character / portal sizes (%s / %s)" % [str(player.hit_radius()), str(npc_portal.hit_radius())])
+	var portal_pal: Dictionary = npc_portal._portal_palette()
+	check(portal_pal.has("glow") and portal_pal.has("rune") and portal_pal.has("core"), "Portal exposes a rich rune/vortex color palette")
+	check(npc_portal.nameplate_text() == "사냥터 포탈" and npc_portal.roleplate_text() == "[사냥터]", "Portal floating label still carries name and tag")
+	# --- 워리어 검 휘두름 모션 ---
+	player.position = Vector2(1600.0, 2156.0)
+	player.play_attack_motion(Vector2.RIGHT, "melee")
+	check(player.is_attack_motion_active() and player.attack_motion_style() == "melee", "워리어 play_attack_motion starts the melee sword-swing motion")
+	check(player.attack_motion_progress() == 0.0 and player.attack_motion_remaining() > 0.0, "Attack motion starts at progress 0 with a running timer")
+	player._process(0.1)
+	check(player.is_attack_motion_active() and player.attack_motion_progress() > 0.2 and player.attack_motion_progress() < 0.5, "Melee attack motion advances over time (%.2f)" % player.attack_motion_progress())
+	player._process(0.5)
+	check(not player.is_attack_motion_active() and player.attack_motion_remaining() == 0.0 and player.attack_motion_style() == "", "Attack motion ends and clears itself when the timer runs out")
+	# --- 궁수 활 겨눔/시위 모션 ---
+	player.play_attack_motion(Vector2.LEFT, "bow")
+	check(player.is_attack_motion_active() and player.attack_motion_style() == "bow" and player.facing_sign() == -1, "궁수 play_attack_motion faces the target and starts the bow draw motion")
+	player._process(0.1)
+	check(player.attack_motion_progress() > 0.2 and player.is_attack_motion_active(), "Bow motion advances (%.2f)" % player.attack_motion_progress())
+	player._process(0.5)
+	check(not player.is_attack_motion_active(), "Bow motion ends when the timer runs out")
+	# --- 법사 지팡이 시전 모션 ---
+	player.play_attack_motion(Vector2.UP, "magic")
+	check(player.is_attack_motion_active() and player.attack_motion_style() == "magic", "법사 play_attack_motion starts the staff-cast motion")
+	player._process(0.5)
+	check(not player.is_attack_motion_active(), "Magic cast motion ends when the timer runs out")
+	# 직업으로 기본 스타일이 자동 선택된다 (워리어 → melee)
+	player.play_attack_motion(Vector2.RIGHT)
+	check(player.attack_motion_style() == "melee", "play_attack_motion picks the style from class_id when omitted")
+	player.cancel_attack_motion()
+	check(not player.is_attack_motion_active(), "cancel_attack_motion resets the motion state")
+	player.position = Vector2(1600.0, 2156.0)
 	await _wait(2)
 
 	# =====================================================================
@@ -1163,7 +1202,7 @@ func _run() -> void:
 	# 9-b) 우측 대화하기 버튼 · 발밑 타겟 링 · 자동 타겟팅 · 자동 접근
 	# =====================================================================
 	_freeze_partners(town)
-	player.position = Vector2(800.0, 1078.0)
+	player.position = Vector2(1600.0, 2156.0)
 	town.step_player(Vector2.ZERO, 0.016)
 	town.clear_target()
 	await _wait(2)
@@ -1264,7 +1303,7 @@ func _run() -> void:
 
 	# --- 타겟 버튼: 가까운 순서대로 대상 전환 ---
 	_freeze_partners(town)
-	player.position = Vector2(800.0, 1078.0)
+	player.position = Vector2(1600.0, 2156.0)
 	await _wait(2)
 	town.clear_target()
 	await _tap_control(target_button)
@@ -1278,7 +1317,7 @@ func _run() -> void:
 
 	# --- 대화하기: 사거리 밖 → 안내 문구 + 타겟 링 유지 + 자동 접근, 수동 조이스틱은 즉시 취소 ---
 	_freeze_partners(town)
-	player.position = Vector2(800.0, 1078.0)
+	player.position = Vector2(1600.0, 2156.0)
 	town.step_player(Vector2.ZERO, 0.016)
 	town.clear_target()
 	await _wait(2)
@@ -1303,7 +1342,7 @@ func _run() -> void:
 	check(player.position == stop_manual_pos and not town.is_auto_approaching(), "Releasing the joystick does not resume auto-approach")
 
 	# ☰ 메뉴를 열어도 자동 접근이 취소된다 (다른 모달과 같은 규칙)
-	player.position = Vector2(800.0, 1078.0)
+	player.position = Vector2(1600.0, 2156.0)
 	town.clear_target()
 	town.step_player(Vector2.ZERO, 0.016)
 	await _tap_control(talk_button)
@@ -1316,7 +1355,7 @@ func _run() -> void:
 
 	# --- 자동 접근 완료 → 사거리 진입 시 상호작용 ---
 	_freeze_partners(town)
-	player.position = Vector2(800.0, 1078.0)
+	player.position = Vector2(1600.0, 2156.0)
 	town.step_player(Vector2.ZERO, 0.016)
 	town.clear_target()
 	await _tap_control(talk_button)
@@ -1332,7 +1371,7 @@ func _run() -> void:
 	check(not town.is_auto_approaching(), "Auto-approach stops once it arrives")
 	await _tap_control(_find(town, "PlayerMenuCloseButton"))
 	town.clear_target()
-	player.position = Vector2(800.0, 1078.0)
+	player.position = Vector2(1600.0, 2156.0)
 	town.set_process(true)
 	town._update_camera()
 	await _wait(2)
@@ -1391,7 +1430,7 @@ func _run() -> void:
 	# (플레이어를 남쪽 광장 (640, 1000) 에 세우면 카메라가 y=960 에서 멈춰 초보영수의 터치 지점이 조이스틱 사각형 안에 들어온다.)
 	town.clear_target()
 	var joystick_behind_actor = partners["초보영수"]
-	player.position = Vector2(640.0, 1000.0)
+	player.position = Vector2(1280.0, 2000.0)
 	check(town.is_walkable(player.position), "Player spot south of the plaza for the joystick-area tap test is walkable")
 	town._update_camera()
 	await _wait(2)
@@ -1409,7 +1448,7 @@ func _run() -> void:
 
 	# --- 조이스틱을 잡은 채 둘째 손가락으로 [타겟] · [대화하기] 버튼 ---
 	_freeze_partners(town)
-	player.position = Vector2(800.0, 1078.0)
+	player.position = Vector2(1600.0, 2156.0)
 	town.clear_target()
 	town._update_camera()
 	await _wait(2)
@@ -1449,7 +1488,7 @@ func _run() -> void:
 
 	# --- 다른 손가락 없이 index 1 단독 탭 — 에뮬레이션 마우스로 Button 이 처리, 폴백은 중복 실행하지 않는다 ---
 	_freeze_partners(town)
-	player.position = Vector2(800.0, 1078.0)
+	player.position = Vector2(1600.0, 2156.0)
 	town.clear_target()
 	town._update_camera()
 	await _wait(2)
@@ -1459,14 +1498,14 @@ func _run() -> void:
 	await _wait(2)
 	check(town.target_actor() == partners["궁수하린"], "Standalone index-1 tap on 타겟 selects only the first target (no double fire) (%s)" % (town.target_actor().nameplate_text() if town.target_actor() != null else "<null>"))
 	town.clear_target()
-	player.position = Vector2(800.0, 1078.0)
+	player.position = Vector2(1600.0, 2156.0)
 	town.set_process(true)
 	town._update_camera()
 	await _wait(2)
 
 	# --- 조이스틱을 잡은 채 둘째 손가락으로 [☰ 메뉴] 버튼 ---
 	_freeze_partners(town)
-	player.position = Vector2(800.0, 1078.0)
+	player.position = Vector2(1600.0, 2156.0)
 	town.clear_target()
 	town._update_camera()
 	await _wait(2)
@@ -1485,7 +1524,7 @@ func _run() -> void:
 	await _wait(2)
 	await _tap_control(menu_close_button)
 	check(not menu_modal.visible, "Menu closes after the MenuButton multi-touch test")
-	player.position = Vector2(800.0, 1078.0)
+	player.position = Vector2(1600.0, 2156.0)
 	town._update_camera()
 	await _wait(2)
 

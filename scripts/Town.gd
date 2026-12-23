@@ -1,7 +1,7 @@
 extends Node2D
 
 ## KINGrpg 마을 광장(Town) — 〈아이모〉 감성의 광장 · 인벤토리(9칸 장비) · 1:1 거래.
-## - 넓은 스크롤 광장(1600×1600) 위를 가상 조이스틱으로 걸어 다니는 플레이어 SD 도트 캐릭터
+## - 넓은 스크롤 광장(3200×3200 · 1600×1600 맵 PNG 를 2× 픽셀 스케일) 위를 가상 조이스틱으로 걸어 다니는 플레이어 SD 도트 캐릭터(30% 축소 0.7×)
 ## - NPC 4명(잡화상인 · 대장장이 · 거래소 관리인 · 사냥터 포탈) + 다른 모험가 4명(검성민수 · 궁수하린 · 법사도니 · 초보영수)
 ## - 다른 모험가 터치 → 1:1 거래 신청 / 정보 보기
 ## - 1:1 거래 모달: 골드 입력 · 아이템 올리기 · 잠금(Lock) · 거래 확정(Confirm) → GameSession 에서 실제 교환
@@ -11,14 +11,17 @@ const MAIN_SCENE := "res://scenes/Main.tscn"
 const TITLE_SCENE := "res://scenes/Title.tscn"
 const HUNTING_GROUND_SCENE := "res://scenes/HuntingGround.tscn"
 const FADE_DURATION := 0.18
-const MAP_SIZE := Vector2(1600.0, 1600.0)
-const WORLD_SCALE := 1.5625  # 1024 레퍼런스 좌표 → 1600 월드 좌표
-const PLAYER_SPEED := 285.0
-const PARTNER_SPEED := 64.0
+const MAP_SIZE := Vector2(3200.0, 3200.0)
+## 1024 레퍼런스 좌표 → 3200 월드 좌표 (기존 1600 맵에서 2배 확장)
+const WORLD_SCALE := 3.125
+## 맵 PNG(1600×1600) 를 2× 로 그려 3200×3200 월드를 만든다 — 파일 크기는 그대로, 픽셀은 NEAREST 로 선명하게.
+const MAP_SPRITE_SCALE := 2.0
+const PLAYER_SPEED := 420.0
+const PARTNER_SPEED := 96.0
 const PLAYER_SPAWN_REF := Vector2(512.0, 690.0)
 
-## 대상 상호작용 거리(월드 px) — 플레이어 발밑과 대상 발밑 사이 거리.
-const INTERACT_RANGE := 170.0
+## 대상 상호작용 거리(월드 px) — 플레이어 발밑과 대상 발밑 사이 거리. (2× 맵에 맞게 확장)
+const INTERACT_RANGE := 260.0
 ## 자동 접근은 이 거리(INTERACT_RANGE * 비율) 안에 들어오면 멈추고 바로 상호작용한다.
 const AUTO_APPROACH_STOP_RATIO := 0.9
 ## 자동 접근 최대 시간(초) — 막힌 길에서 영원히 걸어다니지 않게.
@@ -253,12 +256,23 @@ func _ready() -> void:
 	GameSession.cloud_status_changed.connect(_on_cloud_status_changed)
 	var character: Dictionary = GameSession.active_character()
 
+	# 맵 PNG(1600×1600) 을 2× NEAREST 스케일해 3200×3200 월드로 그린다.
+	var map_sprite: Sprite2D = get_node_or_null("MapSprite") as Sprite2D
+	if map_sprite != null:
+		map_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		map_sprite.centered = false
+		map_sprite.scale = Vector2(MAP_SPRITE_SCALE, MAP_SPRITE_SCALE)
+
 	_camera = get_node_or_null("Camera2D") as Camera2D
 	if _camera != null:
 		# 카메라 스무딩 없음 — 입력을 놓는 순간 화면도 즉시 멈춘다.
 		_camera.position_smoothing_enabled = false
 		_camera.position_smoothing_speed = 0.0
 		_camera.ignore_rotation = true
+		_camera.limit_left = 0
+		_camera.limit_top = 0
+		_camera.limit_right = int(MAP_SIZE.x)
+		_camera.limit_bottom = int(MAP_SIZE.y)
 	_hud_root = get_node_or_null("HUD/HudRoot") as Control
 	_player = get_node_or_null("Actors/PlayerActor") as TownActor
 
@@ -434,7 +448,8 @@ func _spawn_partners() -> void:
 		actor.position = _scale_pos(def["pos_ref"])
 		actor.z_index = 8
 		actor.set_meta("home", actor.position)
-		actor.set_meta("wander", float(def.get("wander", 80.0)))
+		# 2× 확장 맵에 맞춰 배회 반경도 2배로 넓힌다.
+		actor.set_meta("wander", float(def.get("wander", 80.0)) * 2.0)
 		actor.set_meta("move_dir", Vector2.ZERO)
 		actor.set_meta("move_timer", _rng.randf_range(0.5, 2.5))
 		actor.set_meta("speech_timer", _rng.randf_range(4.0, 12.0))
