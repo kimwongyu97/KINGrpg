@@ -1540,14 +1540,21 @@ func _run() -> void:
 	check(slime_card != null and not bool(slime_card.get_meta("locked", true)), "슬라임 서식지 region card is open/selectable")
 	var slime_status: Label = _find(town, "RegionStatus_slime")
 	check(slime_status != null and slime_status.text.contains("입장 가능"), "슬라임 서식지 card shows 입장 가능")
+	check(_find(town, "FieldRegionButton_pig") != null and not bool((_find(town, "FieldRegionButton_pig") as Button).get_meta("locked", true)) and (_find(town, "RegionStatus_pig") as Label).text.contains("입장 가능"), "돼지 서식지 region card is open/selectable")
+	check(_find(town, "FieldRegionButton_boar") != null and not bool((_find(town, "FieldRegionButton_boar") as Button).get_meta("locked", true)) and (_find(town, "RegionStatus_boar") as Label).text.contains("입장 가능"), "멧돼지 서식지 region card is open/selectable")
 	check(gs.FIELD_REGIONS.size() == 12, "Field map holds 12 regions (6 chapters x 2)")
-	for locked_id in ["boar", "skeleton", "lizard", "unknown_5", "unknown_12"]:
+	var open_region_count: int = 0
+	for region in gs.FIELD_REGIONS:
+		if str(region["status"]) == "open":
+			open_region_count += 1
+	check(open_region_count == 3, "Field map has exactly 3 open regions: slime, pig, boar (got %d)" % open_region_count)
+	for locked_id in ["skeleton", "lizard", "unknown_6", "unknown_12"]:
 		var locked_card: Button = _find(town, "FieldRegionButton_" + locked_id)
 		check(locked_card != null and bool(locked_card.get_meta("locked", false)), "%s region is locked (준비 중)" % locked_id)
 		check(locked_card != null and (_find(town, "RegionStatus_" + locked_id) as Label).text.contains("준비 중"), "%s region card shows 준비 중" % locked_id)
-	await _tap_control(_find(town, "FieldRegionButton_boar"))
+	await _tap_control(_find(town, "FieldRegionButton_skeleton"))
 	await _wait(2)
-	check(field_map_modal.visible and town.field_map_status_text().contains("준비 중"), "Tapping a locked region only shows a 준비 중 notice (%s)" % town.field_map_status_text())
+	check(field_map_modal.visible and town.field_map_status_text().contains("준비 중") and town.field_map_status_text().contains("해골 서식지"), "Tapping a locked region only shows a 준비 중 notice (%s)" % town.field_map_status_text())
 	await _tap_control(_find(town, "FieldMapCancelButton"))
 	check(not field_map_modal.visible, "Closing 사냥터 지도 modal with 닫기")
 

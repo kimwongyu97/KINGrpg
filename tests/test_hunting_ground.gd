@@ -1,6 +1,6 @@
 extends SceneTree
 
-## KINGrpg 사냥터(슬라임 서식지 1·2·3) 통합 테스트.
+## KINGrpg 사냥터(슬라임 1~3 · 돼지 4~6 · 멧돼지 7~9) 통합 테스트.
 ##
 ## 실행:
 ##   godot --headless --path . -s tests/test_hunting_ground.gd
@@ -15,7 +15,7 @@ extends SceneTree
 ##  - 터치 타겟팅(빨간 링) · 재터치 공격 · 멀티터치(조이스틱 + 둘째 손가락) · [공격] 자동 타겟팅/자동 접근/취소
 ##  - 공격 피해 · 크리티컬 · 플로팅 데미지 · 처치 EXP/골드/드랍/도감 · 레벨업(최대 HP/MP 상승 + 완전 회복)
 ##  - 자동사냥 토글 · 조이스틱 수동 개입 시 일시정지/재개 · HP 25% 이하 자동 중지
-##  - HUD(EXP 바 · 구역명 · ☰ 메뉴 통합 모달 · 슬라임 도감 탭 · 사냥터 안내 탭)
+##  - HUD(EXP 바 · 구역명 · ☰ 메뉴 통합 모달 · 몬스터 도감 탭 · 사냥터 안내 탭)
 ##  - 시안 필드 포탈로 서식지 1→2→3→2→1 이동 · 도착 포탈 앞 스폰 · 상태 유지 · 마을 귀환(포탈/기절)
 
 const VIEWPORT_SIZE := Vector2i(720, 1280)
@@ -28,6 +28,18 @@ const SLIME_SPRITES := {
 	"slime_poison": "monster_slime_poison",
 	"slime_wing": "monster_slime_wing",
 	"slime_king": "monster_slime_king",
+}
+const PIG_SPRITES := {
+	"pig_pink": "monster_pig_pink",
+	"pig_spotted": "monster_pig_spotted",
+	"pig_armor": "monster_pig_armor",
+	"pig_king": "monster_pig_king",
+}
+const BOAR_SPRITES := {
+	"boar_basic": "monster_boar",
+	"boar_tusk": "monster_boar_tusk",
+	"boar_armor": "monster_boar_armor",
+	"boar_king": "monster_boar_king",
 }
 
 var failures: Array[String] = []
@@ -224,6 +236,14 @@ func _codex_total(gs: Node) -> int:
 	return total
 
 
+func _total_exp(gs: Node, ch: Dictionary) -> int:
+	var total: int = int(ch.get("exp", 0))
+	var level: int = int(ch.get("level", 1))
+	for lv in range(1, level):
+		total += int(gs.exp_to_next_level(lv))
+	return total
+
+
 func _alpha_mask_64(sprite_path: String) -> Dictionary:
 	var tex = load(sprite_path)
 	if tex == null:
@@ -245,6 +265,145 @@ func _tap_actor_once(hunting: Node, actor: Node) -> void:
 	await _tap(_actor_screen_pos(actor))
 
 
+## 2x 도트 128×128 몬스터 세트 검증 — 2×2 블록 균일 · 이진 알파 · 실루엣 차이 ≥0.2.
+func _check_sprite_set(sprites: Dictionary, label: String) -> Dictionary:
+	var masks: Dictionary = {}
+	for type_id in sprites:
+		var sprite_name: String = str(sprites[type_id])
+		var path: String = "res://assets/sprites/monsters/%s.png" % sprite_name
+		check(ResourceLoader.exists(path), "%s sprite exists: %s" % [label, sprite_name])
+		var tex = load(path)
+		check(tex is Texture2D and tex.get_size() == Vector2(128.0, 128.0), "%s is a 128x128 2x-dot texture" % sprite_name)
+		var data: Dictionary = _alpha_mask_64(path)
+		var img: Image = data["image"]
+		var uniform_2x2: bool = true
+		var binary_alpha: bool = true
+		var opaque_count: int = 0
+		for y in range(0, 128, 2):
+			for x in range(0, 128, 2):
+				var c: Color = img.get_pixel(x, y)
+				if c.a > 0.0:
+					opaque_count += 1
+				if c.a != 0.0 and c.a != 1.0:
+					binary_alpha = false
+				if c != img.get_pixel(x + 1, y) or c != img.get_pixel(x, y + 1) or c != img.get_pixel(x + 1, y + 1):
+					uniform_2x2 = false
+		check(uniform_2x2, "%s uses exact 2x2 dot blocks (64x64 logical grid)" % sprite_name)
+		check(binary_alpha, "%s has binary alpha only" % sprite_name)
+		check(opaque_count > 600 and opaque_count < 3800, "%s silhouette has a sensible pixel count (%d)" % [sprite_name, opaque_count])
+		masks[type_id] = data["mask"]
+	var ids: Array = []
+	for type_id in sprites:
+		ids.append(type_id)
+	for i in range(ids.size()):
+		for j in range(i + 1, ids.size()):
+			var a: Array = masks[ids[i]]
+			var b: Array = masks[ids[j]]
+			var diff: int = 0
+			var union: int = 0
+			for k in range(a.size()):
+				if a[k] or b[k]:
+					union += 1
+				if a[k] != b[k]:
+					diff += 1
+			var ratio: float = float(diff) / float(maxi(union, 1))
+			check(ratio >= 0.2, "%s: %s vs %s silhouettes differ clearly (xor/union=%.2f)" % [label, ids[i], ids[j], ratio])
+	return masks
+
+
+func _retro_dot_ratio(tex: Texture2D) -> float:
+	if tex == null:
+		return 0.0
+	var img: Image = tex.get_image()
+	if img == null:
+		return 0.0
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	var uniform: int = 0
+	var total: int = 0
+	for y in range(0, 1596, 3):
+		for x in range(0, 1596, 3):
+			total += 1
+			var c: Color = img.get_pixel(x, y)
+			var ok: bool = true
+			for dy in range(3):
+				for dx in range(3):
+					if img.get_pixel(x + dx, y + dy) != c:
+						ok = false
+						break
+				if not ok:
+					break
+			if ok:
+				uniform += 1
+	return float(uniform) / float(maxi(total, 1))
+
+
+## 필드 포탈을 터치해 이동하고 새 HuntingGround 를 돌려준다.
+func _take_portal(hunting: Node, portal_id: String) -> Node:
+	var portal: Node = hunting.monster_portal(portal_id)
+	check(portal != null, "Portal %s exists for travel" % portal_id)
+	if portal == null:
+		return null
+	hunting.clear_target()
+	# 아래쪽 포탈은 남쪽에 서야 화면상 탭 지점이 조이스틱 영역(왼쪽 아래)과 겹치지 않는다.
+	var south_spot: Vector2 = (portal.position + Vector2(0.0, 70.0)).round()
+	if hunting.is_walkable(south_spot):
+		hunting.player_actor().position = south_spot
+		hunting.player_actor().set_walking(false)
+		hunting._update_camera()
+	else:
+		_place_player_near(hunting, portal)
+	await _wait(3)
+	var tp: Vector2 = _actor_screen_pos(portal)
+	if tp.x < 360.0 and tp.y >= 640.0 and tp.y <= 1100.0:
+		# 왼쪽 아래 포탈은 조이스틱 영역 아래에 있다 — 조이스틱을 잡은 채 둘째 손가락으로 탭한다.
+		var hold: Vector2 = Vector2(150.0, 920.0)
+		_touch_down(0, hold)
+		await _wait(2)
+		_touch_down(1, tp)
+		await _wait(2)
+		_touch_up(1, tp)
+		await _wait(2)
+		_touch_up(0, hold)
+		await _wait(2)
+	else:
+		await _tap(tp)
+	await _wait_seconds(0.5)
+	await _wait(4)
+	var scene: Node = current_scene
+	if scene != null and scene.name == "HuntingGround":
+		scene.set_process(false)
+	return scene
+
+
+## 마을 사냥터 포탈을 열어 지정한 필드 구역 카드를 선택한다.
+func _enter_region_from_town(town_node: Node, region_id: String) -> Node:
+	var portal: Node = null
+	for npc in town_node.npc_actors():
+		if npc.npc_kind == "portal":
+			portal = npc
+	if portal == null:
+		return null
+	_place_player_near(town_node, portal)
+	await _wait(3)
+	await _tap(_actor_screen_pos(portal))
+	await _wait(2)
+	if not (_find(town_node, "FieldMapModal") as Control).visible:
+		await _tap(_actor_screen_pos(portal))
+		await _wait(2)
+	var card: Button = _find(town_node, "FieldRegionButton_" + region_id) as Button
+	if card == null:
+		return null
+	await _tap_control(card)
+	await _wait_seconds(0.5)
+	await _wait(4)
+	var scene: Node = current_scene
+	if scene != null and scene.name == "HuntingGround":
+		scene.set_process(false)
+	return scene
+
+
 func _run() -> void:
 	await _wait(2)
 	root.size = VIEWPORT_SIZE
@@ -261,7 +420,7 @@ func _run() -> void:
 	check(gs.exp_to_next_level(1) == 60 and gs.exp_to_next_level(2) == 105, "EXP curve: Lv.1→60, Lv.2→105")
 	check(is_equal_approx(gs.character_attack_power(gs.active_character()), 12.0 * 1.6 + 2.0 + 4.0), "Warrior attack power = STR*1.6 + level*2 + weapon 4 (%.1f)" % gs.character_attack_power(gs.active_character()))
 	check(is_equal_approx(gs.character_defense(gs.active_character()), 3.0), "Starter defense = top 2 + shoes 1 = 3 (%.1f)" % gs.character_defense(gs.active_character()))
-	check(gs.is_field_region_open("slime") and not gs.is_field_region_open("boar"), "Field region table: slime open, boar locked")
+	check(gs.is_field_region_open("slime") and gs.is_field_region_open("pig") and gs.is_field_region_open("boar") and not gs.is_field_region_open("skeleton"), "Field region table: slime · pig · boar open, skeleton locked")
 
 	# =====================================================================
 	# 1) 사냥터 지도 데이터 — 챕터 1~6 × 2구역 = 12개 구역
@@ -277,10 +436,17 @@ func _run() -> void:
 		region_names.append(str(region["name"]))
 		if str(region["status"]) == "open":
 			open_count += 1
-	check(region_names.has("슬라임 서식지") and region_names.has("멧돼지 서식지") and region_names.has("해골 서식지") and region_names.has("도마뱀 서식지"), "Regions include 슬라임 · 멧돼지 · 해골 · 도마뱀 서식지")
-	check(open_count == 1, "Only 슬라임 서식지 is open; the other 11 are locked (open=%d)" % open_count)
-	check(gs.field_region("slime")["chapter"] == 1 and gs.field_region("boar")["chapter"] == 1 and gs.field_region("skeleton")["chapter"] == 2 and gs.field_region("lizard")["chapter"] == 2, "Chapter 1 = 슬라임·멧돼지, Chapter 2 = 해골·도마뱀")
-	check((gs.field_region("slime")["maps"] as Array).size() == 3, "슬라임 서식지 lists 3 sub-maps (1·2·3)")
+	check(region_names.has("슬라임 서식지") and region_names.has("돼지 서식지") and region_names.has("멧돼지 서식지") and region_names.has("해골 서식지") and region_names.has("도마뱀 서식지"), "Regions include 슬라임 · 돼지 · 멧돼지 · 해골 · 도마뱀 서식지")
+	check(open_count == 3, "Slime · pig · boar are open; the other 9 are locked (open=%d)" % open_count)
+	var region_order: Array = []
+	for region in gs.FIELD_REGIONS:
+		region_order.append(str(region["id"]))
+	check(region_order == ["slime", "pig", "boar", "skeleton", "lizard", "unknown_6", "unknown_7", "unknown_8", "unknown_9", "unknown_10", "unknown_11", "unknown_12"], "Field region order is slime → pig → boar → skeleton → lizard → unknown (%s)" % str(region_order))
+	check(gs.field_region("slime")["chapter"] == 1 and gs.field_region("pig")["chapter"] == 1 and gs.field_region("boar")["chapter"] == 2 and gs.field_region("skeleton")["chapter"] == 2 and gs.field_region("lizard")["chapter"] == 3, "Chapter grouping: ch1 slime/pig, ch2 boar/skeleton, ch3 lizard/???")
+	check(gs.field_region("slime")["level_range"] == "Lv.1~11" and gs.field_region("pig")["level_range"] == "Lv.12~19" and gs.field_region("boar")["level_range"] == "Lv.20~27" and gs.field_region("skeleton")["level_range"] == "Lv.28~35" and gs.field_region("lizard")["level_range"] == "Lv.36~42", "Level ranges shift sequentially across open/next regions")
+	check(gs.field_region("pig")["zone"] == 4 and gs.field_region("boar")["zone"] == 7, "Pig starts at zone 4 · boar at zone 7")
+	check((gs.field_region("slime")["maps"] as Array).size() == 3 and (gs.field_region("pig")["maps"] as Array).size() == 3 and (gs.field_region("boar")["maps"] as Array).size() == 3, "Slime · pig · boar each list 3 sub-maps (1·2·3)")
+	check((gs.field_region("pig")["maps"] as Array) == ["돼지 서식지 1", "돼지 서식지 2", "돼지 서식지 3"] and (gs.field_region("boar")["maps"] as Array) == ["멧돼지 서식지 1", "멧돼지 서식지 2", "멧돼지 서식지 3"], "Sub-map names are 돼지/멧돼지 서식지 1·2·3")
 
 	# =====================================================================
 	# 2) 몬스터 스프라이트 — 2x 도트 128×128 (64×64 논리 격자) · 5종 실루엣 차이
@@ -325,15 +491,29 @@ func _run() -> void:
 				diff += 1
 		var ratio: float = float(diff) / float(maxi(union, 1))
 		check(ratio >= 0.2, "%s vs %s silhouettes differ clearly (xor/union=%.2f)" % [pair[0], pair[1], ratio])
-	# 미래 구역용 에셋도 준비되어 있다
-	check(ResourceLoader.exists("res://assets/sprites/monsters/monster_bat.png") and ResourceLoader.exists("res://assets/sprites/monsters/monster_boar.png"), "Future monster assets (bat/boar) exist for later habitats")
+	# 미래 구역용 박쥐 에셋도 남아 있다 (멧돼지는 새 진화 계보로 업그레이드)
+	check(ResourceLoader.exists("res://assets/sprites/monsters/monster_bat.png") and ResourceLoader.exists("res://assets/sprites/monsters/monster_boar.png"), "Bat and upgraded base boar assets exist")
+	# 돼지 · 멧돼지 진화 계보 — 4종씩 2x 도트, 실루엣 차이 ≥0.2
+	_check_sprite_set(PIG_SPRITES, "pig")
+	_check_sprite_set(BOAR_SPRITES, "boar")
+	# 새 재료 아이콘 8종
+	for item_id in ["pig_fur", "pig_spotted_hide", "pig_mud_plate", "golden_piggy", "boar_bristle", "boar_tusk", "boar_red_mane", "king_boar_tusk"]:
+		check(gs.ITEM_INFO.has(item_id), "New drop item registered: %s" % item_id)
+		check(ItemIcon.has_icon(item_id) and ItemIcon.texture_for(item_id, 32) != null, "%s has a 16x16 pixel icon" % item_id)
 
-	# 맵 에셋 3종
+	# 맵 에셋 9종 — 슬라임 3 + 돼지 3 + 멧돼지 3, 모두 1600×1600 3x 도트
 	for zone_number in [1, 2, 3]:
 		var map_path: String = "res://assets/maps/hunting_field_%d.png" % zone_number
 		check(ResourceLoader.exists(map_path), "hunting_field_%d.png exists" % zone_number)
 		var map_tex = load(map_path)
 		check(map_tex is Texture2D and map_tex.get_size() == Vector2(1600.0, 1600.0), "hunting_field_%d.png is 1600x1600 3x dot map" % zone_number)
+	for map_name in ["hunting_pig_1", "hunting_pig_2", "hunting_pig_3", "hunting_boar_1", "hunting_boar_2", "hunting_boar_3"]:
+		var map_path: String = "res://assets/maps/%s.png" % map_name
+		check(ResourceLoader.exists(map_path), "%s.png exists" % map_name)
+		var map_tex = load(map_path)
+		check(map_tex is Texture2D and map_tex.get_size() == Vector2(1600.0, 1600.0), "%s.png is 1600x1600" % map_name)
+		var dot_ratio: float = _retro_dot_ratio(map_tex)
+		check(dot_ratio >= 0.75, "%s.png uses chunky 3x retro dot blocks (aligned 3x3 uniform %.2f)" % [map_name, dot_ratio])
 
 	# =====================================================================
 	# 3) 마을 사냥터 포탈 → 사냥터 전체 지도(FieldMapModal) → 슬라임 서식지 입장
@@ -363,22 +543,32 @@ func _run() -> void:
 	for chapter_number in range(1, 7):
 		check(_find(town, "FieldChapterLabel_%d" % chapter_number) != null, "Field map shows 챕터 %d banner" % chapter_number)
 	var slime_card: Button = _find(town, "FieldRegionButton_slime") as Button
+	var pig_card: Button = _find(town, "FieldRegionButton_pig") as Button
+	var boar_card: Button = _find(town, "FieldRegionButton_boar") as Button
 	check(slime_card != null and not bool(slime_card.get_meta("locked", true)), "슬라임 서식지 card is selectable")
+	check(pig_card != null and not bool(pig_card.get_meta("locked", true)), "돼지 서식지 card is selectable")
+	check(boar_card != null and not bool(boar_card.get_meta("locked", true)), "멧돼지 서식지 card is selectable")
 	check((_find(town, "RegionName_slime") as Label).text.contains("슬라임 서식지") and (_find(town, "RegionStatus_slime") as Label).text.contains("입장 가능"), "슬라임 서식지 card shows name + 입장 가능")
-	check((_find(town, "RegionName_boar") as Label).text.contains("멧돼지 서식지") and (_find(town, "RegionStatus_boar") as Label).text.contains("준비 중"), "멧돼지 서식지 card shows 준비 중")
+	check((_find(town, "RegionName_pig") as Label).text.contains("돼지 서식지") and (_find(town, "RegionStatus_pig") as Label).text.contains("입장 가능"), "돼지 서식지 card shows name + 입장 가능")
+	check((_find(town, "RegionName_boar") as Label).text.contains("멧돼지 서식지") and (_find(town, "RegionStatus_boar") as Label).text.contains("입장 가능"), "멧돼지 서식지 card shows name + 입장 가능")
 	check((_find(town, "RegionName_skeleton") as Label).text.contains("해골 서식지") and (_find(town, "RegionName_lizard") as Label).text.contains("도마뱀 서식지"), "해골 · 도마뱀 서식지 cards present")
-	var locked_ids: Array = ["boar", "skeleton", "lizard", "unknown_5", "unknown_6", "unknown_7", "unknown_8", "unknown_9", "unknown_10", "unknown_11", "unknown_12"]
+	# 지도 카드 순서 — 슬라임 → 돼지 → 멧돼지 → 해골 → 도마뱀 → 잠금
+	var card_order: Array = []
+	for child in field_map.find_children("FieldRegionButton_*", "Button", true, false):
+		card_order.append(str(child.name).replace("FieldRegionButton_", ""))
+	check(card_order.slice(0, 5) == ["slime", "pig", "boar", "skeleton", "lizard"], "Field map card order starts slime → pig → boar → skeleton → lizard (%s)" % str(card_order))
+	var locked_ids: Array = ["skeleton", "lizard", "unknown_6", "unknown_7", "unknown_8", "unknown_9", "unknown_10", "unknown_11", "unknown_12"]
 	var locked_ok: bool = true
 	for region_id in locked_ids:
 		var card: Button = _find(town, "FieldRegionButton_" + str(region_id)) as Button
 		if card == null or not bool(card.get_meta("locked", false)) or not (_find(town, "RegionStatus_" + str(region_id)) as Label).text.contains("준비 중"):
 			locked_ok = false
-	check(locked_ok, "All 11 locked regions are marked 준비 중 and locked")
+	check(locked_ok, "All 9 locked regions are marked 준비 중 and locked")
 	# 잠금 구역 탭 → "준비 중" 안내만, 전환 없음
-	await _tap_control(_find(town, "FieldRegionButton_boar") as Control)
+	await _tap_control(_find(town, "FieldRegionButton_skeleton") as Control)
 	await _wait(2)
 	check(field_map.visible and current_scene == town, "Tapping a locked region keeps the map open (no transition)")
-	check(town.field_map_status_text().contains("준비 중") and town.field_map_status_text().contains("멧돼지 서식지"), "Locked region tap shows 준비 중 notice (%s)" % town.field_map_status_text())
+	check(town.field_map_status_text().contains("준비 중") and town.field_map_status_text().contains("해골 서식지"), "Locked region tap shows 준비 중 notice (%s)" % town.field_map_status_text())
 	check(town.chat_history()[town.chat_history().size() - 1].contains("준비 중"), "Locked region tap is logged in chat")
 	# 지도 닫기
 	await _tap_control(_find(town, "FieldMapCloseButton") as Control)
@@ -491,7 +681,7 @@ func _run() -> void:
 	check(hunting.SPECIES["slime_king"]["named"] == true and hunting.SPECIES["slime_king"]["exp"] == 260 and hunting.SPECIES["slime_king"]["gold"] == 180 and hunting.SPECIES["slime_king"]["max_hp"] == 320, "네임드 왕슬라임 has the biggest HP/EXP/gold rewards")
 
 	# =====================================================================
-	# 6) ☰ 메뉴 통합 모달 — 가방 · 스탯 · 슬라임 도감 · 사냥터 안내·설정
+	# 6) ☰ 메뉴 통합 모달 — 가방 · 스탯 · 몬스터 도감 · 사냥터 안내·설정
 	# =====================================================================
 	await _tap_control(menu_button)
 	await _wait(2)
@@ -501,12 +691,17 @@ func _run() -> void:
 	await _tap_control(_find(hunting, "MenuTab_codex") as Control)
 	await _wait(2)
 	check((_find(hunting, "CodexTab") as Control).is_visible_in_tree() and hunting.menu_active_tab() == "codex", "도감 tab opens")
-	check((_find(hunting, "CodexTitle") as Label).text.contains("슬라임 도감"), "Codex tab is the 슬라임 도감")
-	for type_id in SLIME_SPRITES:
-		var card: Control = _find(hunting, "CodexCard_" + str(type_id)) as Control
-		var kill_label: Label = _find(hunting, "CodexKills_" + str(type_id)) as Label
-		check(card != null and kill_label != null and kill_label.text.contains("미발견"), "Codex lists %s as 미발견 before any kills" % str(type_id))
-	check((_find(hunting, "CodexIcon_slime_king") as TextureRect).texture != null, "Codex card shows the monster sprite")
+	check((_find(hunting, "CodexTitle") as Label).text.contains("몬스터 도감"), "Codex tab is the 몬스터 도감")
+	check(_find(hunting, "CodexGroup_slime") != null and _find(hunting, "CodexGroup_pig") != null and _find(hunting, "CodexGroup_boar") != null, "Codex groups 슬라임 · 돼지 · 멧돼지 서식지")
+	var all_codex_species: Array = []
+	for sprites_map in [SLIME_SPRITES, PIG_SPRITES, BOAR_SPRITES]:
+		for type_id in sprites_map:
+			all_codex_species.append(type_id)
+			var card: Control = _find(hunting, "CodexCard_" + str(type_id)) as Control
+			var kill_label: Label = _find(hunting, "CodexKills_" + str(type_id)) as Label
+			check(card != null and kill_label != null and kill_label.text.contains("미발견"), "Codex lists %s as 미발견 before any kills" % str(type_id))
+	check(all_codex_species.size() == 13, "Codex contains all 13 monsters across the three habitats")
+	check((_find(hunting, "CodexIcon_slime_king") as TextureRect).texture != null and (_find(hunting, "CodexIcon_pig_king") as TextureRect).texture != null and (_find(hunting, "CodexIcon_boar_king") as TextureRect).texture != null, "Codex cards show named monster sprites for all regions")
 	await _tap_control(_find(hunting, "MenuTab_stats") as Control)
 	await _wait(2)
 	check((_find(hunting, "StatsTab") as Control).is_visible_in_tree(), "스탯 tab opens")
@@ -515,7 +710,7 @@ func _run() -> void:
 	await _wait(2)
 	check((_find(hunting, "SettingsTab") as Control).is_visible_in_tree(), "안내·설정 tab opens")
 	var guide_body: Label = _find(hunting, "GuideBody") as Label
-	check(guide_body != null and guide_body.text.contains("사냥터 지도") and guide_body.text.contains("슬라임 서식지 1") and guide_body.text.contains("자동사냥"), "Hunting guide explains field map, zones and auto-hunt")
+	check(guide_body != null and guide_body.text.contains("사냥터 지도") and guide_body.text.contains("슬라임 서식지 1") and guide_body.text.contains("돼지 서식지 1") and guide_body.text.contains("멧돼지 서식지 1") and guide_body.text.contains("자동사냥"), "Hunting guide explains field map, all three regions and auto-hunt")
 	var field_map_open_button: Button = _find(hunting, "FieldMapOpenButton") as Button
 	_check_tappable(field_map_open_button, "FieldMapOpenButton")
 	await _tap_control(field_map_open_button)
@@ -1069,6 +1264,338 @@ func _run() -> void:
 	var snap_death: Dictionary = _state_snapshot(gs)
 	check(snap_death["level"] == snap_after_king["level"] and snap_death["gold"] == snap_after_king["gold"] and snap_death["codex_total"] == snap_after_king["codex_total"] and snap_death["inventory_size"] == snap_after_king["inventory_size"], "Level/gold/inventory/codex survive the death return")
 	check(int(ch.get("hp", 0)) == int(round(float(max_hp_now) * 0.5)), "Town shows the revived 50%% HP (%d)" % int(ch.get("hp", 0)))
+
+	# =====================================================================
+	# 12) 돼지 서식지 (Lv.12~19) — 필드맵 입장 · 1↔2↔3 · 진화·네임드·전투/드랍/도감
+	# =====================================================================
+	ch["hp"] = int(ch.get("max_hp", 100))
+	var pig1: Node = await _enter_region_from_town(town3, "pig")
+	check(pig1 != null and pig1.name == "HuntingGround", "Selecting 돼지 서식지 from the field map enters HuntingGround")
+	if pig1 == null:
+		_finish()
+		return
+	check(gs.hunting_zone == 4 and gs.hunting_prev_zone == 0, "Entering 돼지 서식지 from the field map starts at 서식지 1 / zone 4 (zone=%d prev=%d)" % [gs.hunting_zone, gs.hunting_prev_zone])
+	check(pig1.zone_id() == 4 and pig1.zone_name() == "돼지 서식지 1", "Zone 4 is 돼지 서식지 1")
+	var pig_map1: Sprite2D = pig1.get_node_or_null("MapSprite") as Sprite2D
+	check(pig_map1 != null and pig_map1.texture != null and pig_map1.texture.resource_path.ends_with("hunting_pig_1.png"), "돼지 서식지 1 uses hunting_pig_1.png")
+	var pig_stage1: Label = _find(pig1, "StageLabel") as Label
+	check(pig_stage1 != null and pig_stage1.text.contains("돼지 서식지 1") and pig_stage1.text.contains("초원 돼지우리"), "Stage label shows 돼지 서식지 1 — 초원 돼지우리 (%s)" % (pig_stage1.text if pig_stage1 != null else "<null>"))
+	var pig_chat1: RichTextLabel = _find(pig1, "ChatLog") as RichTextLabel
+	check(pig_chat1 != null and pig_chat1.text.contains("돼지 서식지 1"), "Chat log announces 돼지 서식지 1")
+	check(pig1.blocked_rects().size() == 3, "돼지 서식지 1 has 3 block rects (barn · hay pen · trough)")
+	check(pig1.is_walkable(_L(266, 420)) and not pig1.is_walkable(_L(210, 220)) and not pig1.is_walkable(_L(420, 390)) and not pig1.is_walkable(_L(110, 410)) and not pig1.is_walkable(_L(20, 20)), "돼지 서식지 1 collisions match barn · hay pen · trough · outer border")
+	var pig1_town = pig1.monster_portal("to_town")
+	var pig1_next = pig1.monster_portal("to_zone_5")
+	check(pig1_town != null and pig1_town.actor_name == "귀환 포탈 → 마을" and pig1_town.roleplate_text() == "[귀환 포탈]", "돼지 서식지 1 has 귀환 포탈 → 마을")
+	check(pig1_next != null and pig1_next.actor_name == "포탈 → 돼지 서식지 2" and pig1_next.roleplate_text() == "[필드 포탈]", "돼지 서식지 1 has 포탈 → 돼지 서식지 2")
+	check(pig1.player_actor().position.distance_to(pig1_town.position) <= 140.0, "Entering 돼지 서식지 1 spawns beside the town-return portal")
+	var pig1_mobs: Array = pig1.monster_actors()
+	check(pig1_mobs.size() == 7, "돼지 서식지 1 spawns 7 monsters (got %d)" % pig1_mobs.size())
+	var pig1_all_basic: bool = true
+	for m in pig1_mobs:
+		if m.monster_type_id != "pig_pink" or m.actor_name != "분홍 돼지" or m.monster_max_hp != 150 or m.monster_named or m.monster_scale != 1.0 or not pig1.is_walkable(m.position):
+			pig1_all_basic = false
+	check(pig1_all_basic, "돼지 서식지 1 spawns only basic 분홍 돼지 (Lv.12 · 150 HP · scale 1.0)")
+	check(pig1.SPECIES["pig_pink"]["level"] == 12 and pig1.SPECIES["pig_spotted"]["level"] == 14 and pig1.SPECIES["pig_armor"]["level"] == 17 and pig1.SPECIES["pig_king"]["level"] == 19, "Pig line levels: 12 → 14 → 17 → named 19")
+	check(pig1.SPECIES["pig_king"]["named"] == true and pig1.SPECIES["pig_king"]["max_hp"] == 700 and pig1.SPECIES["pig_king"]["exp"] == 650 and pig1.SPECIES["pig_king"]["gold"] == 450 and pig1.SPECIES["pig_king"]["scale"] == 1.55, "Named 황금 돼지: 700 HP · 650 EXP · 450 G · scale 1.55")
+	# 돼지 기본 몹 처치 — EXP/골드/도감/로그
+	var pig_mob = pig1_mobs[0]
+	_place_player(pig1, _L(266, 420))
+	pig_mob.position = (pig1.player_actor().position + Vector2(80.0, 0.0)).round()
+	pig_mob.monster_hp = 1
+	pig1._player_attack_cd = 0.0
+	var pig_exp_before: int = _total_exp(gs, ch)
+	var pig_gold_before: int = int(ch.get("gold", 0))
+	var pig_pink_kills_before: int = gs.codex_kill_count("pig_pink")
+	pig1._attack_monster(pig_mob)
+	check(pig_mob.monster_state == "dying" and _total_exp(gs, ch) - pig_exp_before == 130, "분홍 돼지 kill grants +130 EXP")
+	var pig_gold_gain: int = int(ch.get("gold", 0)) - pig_gold_before
+	check(pig_gold_gain >= 63 and pig_gold_gain <= 81, "분홍 돼지 kill grants ~70 gold (got %d)" % pig_gold_gain)
+	check(gs.codex_kill_count("pig_pink") == pig_pink_kills_before + 1 and pig1.kill_count_session() >= 1, "Codex records 분홍 돼지 kill")
+	check(pig1.chat_history()[pig1.chat_history().size() - 1].contains("분홍 돼지 처치") or pig1.chat_history()[pig1.chat_history().size() - 2].contains("분홍 돼지 처치"), "분홍 돼지 kill is logged")
+	var pig_rng := RandomNumberGenerator.new()
+	pig_rng.seed = 20261224
+	var pig_fur_drops: int = 0
+	var pig_bad_drop: bool = false
+	for i in range(120):
+		for d in pig1.roll_loot("pig_pink", pig_rng):
+			if str(d["id"]) == "pig_fur":
+				pig_fur_drops += 1
+			elif str(d["id"]) != "potion_hp":
+				pig_bad_drop = true
+	check(pig_fur_drops > 20 and not pig_bad_drop, "roll_loot(pig_pink) yields 부드러운 털 at ~55%% and only pig_fur/potion_hp (%d/120)" % pig_fur_drops)
+
+	# 4 → 5 : 포탈 이동 + 상태 유지 + 혼합 구성
+	var snap_pig_travel: Dictionary = _state_snapshot(gs)
+	var pig2: Node = await _take_portal(pig1, "to_zone_5")
+	check(pig2 != null and pig2.name == "HuntingGround" and pig2.zone_id() == 5, "Portal 돼지 1→2 enters 돼지 서식지 2")
+	if pig2 == null:
+		_finish()
+		return
+	check(gs.hunting_zone == 5 and gs.hunting_prev_zone == 4, "Now in 돼지 서식지 2 (zone=%d prev=%d)" % [gs.hunting_zone, gs.hunting_prev_zone])
+	check(pig2.zone_name() == "돼지 서식지 2" and (_find(pig2, "StageLabel") as Label).text.contains("돼지 서식지 2"), "Zone 5 is 돼지 서식지 2")
+	var pig_map2: Sprite2D = pig2.get_node_or_null("MapSprite") as Sprite2D
+	check(pig_map2 != null and pig_map2.texture.resource_path.ends_with("hunting_pig_2.png"), "돼지 서식지 2 uses hunting_pig_2.png")
+	var pig2_from = pig2.monster_portal("to_zone_4")
+	var pig2_to = pig2.monster_portal("to_zone_6")
+	check(pig2_from != null and pig2_from.actor_name == "포탈 → 돼지 서식지 1" and pig2_to != null and pig2_to.actor_name == "포탈 → 돼지 서식지 3", "돼지 서식지 2 portals lead to 1 and 3")
+	check(pig2.player_actor().position.distance_to(pig2_from.position) <= 140.0 and pig2.is_walkable(pig2.player_actor().position), "Arriving from 돼지 1 spawns beside the portal back to 돼지 1")
+	check(pig2.blocked_rects().size() == 3, "돼지 서식지 2 has 3 block rects (mud bath · field · shed)")
+	check(not pig2.is_walkable(_L(267, 235)) and not pig2.is_walkable(_L(130, 388)) and not pig2.is_walkable(_L(414, 218)) and pig2.is_walkable(_L(267, 430)), "돼지 서식지 2 collisions match mud bath · fenced field · shed")
+	var pig2_types: Dictionary = {}
+	var pig2_hp_ok: bool = true
+	for m in pig2.monster_actors():
+		pig2_types[m.monster_type_id] = int(pig2_types.get(m.monster_type_id, 0)) + 1
+		var sp: Dictionary = pig2.SPECIES[m.monster_type_id]
+		if m.monster_hp != int(sp["max_hp"]) or m.monster_max_hp != int(sp["max_hp"]) or not pig2.is_walkable(m.position):
+			pig2_hp_ok = false
+	check(pig2.monster_actors().size() == 8 and int(pig2_types.get("pig_pink", 0)) == 2 and int(pig2_types.get("pig_spotted", 0)) == 6, "돼지 서식지 2 mix: 분홍 2 · 점박이 6 (%s)" % str(pig2_types))
+	check(pig2_hp_ok, "돼지 서식지 2 monsters spawn with species max HP on walkable tiles")
+	check(_state_snapshot(gs) == snap_pig_travel, "HP/EXP/gold/inventory/codex persist across 돼지 1→2")
+	# 점박이 돼지 처치
+	var spotted_mob = null
+	for m in pig2.monster_actors():
+		if m.monster_type_id == "pig_spotted":
+			spotted_mob = m
+			break
+	check(spotted_mob != null, "돼지 서식지 2 contains 점박이 돼지")
+	_place_player(pig2, _L(267, 430))
+	spotted_mob.position = (pig2.player_actor().position + Vector2(80.0, 0.0)).round()
+	spotted_mob.monster_hp = 1
+	pig2._player_attack_cd = 0.0
+	var spotted_exp_before: int = _total_exp(gs, ch)
+	pig2._attack_monster(spotted_mob)
+	check(_total_exp(gs, ch) - spotted_exp_before == 200 and gs.codex_kill_count("pig_spotted") == 1, "점박이 돼지 kill grants +200 EXP and registers in codex")
+
+	# 5 → 6 : 최상위 서식지 + 네임드 황금 돼지
+	var snap_pig_zone2: Dictionary = _state_snapshot(gs)
+	var pig3: Node = await _take_portal(pig2, "to_zone_6")
+	check(pig3 != null and pig3.name == "HuntingGround" and pig3.zone_id() == 6, "Portal 돼지 2→3 enters 돼지 서식지 3")
+	if pig3 == null:
+		_finish()
+		return
+	check(gs.hunting_zone == 6 and gs.hunting_prev_zone == 5 and pig3.zone_name() == "돼지 서식지 3", "Now in 돼지 서식지 3 (zone 6 prev 5)")
+	var pig_map3: Sprite2D = pig3.get_node_or_null("MapSprite") as Sprite2D
+	check(pig_map3 != null and pig_map3.texture.resource_path.ends_with("hunting_pig_3.png"), "돼지 서식지 3 uses hunting_pig_3.png")
+	var pig3_from = pig3.monster_portal("to_zone_5")
+	var pig3_town = pig3.monster_portal("to_town")
+	check(pig3_from != null and pig3_from.actor_name == "포탈 → 돼지 서식지 2" and pig3_town != null and pig3_town.actor_name == "귀환 포탈 → 마을", "돼지 서식지 3 has portals to 2 and 마을")
+	check(pig3.player_actor().position.distance_to(pig3_from.position) <= 140.0, "Arriving from 돼지 2 spawns beside the portal back to 돼지 2")
+	check(pig3.blocked_rects().size() == 3 and not pig3.is_walkable(_L(266, 250)) and not pig3.is_walkable(_L(102, 379)) and not pig3.is_walkable(_L(421, 103)), "돼지 서식지 3 collisions match royal pavilion · trough · hay tower")
+	check(pig3.is_walkable(_L(115, 240)) and pig3.is_walkable(_L(420, 240)) and pig3.is_walkable(_L(266, 400)), "돼지 서식지 3 ring around the pavilion is walkable")
+	var pig3_armor: int = 0
+	var pig3_kings: Array = []
+	for m in pig3.monster_actors():
+		if m.monster_type_id == "pig_armor":
+			pig3_armor += 1
+		elif m.monster_type_id == "pig_king":
+			pig3_kings.append(m)
+	check(pig3.monster_actors().size() == 7 and pig3_armor == 6 and pig3_kings.size() == 1, "돼지 서식지 3 spawns 6 흙갑옷 돼지 + 1 named 황금 돼지")
+	var pig_king = pig3_kings[0]
+	check(pig_king.actor_name == "황금 돼지" and pig_king.monster_named and pig_king.monster_type_id == "pig_king" and pig_king.monster_scale == 1.55, "Named pig is 황금 돼지 with scale 1.55")
+	check(pig_king.monster_max_hp == 700 and pig_king.monster_hp == 700 and pig_king.position.distance_to(_L(266, 122)) <= 8.0 and pig3.is_walkable(pig_king.position), "황금 돼지 guards the north royal yard with 700 HP")
+	check(_state_snapshot(gs) == snap_pig_zone2, "HP/EXP/gold/inventory/codex persist across 돼지 2→3")
+	# 네임드 황금 돼지 처치
+	_place_player(pig3, pig_king.position + Vector2(-100.0, 0.0))
+	check(pig3.is_walkable(pig3.player_actor().position), "Player can stand beside 황금 돼지")
+	pig_king.monster_hp = 1
+	pig3._player_attack_cd = 0.0
+	var pig_king_exp_before: int = _total_exp(gs, ch)
+	var pig_king_gold_before: int = int(ch.get("gold", 0))
+	var golden_before: int = _inventory_count(gs, "golden_piggy")
+	var mud_before: int = _inventory_count(gs, "pig_mud_plate")
+	pig3._attack_monster(pig_king)
+	check(pig_king.monster_state == "dying" and _total_exp(gs, ch) - pig_king_exp_before == 650, "황금 돼지 kill grants +650 EXP")
+	var pig_king_gold_gain: int = int(ch.get("gold", 0)) - pig_king_gold_before
+	check(pig_king_gold_gain >= 405 and pig_king_gold_gain <= 517, "황금 돼지 grants ~450 gold (got %d)" % pig_king_gold_gain)
+	check(gs.codex_kill_count("pig_king") == 1 and _inventory_count(gs, "golden_piggy") == golden_before + 1 and _inventory_count(gs, "pig_mud_plate") == mud_before + 2, "황금 돼지 guarantees 황금 저금통 조각 + 2 흙갑옷 조각 and codex entry")
+	check(is_equal_approx(pig_king.monster_respawn_timer, pig3.NAMED_RESPAWN_TIME), "Named pig respawns after 20s (got %.1f)" % pig_king.monster_respawn_timer)
+	check(pig3.chat_history()[pig3.chat_history().size() - 1].contains("황금 돼지 처치") or pig3.chat_history()[pig3.chat_history().size() - 2].contains("황금 돼지 처치"), "황금 돼지 kill is logged")
+	var snap_pig_after: Dictionary = _state_snapshot(gs)
+
+	# 돼지 서식지 3 → 마을 귀환 + 재입장 (항상 1번부터)
+	var town_pig: Node = await _take_portal(pig3, "to_town")
+	check(town_pig != null and town_pig.name == "Town" and gs.hunting_zone == 1 and gs.hunting_prev_zone == 0, "돼지 서식지 3 귀환 포탈 returns to Town and resets hunting zone")
+	check(_state_snapshot(gs) == snap_pig_after, "State persists across 돼지 3→마을")
+	var pig_reentry: Node = await _enter_region_from_town(town_pig, "pig")
+	check(pig_reentry != null and pig_reentry.zone_id() == 4 and gs.hunting_prev_zone == 0 and pig_reentry.player_actor().position.distance_to(pig_reentry.monster_portal("to_town").position) <= 140.0, "Re-entering 돼지 서식지 from the field map always starts at 서식지 1")
+	# 4→5→6→5→4 왕복과 상태 유지
+	var pig_p2: Node = await _take_portal(pig_reentry, "to_zone_5")
+	check(pig_p2 != null and pig_p2.zone_id() == 5 and gs.hunting_prev_zone == 4 and _state_snapshot(gs) == snap_pig_after, "돼지 4→5 roundtrip keeps state")
+	var pig_p3: Node = await _take_portal(pig_p2, "to_zone_6")
+	check(pig_p3 != null and pig_p3.zone_id() == 6 and gs.hunting_prev_zone == 5 and _state_snapshot(gs) == snap_pig_after, "돼지 5→6 roundtrip keeps state")
+	var pig_back5: Node = await _take_portal(pig_p3, "to_zone_5")
+	check(pig_back5 != null and pig_back5.zone_id() == 5 and gs.hunting_prev_zone == 6 and pig_back5.player_actor().position.distance_to(pig_back5.monster_portal("to_zone_6").position) <= 160.0 and _state_snapshot(gs) == snap_pig_after, "돼지 6→5 returns and spawns beside the zone-6 portal")
+	var pig_back4: Node = await _take_portal(pig_back5, "to_zone_4")
+	check(pig_back4 != null and pig_back4.zone_id() == 4 and gs.hunting_prev_zone == 5 and pig_back4.player_actor().position.distance_to(pig_back4.monster_portal("to_zone_5").position) <= 140.0 and _state_snapshot(gs) == snap_pig_after, "돼지 5→4 returns and spawns beside the zone-5 portal")
+	var town_pig2: Node = await _take_portal(pig_back4, "to_town")
+	check(town_pig2 != null and town_pig2.name == "Town" and gs.hunting_zone == 1 and gs.hunting_prev_zone == 0 and _state_snapshot(gs) == snap_pig_after, "돼지 서식지 1 귀환 포탈 returns to Town and preserves state")
+
+	# =====================================================================
+	# 13) 멧돼지 서식지 (Lv.20~27) — 필드맵 입장 · 1↔2↔3 · 진화·네임드·전투/드랍/도감
+	# =====================================================================
+	var boar1: Node = await _enter_region_from_town(town_pig2, "boar")
+	check(boar1 != null and boar1.name == "HuntingGround", "Selecting 멧돼지 서식지 from the field map enters HuntingGround")
+	if boar1 == null:
+		_finish()
+		return
+	check(gs.hunting_zone == 7 and gs.hunting_prev_zone == 0 and boar1.zone_id() == 7 and boar1.zone_name() == "멧돼지 서식지 1", "Entering 멧돼지 서식지 starts at 멧돼지 서식지 1 / zone 7")
+	var boar_map1: Sprite2D = boar1.get_node_or_null("MapSprite") as Sprite2D
+	check(boar_map1 != null and boar_map1.texture.resource_path.ends_with("hunting_boar_1.png"), "멧돼지 서식지 1 uses hunting_boar_1.png")
+	check((_find(boar1, "StageLabel") as Label).text.contains("멧돼지 서식지 1") and (_find(boar1, "ChatLog") as RichTextLabel).text.contains("멧돼지 서식지 1"), "멧돼지 서식지 1 HUD stage label and chat log update")
+	var boar1_town = boar1.monster_portal("to_town")
+	var boar1_next = boar1.monster_portal("to_zone_8")
+	check(boar1_town != null and boar1_town.actor_name == "귀환 포탈 → 마을" and boar1_next != null and boar1_next.actor_name == "포탈 → 멧돼지 서식지 2", "멧돼지 서식지 1 portals lead to 마을 and 멧돼지 서식지 2")
+	check(boar1.player_actor().position.distance_to(boar1_town.position) <= 140.0, "Entering 멧돼지 서식지 1 spawns beside the town-return portal")
+	check(boar1.blocked_rects().size() == 3 and not boar1.is_walkable(_L(250, 240)) and not boar1.is_walkable(_L(420, 384)) and not boar1.is_walkable(_L(108, 408)) and not boar1.is_walkable(_L(20, 20)), "멧돼지 서식지 1 collisions match dry mound · rockpile · puddle · border")
+	var boar1_mobs: Array = boar1.monster_actors()
+	var boar1_all_basic: bool = true
+	for m in boar1_mobs:
+		if m.monster_type_id != "boar_basic" or m.actor_name != "멧돼지" or m.monster_max_hp != 420 or m.monster_named or not boar1.is_walkable(m.position):
+			boar1_all_basic = false
+	check(boar1_mobs.size() == 7 and boar1_all_basic, "멧돼지 서식지 1 spawns 7 basic 멧돼지 (Lv.20 · 420 HP)")
+	check(boar1.SPECIES["boar_basic"]["level"] == 20 and boar1.SPECIES["boar_tusk"]["level"] == 23 and boar1.SPECIES["boar_armor"]["level"] == 25 and boar1.SPECIES["boar_king"]["level"] == 27, "Boar line levels: 20 → 23 → 25 → named 27")
+	check(boar1.SPECIES["boar_king"]["named"] == true and boar1.SPECIES["boar_king"]["max_hp"] == 1300 and boar1.SPECIES["boar_king"]["exp"] == 1500 and boar1.SPECIES["boar_king"]["gold"] == 980 and boar1.SPECIES["boar_king"]["scale"] == 1.55, "Named 대왕 멧돼지: 1300 HP · 1500 EXP · 980 G · scale 1.55")
+	# 기본 멧돼지 처치
+	var boar_mob = boar1_mobs[0]
+	_place_player(boar1, _L(266, 430))
+	boar_mob.position = (boar1.player_actor().position + Vector2(80.0, 0.0)).round()
+	boar_mob.monster_hp = 1
+	boar1._player_attack_cd = 0.0
+	var boar_exp_before: int = _total_exp(gs, ch)
+	var boar_gold_before: int = int(ch.get("gold", 0))
+	boar1._attack_monster(boar_mob)
+	check(boar_mob.monster_state == "dying" and _total_exp(gs, ch) - boar_exp_before == 430, "멧돼지 kill grants +430 EXP")
+	var boar_gold_gain: int = int(ch.get("gold", 0)) - boar_gold_before
+	check(boar_gold_gain >= 198 and boar_gold_gain <= 253, "멧돼지 kill grants ~220 gold (got %d)" % boar_gold_gain)
+	check(gs.codex_kill_count("boar_basic") == 1 and (boar1.chat_history()[boar1.chat_history().size() - 1].contains("멧돼지 처치") or boar1.chat_history()[boar1.chat_history().size() - 2].contains("멧돼지 처치")), "멧돼지 kill registers in codex and combat log")
+	var boar_rng := RandomNumberGenerator.new()
+	boar_rng.seed = 20261225
+	var bristle_drops: int = 0
+	var boar_bad_drop: bool = false
+	for i in range(120):
+		for d in boar1.roll_loot("boar_basic", boar_rng):
+			if str(d["id"]) == "boar_bristle":
+				bristle_drops += 1
+			elif str(d["id"]) != "potion_hp":
+				boar_bad_drop = true
+	check(bristle_drops > 20 and not boar_bad_drop, "roll_loot(boar_basic) yields 단단한 멧돼지 털 at ~55%% and only boar_bristle/potion_hp (%d/120)" % bristle_drops)
+
+	# 7 → 8
+	var snap_boar_travel: Dictionary = _state_snapshot(gs)
+	var boar2: Node = await _take_portal(boar1, "to_zone_8")
+	check(boar2 != null and boar2.name == "HuntingGround" and boar2.zone_id() == 8 and gs.hunting_prev_zone == 7, "Portal 멧돼지 1→2 enters 멧돼지 서식지 2")
+	if boar2 == null:
+		_finish()
+		return
+	check(gs.hunting_zone == 8 and boar2.zone_name() == "멧돼지 서식지 2" and (_find(boar2, "StageLabel") as Label).text.contains("멧돼지 서식지 2"), "Zone 8 is 멧돼지 서식지 2")
+	var boar_map2: Sprite2D = boar2.get_node_or_null("MapSprite") as Sprite2D
+	check(boar_map2 != null and boar_map2.texture.resource_path.ends_with("hunting_boar_2.png"), "멧돼지 서식지 2 uses hunting_boar_2.png")
+	var boar2_from = boar2.monster_portal("to_zone_7")
+	var boar2_to = boar2.monster_portal("to_zone_9")
+	check(boar2_from != null and boar2_from.actor_name == "포탈 → 멧돼지 서식지 1" and boar2_to != null and boar2_to.actor_name == "포탈 → 멧돼지 서식지 3", "멧돼지 서식지 2 portals lead to 1 and 3")
+	check(boar2.player_actor().position.distance_to(boar2_from.position) <= 140.0 and boar2.is_walkable(boar2.player_actor().position), "Arriving from 멧돼지 1 spawns beside the portal back to 멧돼지 1")
+	check(boar2.blocked_rects().size() == 3 and not boar2.is_walkable(_L(267, 235)) and not boar2.is_walkable(_L(130, 378)) and not boar2.is_walkable(_L(427, 98)) and boar2.is_walkable(_L(267, 430)), "멧돼지 서식지 2 collisions match canyon ridge · thorns · NE boulder")
+	var boar2_types: Dictionary = {}
+	for m in boar2.monster_actors():
+		boar2_types[m.monster_type_id] = int(boar2_types.get(m.monster_type_id, 0)) + 1
+	check(boar2.monster_actors().size() == 8 and int(boar2_types.get("boar_basic", 0)) == 2 and int(boar2_types.get("boar_tusk", 0)) == 6, "멧돼지 서식지 2 mix: 멧돼지 2 · 엄니 멧돼지 6 (%s)" % str(boar2_types))
+	check(_state_snapshot(gs) == snap_boar_travel, "HP/EXP/gold/inventory/codex persist across 멧돼지 1→2")
+	# 엄니 멧돼지 처치
+	var tusk_mob = null
+	for m in boar2.monster_actors():
+		if m.monster_type_id == "boar_tusk":
+			tusk_mob = m
+			break
+	check(tusk_mob != null, "멧돼지 서식지 2 contains 엄니 멧돼지")
+	_place_player(boar2, _L(266, 440))
+	tusk_mob.position = (boar2.player_actor().position + Vector2(80.0, 0.0)).round()
+	tusk_mob.monster_hp = 1
+	boar2._player_attack_cd = 0.0
+	var tusk_exp_before: int = _total_exp(gs, ch)
+	boar2._attack_monster(tusk_mob)
+	check(_total_exp(gs, ch) - tusk_exp_before == 630 and gs.codex_kill_count("boar_tusk") == 1, "엄니 멧돼지 kill grants +630 EXP and registers in codex")
+
+	# 8 → 9
+	var snap_boar_zone2: Dictionary = _state_snapshot(gs)
+	var boar3: Node = await _take_portal(boar2, "to_zone_9")
+	check(boar3 != null and boar3.name == "HuntingGround" and boar3.zone_id() == 9 and gs.hunting_prev_zone == 8, "Portal 멧돼지 2→3 enters 멧돼지 서식지 3")
+	if boar3 == null:
+		_finish()
+		return
+	check(gs.hunting_zone == 9 and boar3.zone_name() == "멧돼지 서식지 3" and (_find(boar3, "StageLabel") as Label).text.contains("멧돼지 서식지 3"), "Zone 9 is 멧돼지 서식지 3")
+	var boar_map3: Sprite2D = boar3.get_node_or_null("MapSprite") as Sprite2D
+	check(boar_map3 != null and boar_map3.texture.resource_path.ends_with("hunting_boar_3.png"), "멧돼지 서식지 3 uses hunting_boar_3.png")
+	var boar3_from = boar3.monster_portal("to_zone_8")
+	var boar3_town = boar3.monster_portal("to_town")
+	check(boar3_from != null and boar3_from.actor_name == "포탈 → 멧돼지 서식지 2" and boar3_town != null and boar3_town.actor_name == "귀환 포탈 → 마을", "멧돼지 서식지 3 has portals to 2 and 마을")
+	check(boar3.player_actor().position.distance_to(boar3_from.position) <= 140.0, "Arriving from 멧돼지 2 spawns beside the portal back to 멧돼지 2")
+	check(boar3.blocked_rects().size() == 3 and not boar3.is_walkable(_L(266, 250)) and not boar3.is_walkable(_L(96, 396)) and not boar3.is_walkable(_L(422, 104)) and boar3.is_walkable(_L(115, 240)), "멧돼지 서식지 3 collisions match swamp den · SW rock · NE roots")
+	var boar3_armor: int = 0
+	var boar3_kings: Array = []
+	for m in boar3.monster_actors():
+		if m.monster_type_id == "boar_armor":
+			boar3_armor += 1
+		elif m.monster_type_id == "boar_king":
+			boar3_kings.append(m)
+	check(boar3.monster_actors().size() == 7 and boar3_armor == 6 and boar3_kings.size() == 1, "멧돼지 서식지 3 spawns 6 철갑 멧돼지 + 1 named 대왕 멧돼지")
+	var boar_king = boar3_kings[0]
+	check(boar_king.actor_name == "대왕 멧돼지" and boar_king.monster_named and boar_king.monster_type_id == "boar_king" and boar_king.monster_scale == 1.55, "Named boar is 대왕 멧돼지 with scale 1.55")
+	check(boar_king.monster_max_hp == 1300 and boar_king.monster_hp == 1300 and boar_king.position.distance_to(_L(266, 122)) <= 8.0 and boar3.is_walkable(boar_king.position), "대왕 멧돼지 guards the northern den with 1300 HP")
+	check(_state_snapshot(gs) == snap_boar_zone2, "HP/EXP/gold/inventory/codex persist across 멧돼지 2→3")
+	# 네임드 대왕 멧돼지 처치
+	_place_player(boar3, boar_king.position + Vector2(-100.0, 0.0))
+	check(boar3.is_walkable(boar3.player_actor().position), "Player can stand beside 대왕 멧돼지")
+	boar_king.monster_hp = 1
+	boar3._player_attack_cd = 0.0
+	var boar_king_exp_before: int = _total_exp(gs, ch)
+	var boar_king_gold_before: int = int(ch.get("gold", 0))
+	var king_tusk_before: int = _inventory_count(gs, "king_boar_tusk")
+	var red_mane_before: int = _inventory_count(gs, "boar_red_mane")
+	boar3._attack_monster(boar_king)
+	check(boar_king.monster_state == "dying" and _total_exp(gs, ch) - boar_king_exp_before == 1500, "대왕 멧돼지 kill grants +1500 EXP")
+	var boar_king_gold_gain: int = int(ch.get("gold", 0)) - boar_king_gold_before
+	check(boar_king_gold_gain >= 882 and boar_king_gold_gain <= 1127, "대왕 멧돼지 grants ~980 gold (got %d)" % boar_king_gold_gain)
+	check(gs.codex_kill_count("boar_king") == 1 and _inventory_count(gs, "king_boar_tusk") == king_tusk_before + 1 and _inventory_count(gs, "boar_red_mane") == red_mane_before + 2, "대왕 멧돼지 guarantees 대왕의 엄니 + 2 붉은 갈기 and codex entry")
+	check(is_equal_approx(boar_king.monster_respawn_timer, boar3.NAMED_RESPAWN_TIME), "Named boar respawns after 20s (got %.1f)" % boar_king.monster_respawn_timer)
+	check(boar3.chat_history()[boar3.chat_history().size() - 1].contains("대왕 멧돼지 처치") or boar3.chat_history()[boar3.chat_history().size() - 2].contains("대왕 멧돼지 처치"), "대왕 멧돼지 kill is logged")
+	var snap_boar_after: Dictionary = _state_snapshot(gs)
+
+	# 멧돼지 서식지 3 → 마을 귀환 + 재입장 · 왕복
+	var town_boar: Node = await _take_portal(boar3, "to_town")
+	check(town_boar != null and town_boar.name == "Town" and gs.hunting_zone == 1 and gs.hunting_prev_zone == 0 and _state_snapshot(gs) == snap_boar_after, "멧돼지 서식지 3 귀환 포탈 returns to Town and preserves state")
+	var boar_reentry: Node = await _enter_region_from_town(town_boar, "boar")
+	check(boar_reentry != null and boar_reentry.zone_id() == 7 and gs.hunting_prev_zone == 0 and boar_reentry.player_actor().position.distance_to(boar_reentry.monster_portal("to_town").position) <= 140.0, "Re-entering 멧돼지 서식지 from the field map always starts at 서식지 1")
+	var boar_r2: Node = await _take_portal(boar_reentry, "to_zone_8")
+	check(boar_r2 != null and boar_r2.zone_id() == 8 and gs.hunting_prev_zone == 7 and _state_snapshot(gs) == snap_boar_after, "멧돼지 7→8 roundtrip keeps state")
+	var boar_r3: Node = await _take_portal(boar_r2, "to_zone_9")
+	check(boar_r3 != null and boar_r3.zone_id() == 9 and gs.hunting_prev_zone == 8 and _state_snapshot(gs) == snap_boar_after, "멧돼지 8→9 roundtrip keeps state")
+	var boar_r8: Node = await _take_portal(boar_r3, "to_zone_8")
+	check(boar_r8 != null and boar_r8.zone_id() == 8 and gs.hunting_prev_zone == 9 and boar_r8.player_actor().position.distance_to(boar_r8.monster_portal("to_zone_9").position) <= 160.0 and _state_snapshot(gs) == snap_boar_after, "멧돼지 9→8 returns and spawns beside the zone-9 portal")
+	var boar_r7: Node = await _take_portal(boar_r8, "to_zone_7")
+	check(boar_r7 != null and boar_r7.zone_id() == 7 and gs.hunting_prev_zone == 8 and boar_r7.player_actor().position.distance_to(boar_r7.monster_portal("to_zone_8").position) <= 140.0 and _state_snapshot(gs) == snap_boar_after, "멧돼지 8→7 returns and spawns beside the zone-8 portal")
+	var town_boar2: Node = await _take_portal(boar_r7, "to_town")
+	check(town_boar2 != null and town_boar2.name == "Town" and _state_snapshot(gs) == snap_boar_after, "멧돼지 서식지 1 귀환 포탈 returns to Town and preserves state")
+
+	# =====================================================================
+	# 14) 통합 도감 — 세 서식지 몬스터 처치 수가 한 화면에 기록된다
+	# =====================================================================
+	var final_hunt: Node = await _enter_region_from_town(town_boar2, "slime")
+	if final_hunt != null and final_hunt.name == "HuntingGround":
+		final_hunt.set_process(false)
+		await _tap_control(_find(final_hunt, "MenuButton") as Control)
+		await _wait(2)
+		await _tap_control(_find(final_hunt, "MenuTab_codex") as Control)
+		await _wait(2)
+		var codex_expect: Dictionary = {"slime_green": 2, "slime_king": 1, "pig_pink": 1, "pig_spotted": 1, "pig_king": 1, "boar_basic": 1, "boar_tusk": 1, "boar_king": 1}
+		var codex_counts_ok: bool = true
+		for sid in codex_expect:
+			var lbl: Label = _find(final_hunt, "CodexKills_" + str(sid)) as Label
+			if lbl == null or not lbl.text.contains("처치 %d마리" % int(codex_expect[sid])) or not lbl.text.contains("등록"):
+				codex_counts_ok = false
+		check(codex_counts_ok, "Unified codex shows kill counts for slime, pig and boar regions together")
+	else:
+		check(false, "Could re-enter slime habitat to open the unified codex")
 
 	_finish()
 

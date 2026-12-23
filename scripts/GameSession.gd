@@ -147,6 +147,16 @@ const ITEM_INFO := {
 	"poison_gel": {"name": "독 젤리", "slot": "misc", "stackable": true, "tier": "일반", "desc": "재료 — 독 슬라임에게서 얻는 보랏빛 젤리", "flavor": "독기가 서린 보랏빛 젤리. 맨손으로 만지면 따끔하다.", "price": 70, "color": Color(0.66, 0.42, 0.9, 1)},
 	"dark_gel": {"name": "심연 젤리", "slot": "misc", "stackable": true, "tier": "에픽", "desc": "재료 — 날개 슬라임에게서 얻는 짙은 젤리", "flavor": "빛을 머금은 듯 짙푸른 젤리. 차가운 기운이 손끝을 간질인다.", "price": 180, "color": Color(0.36, 0.3, 0.72, 1)},
 	"slime_crown": {"name": "왕슬라임의 왕관 조각", "slot": "misc", "stackable": true, "tier": "에픽", "desc": "네임드 — 왕슬라임이 떨어뜨린 황금 왕관 조각", "flavor": "왕슬라임이 쓰고 있던 황금 왕관의 파편. 네임드의 위엄이 깃들어 있다.", "price": 600, "color": Color(0.96, 0.8, 0.3, 1)},
+	# --- 돼지 서식지 드랍 재료 ---
+	"pig_fur": {"name": "부드러운 털", "slot": "misc", "stackable": true, "tier": "일반", "desc": "재료 — 분홍 돼지에게서 얻는 보송보송한 털", "flavor": "분홍 돼지의 볼에서 뽑아 온 보송보송한 털. 햇볕 냄새가 난다.", "price": 60, "color": Color(0.96, 0.68, 0.72, 1)},
+	"pig_spotted_hide": {"name": "점박이 털가죽", "slot": "misc", "stackable": true, "tier": "일반", "desc": "재료 — 점박이 돼지에게서 얻는 도톰한 털가죽", "flavor": "말랑한 점박이 무늬가 찍힌 털가죽. 두툼해서 잘 찢어지지 않는다.", "price": 150, "color": Color(0.8, 0.54, 0.36, 1)},
+	"pig_mud_plate": {"name": "흙갑옷 조각", "slot": "misc", "stackable": true, "tier": "에픽", "desc": "재료 — 흙갑옷 돼지의 단단한 흙판", "flavor": "말라붙은 흙과 자갈이 한데 뭉친 갑옷 조각. 묵직하다.", "price": 320, "color": Color(0.58, 0.41, 0.25, 1)},
+	"golden_piggy": {"name": "황금 저금통 조각", "slot": "misc", "stackable": true, "tier": "에픽", "desc": "네임드 — 황금 돼지가 떨어뜨린 황금 조각", "flavor": "황금 돼지의 저금통이 깨지며 나온 반짝이는 조각. 네임드의 위엄이 깃들어 있다.", "price": 1200, "color": Color(0.98, 0.82, 0.3, 1)},
+	# --- 멧돼지 서식지 드랍 재료 ---
+	"boar_bristle": {"name": "단단한 멧돼지 털", "slot": "misc", "stackable": true, "tier": "일반", "desc": "재료 — 멧돼지에게서 얻는 거친 털", "flavor": "정수리에 돋은 뻣뻣한 털. 손으로 쓸면 따갑다.", "price": 110, "color": Color(0.48, 0.32, 0.2, 1)},
+	"boar_tusk": {"name": "멧돼지 엄니", "slot": "misc", "stackable": true, "tier": "일반", "desc": "재료 — 엄니 멧돼지에게서 얻는 날카로운 엄니", "flavor": "크게 휘어 오른 단단한 엄니. 뿌리에서 뾰족한 빛이 돈다.", "price": 260, "color": Color(0.92, 0.88, 0.76, 1)},
+	"boar_red_mane": {"name": "붉은 갈기", "slot": "misc", "stackable": true, "tier": "에픽", "desc": "재료 — 철갑 멧돼지에게서 얻는 붉은 갈기", "flavor": "불길처럼 붉게 타오르는 등 갈기. 만지면 뜨끔하다.", "price": 520, "color": Color(0.78, 0.2, 0.16, 1)},
+	"king_boar_tusk": {"name": "대왕의 엄니", "slot": "misc", "stackable": true, "tier": "에픽", "desc": "네임드 — 대왕 멧돼지가 떨어뜨린 황금 엄니", "flavor": "대왕 멧돼지의 황금빛 엄니. 서식지 전체에 울려 퍼지던 위엄이 담겨 있다.", "price": 1800, "color": Color(0.98, 0.8, 0.28, 1)},
 }
 
 ## ---------------------------------------------------------------------------
@@ -158,7 +168,8 @@ const EXP_PER_LEVEL := 45
 const MAX_LEVEL := 50
 ## 직업별 주 공격 스탯 — 워리어 힘 · 레인저 민첩 · 메이지 지능.
 const CLASS_ATTACK_STAT := {"warrior": "str", "ranger": "dex", "mage": "int"}
-## 사냥터(슬라임 서식지) 진행 상태 — 현재 서식지 번호(1~3)와 직전 구역(0 = 마을).
+## 사냥터 진행 상태 — 현재 서식지 번호(1~9)와 직전 구역(0 = 마을).
+## 1~3 슬라임 · 4~6 돼지 · 7~9 멧돼지 서식지.
 ## 씬 전환 사이 유지되며 저장 데이터(캐릭터)와 별개로 세션에만 남는다.
 var hunting_zone: int = 1
 var hunting_prev_zone: int = 0
@@ -166,8 +177,8 @@ var hunting_prev_zone: int = 0
 ## 사냥터 전체 지도(구역 선택) 데이터 — 마을 사냥터 포탈 → 사냥터 지도 → 구역 선택.
 ## 총 12개 구역(챕터 1~6 × 각 2개 구역)을 테이블로 관리한다.
 ## 새 구역을 열려면 여기에 항목을 추가하고 status 를 "open" · zone 을 서식지 번호로 지정하면 된다.
-## (지금 구현된 구역: 챕터 1 슬라임 서식지 = 내부 서식지 1·2·3 을 필드 포탈로 이동)
-## 나머지 11개 구역은 잠금(준비 중)·탭하면 "준비 중" 안내만 나타난다.
+## (지금 구현된 구역: 슬라임 서식지(1~3) · 돼지 서식지(4~6) · 멧돼지 서식지(7~9))
+## 나머지 9개 구역은 잠금(준비 중)·탭하면 "준비 중" 안내만 나타난다.
 const FIELD_CHAPTER_COUNT := 6
 const FIELD_REGION_COUNT := 12
 const FIELD_REGIONS := [
@@ -178,22 +189,28 @@ const FIELD_REGIONS := [
 		"maps": ["슬라임 서식지 1", "슬라임 서식지 2", "슬라임 서식지 3"],
 	},
 	{
-		"id": "boar", "chapter": 1, "icon": "🐗", "name": "멧돼지 서식지", "tier": "초보자 사냥터",
-		"level_range": "Lv.12~19", "status": "locked", "zone": 0,
-		"desc": "흙먼지 벌판을 달리는 멧돼지 소굴 — 준비 중", "maps": [],
+		"id": "pig", "chapter": 1, "icon": "🐖", "name": "돼지 서식지", "tier": "초보자 사냥터",
+		"level_range": "Lv.12~19", "status": "open", "zone": 4,
+		"desc": "초원 돼지우리 → 과수원 진흙 목욕탕 → 황금 돼지 왕의 마당",
+		"maps": ["돼지 서식지 1", "돼지 서식지 2", "돼지 서식지 3"],
+	},
+	{
+		"id": "boar", "chapter": 2, "icon": "🐗", "name": "멧돼지 서식지", "tier": "중급 사냥터",
+		"level_range": "Lv.20~27", "status": "open", "zone": 7,
+		"desc": "흙먼지 벌판 → 바위 협곡 가시덤불 길 → 숲속 멧돼지 소굴",
+		"maps": ["멧돼지 서식지 1", "멧돼지 서식지 2", "멧돼지 서식지 3"],
 	},
 	{
 		"id": "skeleton", "chapter": 2, "icon": "💀", "name": "해골 서식지", "tier": "중급 사냥터",
-		"level_range": "Lv.20~27", "status": "locked", "zone": 0,
+		"level_range": "Lv.28~35", "status": "locked", "zone": 0,
 		"desc": "폐허가 된 지하 납골당의 해골 무리 — 준비 중", "maps": [],
 	},
 	{
-		"id": "lizard", "chapter": 2, "icon": "🦎", "name": "도마뱀 서식지", "tier": "중급 사냥터",
-		"level_range": "Lv.28~35", "status": "locked", "zone": 0,
+		"id": "lizard", "chapter": 3, "icon": "🦎", "name": "도마뱀 서식지", "tier": "상급 사냥터",
+		"level_range": "Lv.36~42", "status": "locked", "zone": 0,
 		"desc": "뜨거운 사막 협곡의 도마뱀 소굴 — 준비 중", "maps": [],
 	},
-	{"id": "unknown_5", "chapter": 3, "icon": "❔", "name": "??? 서식지", "tier": "챕터 3 구역", "level_range": "Lv.36~42", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
-	{"id": "unknown_6", "chapter": 3, "icon": "❔", "name": "??? 서식지", "tier": "챕터 3 구역", "level_range": "Lv.36~42", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
+	{"id": "unknown_6", "chapter": 3, "icon": "❔", "name": "??? 서식지", "tier": "챕터 3 구역", "level_range": "Lv.43~50", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
 	{"id": "unknown_7", "chapter": 4, "icon": "❔", "name": "??? 서식지", "tier": "챕터 4 구역", "level_range": "Lv.43~50", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
 	{"id": "unknown_8", "chapter": 4, "icon": "❔", "name": "??? 서식지", "tier": "챕터 4 구역", "level_range": "Lv.43~50", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
 	{"id": "unknown_9", "chapter": 5, "icon": "❔", "name": "??? 서식지", "tier": "챕터 5 구역", "level_range": "초월 구간", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},

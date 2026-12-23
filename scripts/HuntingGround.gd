@@ -1,17 +1,17 @@
 extends "res://scripts/Town.gd"
 
-## KINGrpg 사냥터 — 슬라임 서식지 1 · 2 · 3 (어나더던전식 필드 포탈로 이어지는 구역).
+## KINGrpg 사냥터 — 슬라임(1~3) · 돼지(4~6) · 멧돼지(7~9) 서식지 (어나더던전식 필드 포탈로 이어지는 구역).
 ## Town.gd 의 HUD · ☰ 메뉴 모달(가방·스탯·도감·안내·설정) · 조이스틱 · 이동/충돌 · 발밑 타겟 링 ·
-## 멀티터치를 그대로 상속받고, 사냥터 전용(몬스터 · 전투 · 자동사냥 · 필드 포탈 · EXP 바 · 슬라임 도감)만 다룬다.
+## 멀티터치를 그대로 상속받고, 사냥터 전용(몬스터 · 전투 · 자동사냥 · 필드 포탈 · EXP 바 · 몬스터 도감)만 다룬다.
 ##
 ## 진행 구조:
-##   마을 사냥터 포탈 → 슬라임 서식지 1
-##   슬라임 서식지 1 ⇄ 슬라임 서식지 2 ⇄ 슬라임 서식지 3,  서식지 1 · 3 → 마을 귀환 포탈
+##   마을 사냥터 포탈 → 서식지 1 (슬라임 1 / 돼지 4 / 멧돼지 7)
+##   각 서식지 1 ⇄ 2 ⇄ 3,  서식지 1 · 3 → 마을 귀환 포탈
 ##   맵 안 시안색 필드 포탈을 터치하면 이웃 서식지로 짧은 페이드와 함께 이동하고,
 ##   도착하면 되돌아가는 포탈 앞에 스폰된다. HP/EXP/레벨/골드/가방/도감(처치 수)은 GameSession 에 유지된다.
 
 const TOWN_SCENE := "res://scenes/Town.tscn"
-const ZONE_COUNT := 3
+const ZONE_COUNT := 9
 ## 533 논리 좌표(맵 에셋과 같은 격자) → 1600 월드 좌표.
 const HUNT_SCALE := 1600.0 / 533.0
 
@@ -70,9 +70,73 @@ const SPECIES := {
 		"drops": [{"id": "slime_crown", "chance": 1.0, "count": 1}, {"id": "dark_gel", "chance": 1.0, "count": 2}, {"id": "potion_hp", "chance": 0.6, "count": 2}],
 		"desc": "황금 왕관을 쓴 네임드 슬라임. 서식지 3 안쪽 호숫가를 지킨다.",
 	},
+	# --- 돼지 서식지 (Lv.12~19) — 기본 → 진화 1 → 진화 2 → 네임드 ---
+	"pig_pink": {
+		"name": "분홍 돼지", "sprite": "monster_pig_pink", "tier": "기본",
+		"level": 12, "max_hp": 150, "atk": 24, "def": 4, "exp": 130, "gold": 70,
+		"speed": 48.0, "scale": 1.0, "attack_interval": 1.7,
+		"drops": [{"id": "pig_fur", "chance": 0.55, "count": 1}, {"id": "potion_hp", "chance": 0.1, "count": 1}],
+		"desc": "초원 돼지우리의 분홍빛 꼬마 돼지. 삐죽 귀와 돌돌 꼬리가 귀엽다.",
+	},
+	"pig_spotted": {
+		"name": "점박이 돼지", "sprite": "monster_pig_spotted", "tier": "진화 1",
+		"level": 14, "max_hp": 220, "atk": 32, "def": 6, "exp": 200, "gold": 100,
+		"speed": 50.0, "scale": 1.12, "attack_interval": 1.65,
+		"drops": [{"id": "pig_spotted_hide", "chance": 0.52, "count": 1}, {"id": "pig_fur", "chance": 0.25, "count": 1}, {"id": "potion_hp", "chance": 0.12, "count": 1}],
+		"desc": "점박이 무늬와 도톰한 몸집, 날카로운 이빨이 자란 진화 1 돼지.",
+	},
+	"pig_armor": {
+		"name": "흙갑옷 돼지", "sprite": "monster_pig_armor", "tier": "진화 2",
+		"level": 17, "max_hp": 360, "atk": 46, "def": 10, "exp": 340, "gold": 180,
+		"speed": 44.0, "scale": 1.28, "attack_interval": 1.75,
+		"drops": [{"id": "pig_mud_plate", "chance": 0.55, "count": 1}, {"id": "pig_spotted_hide", "chance": 0.2, "count": 1}, {"id": "potion_hp", "chance": 0.14, "count": 1}],
+		"desc": "말라붙은 흙 투구와 갑옷을 두른 거대 돼지. 들이받기가 묵직하다.",
+	},
+	"pig_king": {
+		"name": "황금 돼지", "sprite": "monster_pig_king", "tier": "네임드",
+		"level": 19, "max_hp": 700, "atk": 60, "def": 14, "exp": 650, "gold": 450,
+		"speed": 38.0, "scale": 1.55, "attack_interval": 1.9, "named": true,
+		"drops": [{"id": "golden_piggy", "chance": 1.0, "count": 1}, {"id": "pig_mud_plate", "chance": 1.0, "count": 2}, {"id": "potion_hp", "chance": 0.6, "count": 2}],
+		"desc": "황금 왕관과 금화 오라를 두른 네임드 돼지. 서식지 3 북쪽 마당을 지킨다.",
+	},
+	# --- 멧돼지 서식지 (Lv.20~27) — 기본 → 진화 1 → 진화 2 → 네임드 ---
+	"boar_basic": {
+		"name": "멧돼지", "sprite": "monster_boar", "tier": "기본",
+		"level": 20, "max_hp": 420, "atk": 53, "def": 11, "exp": 430, "gold": 220,
+		"speed": 52.0, "scale": 1.02, "attack_interval": 1.65,
+		"drops": [{"id": "boar_bristle", "chance": 0.55, "count": 1}, {"id": "potion_hp", "chance": 0.1, "count": 1}],
+		"desc": "흙먼지 벌판을 달리는 갈색 멧돼지. 작은 엄니를 드러내고 돌진한다.",
+	},
+	"boar_tusk": {
+		"name": "엄니 멧돼지", "sprite": "monster_boar_tusk", "tier": "진화 1",
+		"level": 23, "max_hp": 600, "atk": 68, "def": 15, "exp": 630, "gold": 320,
+		"speed": 54.0, "scale": 1.18, "attack_interval": 1.6,
+		"drops": [{"id": "boar_tusk", "chance": 0.55, "count": 1}, {"id": "boar_bristle", "chance": 0.25, "count": 1}, {"id": "potion_hp", "chance": 0.12, "count": 1}],
+		"desc": "거대한 엄니와 갈기가 돋은 진화 1 멧돼지. 돌진 사거리가 길다.",
+	},
+	"boar_armor": {
+		"name": "철갑 멧돼지", "sprite": "monster_boar_armor", "tier": "진화 2",
+		"level": 25, "max_hp": 820, "atk": 82, "def": 20, "exp": 850, "gold": 430,
+		"speed": 44.0, "scale": 1.32, "attack_interval": 1.75,
+		"drops": [{"id": "boar_red_mane", "chance": 0.55, "count": 1}, {"id": "boar_tusk", "chance": 0.22, "count": 1}, {"id": "potion_mp", "chance": 0.12, "count": 1}],
+		"desc": "판금 갑옷과 등 가시를 두른 중갑 멧돼지. 붉은 눈이 번뜩인다.",
+	},
+	"boar_king": {
+		"name": "대왕 멧돼지", "sprite": "monster_boar_king", "tier": "네임드",
+		"level": 27, "max_hp": 1300, "atk": 105, "def": 26, "exp": 1500, "gold": 980,
+		"speed": 40.0, "scale": 1.55, "attack_interval": 1.9, "named": true,
+		"drops": [{"id": "king_boar_tusk", "chance": 1.0, "count": 1}, {"id": "boar_red_mane", "chance": 1.0, "count": 2}, {"id": "potion_hp", "chance": 0.6, "count": 2}],
+		"desc": "황금 엄니와 왕관, 붉은 갈기와 오라를 두른 네임드 멧돼지. 숲속 소굴 깊은 곳을 지킨다.",
+	},
 }
 
-const CODEX_ORDER := ["slime_green", "slime_horn", "slime_poison", "slime_wing", "slime_king"]
+const CODEX_GROUPS := [
+	{"id": "slime", "title": "🌿 슬라임 서식지", "species": ["slime_green", "slime_horn", "slime_poison", "slime_wing", "slime_king"]},
+	{"id": "pig", "title": "🐖 돼지 서식지", "species": ["pig_pink", "pig_spotted", "pig_armor", "pig_king"]},
+	{"id": "boar", "title": "🐗 멧돼지 서식지", "species": ["boar_basic", "boar_tusk", "boar_armor", "boar_king"]},
+]
+
+const CODEX_ORDER := ["slime_green", "slime_horn", "slime_poison", "slime_wing", "slime_king", "pig_pink", "pig_spotted", "pig_armor", "pig_king", "boar_basic", "boar_tusk", "boar_armor", "boar_king"]
 
 ## 서식지 3종 — 맵 에셋(hunting_field_N.png)과 같은 533 논리 격자 좌표로 충돌 · 포탈 · 몬스터 홈을 정의한다.
 const ZONES := {
@@ -138,6 +202,136 @@ const ZONES := {
 			{"type": "slime_wing", "home": Vector2(150, 400)},
 			{"type": "slime_wing", "home": Vector2(390, 400)},
 			{"type": "slime_king", "home": Vector2(266, 122)},
+		],
+	},
+	# --- 돼지 서식지 (Lv.12~19) ---
+	4: {
+		"name": "돼지 서식지 1",
+		"subtitle": "초원 돼지우리 · 흙마당",
+		"short": "초원 돼지우리 · 흙마당",
+		"map": "res://assets/maps/hunting_pig_1.png",
+		"walk": [[65, 65, 403, 410]],
+		"block": [[140, 150, 150, 130], [388, 350, 64, 72], [78, 390, 64, 42]],
+		"portals": [
+			{"id": "to_town", "kind": "town", "title": "귀환 포탈", "target_name": "마을", "tag": "[귀환 포탈]", "pos": Vector2(266, 446), "spawn_offset": Vector2(0, 24)},
+			{"id": "to_zone_5", "kind": "zone", "target": 5, "title": "포탈", "target_name": "돼지 서식지 2", "tag": "[필드 포탈]", "pos": Vector2(266, 108), "spawn_offset": Vector2(0, 28)},
+		],
+		"spawns": [
+			{"type": "pig_pink", "home": Vector2(150, 415)},
+			{"type": "pig_pink", "home": Vector2(350, 415)},
+			{"type": "pig_pink", "home": Vector2(330, 340)},
+			{"type": "pig_pink", "home": Vector2(110, 300)},
+			{"type": "pig_pink", "home": Vector2(370, 230)},
+			{"type": "pig_pink", "home": Vector2(205, 112)},
+			{"type": "pig_pink", "home": Vector2(125, 130)},
+		],
+	},
+	5: {
+		"name": "돼지 서식지 2",
+		"subtitle": "과수원 진흙 목욕탕 · 울타리 밭",
+		"short": "과수원 진흙 목욕탕",
+		"map": "res://assets/maps/hunting_pig_2.png",
+		"walk": [[65, 65, 403, 410]],
+		"block": [[170, 160, 195, 150], [80, 360, 105, 55], [385, 190, 58, 54]],
+		"portals": [
+			{"id": "to_zone_4", "kind": "zone", "target": 4, "title": "포탈", "target_name": "돼지 서식지 1", "tag": "[필드 포탈]", "pos": Vector2(140, 446), "spawn_offset": Vector2(0, 24)},
+			{"id": "to_zone_6", "kind": "zone", "target": 6, "title": "포탈", "target_name": "돼지 서식지 3", "tag": "[필드 포탈]", "pos": Vector2(408, 104), "spawn_offset": Vector2(0, 26)},
+		],
+		"spawns": [
+			{"type": "pig_pink", "home": Vector2(120, 110)},
+			{"type": "pig_pink", "home": Vector2(420, 300)},
+			{"type": "pig_spotted", "home": Vector2(205, 400)},
+			{"type": "pig_spotted", "home": Vector2(390, 400)},
+			{"type": "pig_spotted", "home": Vector2(120, 330)},
+			{"type": "pig_spotted", "home": Vector2(300, 420)},
+			{"type": "pig_spotted", "home": Vector2(405, 140)},
+			{"type": "pig_spotted", "home": Vector2(260, 110)},
+		],
+	},
+	6: {
+		"name": "돼지 서식지 3",
+		"subtitle": "황금 돼지 왕의 마당 · 최상위 서식지",
+		"short": "황금 돼지 왕의 마당",
+		"map": "res://assets/maps/hunting_pig_3.png",
+		"walk": [[65, 65, 403, 410]],
+		"block": [[160, 155, 215, 195], [78, 360, 48, 38], [400, 85, 42, 36]],
+		"portals": [
+			{"id": "to_zone_5", "kind": "zone", "target": 5, "title": "포탈", "target_name": "돼지 서식지 2", "tag": "[필드 포탈]", "pos": Vector2(266, 446), "spawn_offset": Vector2(0, 28)},
+			{"id": "to_town", "kind": "town", "title": "귀환 포탈", "target_name": "마을", "tag": "[귀환 포탈]", "pos": Vector2(118, 446), "spawn_offset": Vector2(0, 28)},
+		],
+		"spawns": [
+			{"type": "pig_armor", "home": Vector2(115, 240)},
+			{"type": "pig_armor", "home": Vector2(120, 330)},
+			{"type": "pig_armor", "home": Vector2(420, 240)},
+			{"type": "pig_armor", "home": Vector2(415, 330)},
+			{"type": "pig_armor", "home": Vector2(150, 412)},
+			{"type": "pig_armor", "home": Vector2(390, 412)},
+			{"type": "pig_king", "home": Vector2(266, 122)},
+		],
+	},
+	# --- 멧돼지 서식지 (Lv.20~27) ---
+	7: {
+		"name": "멧돼지 서식지 1",
+		"subtitle": "흙먼지 벌판 · 마른 풀",
+		"short": "흙먼지 벌판",
+		"map": "res://assets/maps/hunting_boar_1.png",
+		"walk": [[65, 65, 403, 410]],
+		"block": [[160, 170, 180, 140], [390, 350, 60, 68], [78, 385, 62, 44]],
+		"portals": [
+			{"id": "to_town", "kind": "town", "title": "귀환 포탈", "target_name": "마을", "tag": "[귀환 포탈]", "pos": Vector2(266, 446), "spawn_offset": Vector2(0, 24)},
+			{"id": "to_zone_8", "kind": "zone", "target": 8, "title": "포탈", "target_name": "멧돼지 서식지 2", "tag": "[필드 포탈]", "pos": Vector2(266, 108), "spawn_offset": Vector2(0, 28)},
+		],
+		"spawns": [
+			{"type": "boar_basic", "home": Vector2(150, 415)},
+			{"type": "boar_basic", "home": Vector2(350, 420)},
+			{"type": "boar_basic", "home": Vector2(335, 340)},
+			{"type": "boar_basic", "home": Vector2(112, 300)},
+			{"type": "boar_basic", "home": Vector2(365, 220)},
+			{"type": "boar_basic", "home": Vector2(210, 112)},
+			{"type": "boar_basic", "home": Vector2(120, 130)},
+		],
+	},
+	8: {
+		"name": "멧돼지 서식지 2",
+		"subtitle": "바위 협곡 · 가시덤불 길",
+		"short": "바위 협곡 가시덤불 길",
+		"map": "res://assets/maps/hunting_boar_2.png",
+		"walk": [[65, 65, 403, 410]],
+		"block": [[165, 150, 205, 170], [80, 355, 100, 45], [400, 75, 55, 45]],
+		"portals": [
+			{"id": "to_zone_7", "kind": "zone", "target": 7, "title": "포탈", "target_name": "멧돼지 서식지 1", "tag": "[필드 포탈]", "pos": Vector2(140, 446), "spawn_offset": Vector2(0, 24)},
+			{"id": "to_zone_9", "kind": "zone", "target": 9, "title": "포탈", "target_name": "멧돼지 서식지 3", "tag": "[필드 포탈]", "pos": Vector2(408, 104), "spawn_offset": Vector2(0, 26)},
+		],
+		"spawns": [
+			{"type": "boar_basic", "home": Vector2(120, 110)},
+			{"type": "boar_basic", "home": Vector2(420, 300)},
+			{"type": "boar_tusk", "home": Vector2(205, 410)},
+			{"type": "boar_tusk", "home": Vector2(390, 405)},
+			{"type": "boar_tusk", "home": Vector2(120, 330)},
+			{"type": "boar_tusk", "home": Vector2(300, 420)},
+			{"type": "boar_tusk", "home": Vector2(420, 170)},
+			{"type": "boar_tusk", "home": Vector2(265, 110)},
+		],
+	},
+	9: {
+		"name": "멧돼지 서식지 3",
+		"subtitle": "숲속 멧돼지 소굴 · 진흙 늪 · 최상위 서식지",
+		"short": "숲속 멧돼지 소굴 · 진흙 늪",
+		"map": "res://assets/maps/hunting_boar_3.png",
+		"walk": [[65, 65, 403, 410]],
+		"block": [[160, 155, 215, 195], [74, 382, 46, 36], [402, 86, 42, 36]],
+		"portals": [
+			{"id": "to_zone_8", "kind": "zone", "target": 8, "title": "포탈", "target_name": "멧돼지 서식지 2", "tag": "[필드 포탈]", "pos": Vector2(266, 446), "spawn_offset": Vector2(0, 28)},
+			{"id": "to_town", "kind": "town", "title": "귀환 포탈", "target_name": "마을", "tag": "[귀환 포탈]", "pos": Vector2(118, 446), "spawn_offset": Vector2(0, 28)},
+		],
+		"spawns": [
+			{"type": "boar_armor", "home": Vector2(115, 240)},
+			{"type": "boar_armor", "home": Vector2(120, 330)},
+			{"type": "boar_armor", "home": Vector2(420, 240)},
+			{"type": "boar_armor", "home": Vector2(415, 330)},
+			{"type": "boar_armor", "home": Vector2(150, 412)},
+			{"type": "boar_armor", "home": Vector2(390, 412)},
+			{"type": "boar_king", "home": Vector2(266, 122)},
 		],
 	},
 }
@@ -1068,7 +1262,7 @@ func _update_auto_hunt(delta: float) -> void:
 
 
 # ---------------------------------------------------------------------------
-# 사냥터 HUD — EXP 바 · 액션 패드(공격/타겟/자동사냥) · 구역명 · 슬라임 도감
+# 사냥터 HUD — EXP 바 · 액션 패드(공격/타겟/자동사냥) · 구역명 · 몬스터 도감
 # ---------------------------------------------------------------------------
 func _add_badge_extra_rows(info_box: VBoxContainer) -> void:
 	var exp_row := HBoxContainer.new()
@@ -1216,12 +1410,12 @@ func _build_codex_tab(parent: VBoxContainer) -> Control:
 	var body: VBoxContainer = made[1]
 	parent.add_child(page)
 
-	var title := _make_label("📖 슬라임 도감", 24, C_GOLD)
+	var title := _make_label("📖 몬스터 도감", 24, C_GOLD)
 	title.name = "CodexTitle"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	body.add_child(title)
 
-	var sub := _make_label("슬라임 서식지에서 처치한 몬스터가 기록됩니다. (처치 수는 저장됩니다)", 14, C_TEXT_DIM)
+	var sub := _make_label("모든 서식지에서 처치한 몬스터가 기록됩니다. (처치 수는 저장됩니다)", 14, C_TEXT_DIM)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(sub)
@@ -1240,44 +1434,48 @@ func _build_codex_tab(parent: VBoxContainer) -> Control:
 	scroll.add_child(list)
 
 	_codex_kill_labels.clear()
-	for species_id in CODEX_ORDER:
-		var species: Dictionary = SPECIES[species_id]
-		var is_named: bool = bool(species.get("named", false))
-		var card := PanelContainer.new()
-		card.name = "CodexCard_" + str(species_id)
-		card.add_theme_stylebox_override("panel", _stylebox(
-			Color(0.2, 0.16, 0.08, 0.95) if is_named else Color(0.14, 0.17, 0.3, 0.95),
-			Color(0.98, 0.78, 0.32, 0.9) if is_named else Color(0.5, 0.6, 0.85, 0.55), 2, 12, 10.0, 8.0))
-		list.add_child(card)
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 10)
-		card.add_child(row)
+	for group in CODEX_GROUPS:
+		var group_label := _make_label(str(group["title"]), 18, Color(0.72, 0.9, 0.98, 1.0))
+		group_label.name = "CodexGroup_" + str(group["id"])
+		list.add_child(group_label)
+		for species_id in group["species"]:
+			var species: Dictionary = SPECIES[species_id]
+			var is_named: bool = bool(species.get("named", false))
+			var card := PanelContainer.new()
+			card.name = "CodexCard_" + str(species_id)
+			card.add_theme_stylebox_override("panel", _stylebox(
+				Color(0.2, 0.16, 0.08, 0.95) if is_named else Color(0.14, 0.17, 0.3, 0.95),
+				Color(0.98, 0.78, 0.32, 0.9) if is_named else Color(0.5, 0.6, 0.85, 0.55), 2, 12, 10.0, 8.0))
+			list.add_child(card)
+			var row := HBoxContainer.new()
+			row.add_theme_constant_override("separation", 10)
+			card.add_child(row)
 
-		var icon_rect := TextureRect.new()
-		icon_rect.name = "CodexIcon_" + str(species_id)
-		icon_rect.custom_minimum_size = Vector2(64.0, 64.0)
-		icon_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		var sprite_path: String = "res://assets/sprites/monsters/%s.png" % str(species["sprite"])
-		if ResourceLoader.exists(sprite_path):
-			icon_rect.texture = load(sprite_path) as Texture2D
-		row.add_child(icon_rect)
+			var icon_rect := TextureRect.new()
+			icon_rect.name = "CodexIcon_" + str(species_id)
+			icon_rect.custom_minimum_size = Vector2(64.0, 64.0)
+			icon_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			var sprite_path: String = "res://assets/sprites/monsters/%s.png" % str(species["sprite"])
+			if ResourceLoader.exists(sprite_path):
+				icon_rect.texture = load(sprite_path) as Texture2D
+			row.add_child(icon_rect)
 
-		var info := VBoxContainer.new()
-		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		info.add_theme_constant_override("separation", 2)
-		row.add_child(info)
-		var name_text: String = "%s  ·  Lv.%d  ·  %s" % [str(species["name"]), int(species["level"]), str(species["tier"])]
-		var name_label := _make_label(name_text, 18, TownActor.NAMED_NAME_COLOR if is_named else C_TEXT)
-		info.add_child(name_label)
-		var desc_label := _make_label(str(species.get("desc", "")), 14, C_TEXT_DIM)
-		desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		info.add_child(desc_label)
-		var kill_label := _make_label("", 15, Color(0.58, 0.92, 0.7, 1.0))
-		kill_label.name = "CodexKills_" + str(species_id)
-		info.add_child(kill_label)
-		_codex_kill_labels[species_id] = kill_label
+			var info := VBoxContainer.new()
+			info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			info.add_theme_constant_override("separation", 2)
+			row.add_child(info)
+			var name_text: String = "%s  ·  Lv.%d  ·  %s" % [str(species["name"]), int(species["level"]), str(species["tier"])]
+			var name_label := _make_label(name_text, 18, TownActor.NAMED_NAME_COLOR if is_named else C_TEXT)
+			info.add_child(name_label)
+			var desc_label := _make_label(str(species.get("desc", "")), 14, C_TEXT_DIM)
+			desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			info.add_child(desc_label)
+			var kill_label := _make_label("", 15, Color(0.58, 0.92, 0.7, 1.0))
+			kill_label.name = "CodexKills_" + str(species_id)
+			info.add_child(kill_label)
+			_codex_kill_labels[species_id] = kill_label
 	_refresh_codex_tab()
 	return page
 
@@ -1313,18 +1511,30 @@ func _build_settings_tab(parent: VBoxContainer) -> Control:
 	content.add_child(scroll)
 
 	var body_lines := [
-		"챕터 1 · 슬라임 서식지 (초보자 사냥터) — 챕터 1~6 × 2구역, 총 12개 구역 중 1번 구역",
+		"챕터 1~6 × 2구역, 총 12개 구역 중 현재 3개 구역 오픈 (슬라임 · 돼지 · 멧돼지 서식지)",
+		"",
+		"🌿 슬라임 서식지 (Lv.1~11 · 초보자 사냥터)",
 		"· 슬라임 서식지 1 — 이끼 숲 입구 (기본 초록 슬라임)",
 		"· 슬라임 서식지 2 — 안개 습지대 (초록 · 뿔 · 독 슬라임)",
 		"· 슬라임 서식지 3 — 지하 동굴 거대 연못 (날개 슬라임 + 네임드 왕슬라임)",
 		"",
-		"🗺️ 사냥터 지도 — 마을 사냥터 포탈(또는 아래 [사냥터 지도 보기])에서 전체 12개 구역 중 입장할 곳을 고릅니다. (현재 슬라임 서식지만 오픈 · 나머지 11개 구역은 준비 중)",
+		"🐖 돼지 서식지 (Lv.12~19 · 초보자 사냥터)",
+		"· 돼지 서식지 1 — 초원 돼지우리 · 흙마당 (기본 분홍 돼지)",
+		"· 돼지 서식지 2 — 과수원 진흙 목욕탕 · 울타리 밭 (분홍 · 점박이 돼지)",
+		"· 돼지 서식지 3 — 황금 돼지 왕의 마당 (흙갑옷 돼지 + 네임드 황금 돼지)",
+		"",
+		"🐗 멧돼지 서식지 (Lv.20~27 · 중급 사냥터)",
+		"· 멧돼지 서식지 1 — 흙먼지 벌판 · 마른 풀 (기본 멧돼지)",
+		"· 멧돼지 서식지 2 — 바위 협곡 · 가시덤불 길 (멧돼지 · 엄니 멧돼지)",
+		"· 멧돼지 서식지 3 — 숲속 멧돼지 소굴 · 진흙 늪 (철갑 멧돼지 + 네임드 대왕 멧돼지)",
+		"",
+		"🗺️ 사냥터 지도 — 마을 사냥터 포탈(또는 아래 [사냥터 지도 보기])에서 전체 12개 구역 중 입장할 곳을 고릅니다. (현재 3개 구역 오픈 · 나머지 9개 구역은 준비 중)",
 		"🌀 시안색 필드 포탈을 터치하면 이웃 서식지 · 마을로 이동합니다.",
 		"⚔️ [공격] — 대상이 없으면 가장 가까운 몬스터를 자동 타겟팅(빨간 링)하고, 사거리 밖이면 다가가 공격합니다.",
 		"👆 몬스터를 직접 터치해 선택하고, 대상인 몬스터를 다시 터치하면 공격합니다.",
 		"🎯 [타겟] — 가까운 순서대로 몬스터를 바꿔 선택합니다.",
 		"🤖 [자동사냥] — 가장 가까운 몬스터를 찾아가 자동으로 공격합니다. 조이스틱을 잡으면 잠시 멈추고 놓으면 다시 이어서 사냥합니다. HP가 25% 이하가 되면 자동으로 꺼집니다.",
-		"💚 몬스터를 처치하면 EXP · 골드 · 슬라임 젤리를 얻고, 레벨업하면 최대 HP/MP가 오르며 HP/MP가 완전 회복됩니다.",
+		"💚 몬스터를 처치하면 EXP · 골드 · 서식지별 재료를 얻고, 레벨업하면 최대 HP/MP가 오르며 HP/MP가 완전 회복됩니다.",
 		"☠️ HP가 0이 되면 기절해 마을로 귀환합니다. (HP 50%로 회복)",
 		"",
 		"현재 구역: %s (%s)" % [str(_zone_cfg["name"]), str(_zone_cfg["subtitle"])],

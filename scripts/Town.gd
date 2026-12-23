@@ -2317,7 +2317,7 @@ func _build_settings_tab(parent: VBoxContainer) -> Control:
 		"🏪 잡화상인 (광장 북서쪽) — 물약 · 초보 장비 구매",
 		"⚒ 대장장이 (광장 북동쪽) — 장비 강화 (준비 중)",
 		"💰 거래소 관리인 (광장 동쪽) — 유저 거래소 (준비 중)",
-		"🌀 사냥터 포탈 (북쪽 성문 앞) — 사냥터 지도에서 구역 선택 (챕터 1 슬라임 서식지 오픈)",
+		"🌀 사냥터 포탈 (북쪽 성문 앞) — 사냥터 지도에서 구역 선택 (슬라임 · 돼지 · 멧돼지 서식지 오픈)",
 		"👥 다른 모험가를 터치 → 1:1 거래 신청 / 정보 보기",
 		"",
 		"🕹️ 왼쪽 아래를 드래그하면 이동합니다.",
@@ -2457,7 +2457,7 @@ func _open_npc_dialog(kind: String) -> void:
 
 
 # ---------------------------------------------------------------------------
-# 🗺️ 사냥터 전체 지도 모달 — 챕터 1~6 × 2구역 = 12개 구역 선택 (현재 슬라임 서식지만 오픈)
+# 🗺️ 사냥터 전체 지도 모달 — 챕터 1~6 × 2구역 = 12개 구역 선택 (현재 슬라임 · 돼지 · 멧돼지 서식지 오픈)
 # ---------------------------------------------------------------------------
 func _build_field_map_modal() -> void:
 	var built: Dictionary = _create_overlay("FieldMapModal", C_DARK_BG, C_DARK_BORDER, 688.0)
@@ -2473,7 +2473,7 @@ func _build_field_map_modal() -> void:
 	_field_map_close_button.pressed.connect(_close_all_modals)
 	_enable_touch_fallback(_field_map_close_button, _close_all_modals)
 
-	var sub := _make_label("총 12개 구역 (챕터 1~6 × 2구역) — 입장할 사냥터를 선택하세요.\n🌿 슬라임 서식지는 서식지 1·2·3 이 필드 포탈로 이어져 있습니다.", 14, C_TEXT_DIM)
+	var sub := _make_label("총 12개 구역 (챕터 1~6 × 2구역) — 입장할 사냥터를 선택하세요.\n🌿 슬라임 · 🐖 돼지 · 🐗 멧돼지 서식지는 각각 서식지 1·2·3 이 필드 포탈로 이어져 있습니다.", 14, C_TEXT_DIM)
 	sub.name = "FieldMapSubLabel"
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_child(sub)
@@ -2603,7 +2603,7 @@ func open_field_map() -> void:
 	if _field_map_modal == null:
 		return
 	if _field_map_status_label != null:
-		_field_map_status_label.text = "🌿 슬라임 서식지 — 입장 가능 · 나머지 11개 구역은 준비 중입니다."
+		_field_map_status_label.text = "🌿 슬라임 · 🐖 돼지 · 🐗 멧돼지 서식지 — 입장 가능 · 나머지 9개 구역은 준비 중입니다."
 	_show_overlay(_field_map_modal)
 
 
@@ -2641,7 +2641,7 @@ func _on_field_region_pressed(region_id: String) -> void:
 	_enter_field_region(region_id)
 
 
-## 오픈 구역 입장 — 슬라임 서식지는 서식지 1번 맵부터 시작한다(마을 → 서식지 1).
+## 오픈 구역 입장 — 선택한 서식지의 1번 맵부터 시작한다(마을 → 서식지 1).
 func _enter_field_region(region_id: String) -> void:
 	var region: Dictionary = GameSession.field_region(region_id)
 	if region.is_empty() or str(region.get("status", "")) != "open":
