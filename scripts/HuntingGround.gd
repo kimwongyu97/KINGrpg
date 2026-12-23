@@ -44,26 +44,17 @@ const DEATH_REVIVE_HP_RATIO := 0.5
 const SPAWN_MARGIN_FROM_PLAYER := 240.0
 
 ## ---------------------------------------------------------------------------
-## 사냥터 PK — 라이벌 모험가 (마을은 안전 지대, 사냥터에만 서식)
+## 사냥터 PK — 라이벌 = 같은 서식지에 접속 중인 실제 플레이어 (가짜 AI 없음)
 ## ---------------------------------------------------------------------------
-## 구역마다 2~3명(현재 3명)이 배회하며, 공격받으면 어그로를 걸고 반격한다.
-const RIVAL_COUNT := 3
+## 마을은 안전 지대, 사냥터에만 PK 가 가능하다. 프레즌스로 동기화된 실제 접속자가
+## 같은 구역(hunt_<zone>)에 있으면 _rivals 로 나타나고, 없으면 아무도 없다.
 const RIVAL_RESPAWN_TIME := 15.0
 const RIVAL_AGGRO_DURATION := 6.0
 const RIVAL_CHASE_LIMIT := 520.0
 const RIVAL_ATTACK_RANGE := 96.0
 const RIVAL_ATTACK_INTERVAL := 1.6
-const RIVAL_WANDER_RADIUS := 260.0
-const RIVAL_WANDER_SPEED := 78.0
+const RIVAL_CHASE_SPEED := 117.0
 const RIVAL_KNOCKBACK_SPEED := 280.0
-## 구역별 라이벌 모험가 레벨 (서식지 1~9).
-const RIVAL_LEVELS := [5, 6, 8, 13, 15, 18, 21, 23, 26]
-## 라이벌 모험가 로스터 — TownActor 캐릭터 스프라이트(전사 · 궁수 · 법사)로 그려진다.
-const RIVAL_ROSTER := [
-	{"name": "검성민수", "class": "warrior", "gender": "male", "hair_style": "short_cut", "hair_color": "brown", "pk_status": "normal"},
-	{"name": "궁수하린", "class": "ranger", "gender": "female", "hair_style": "ponytail", "hair_color": "black", "pk_status": "normal"},
-	{"name": "법사도니", "class": "mage", "gender": "female", "hair_style": "wave", "hair_color": "white", "pk_status": "normal"},
-]
 
 ## 슬라임 종족 — 기본(초록) → 진화 1(뿔 · 독) → 진화 2(날개) → 네임드(왕슬라임).
 ## 외형(실루엣)과 능력치 · 보상이 단계별로 다르다.
@@ -633,7 +624,7 @@ func _ready() -> void:
 
 	_spawn_portals()
 	_spawn_monsters_initial()
-	_spawn_rivals()
+	_init_presence()
 
 	_fx = HuntingFx.new()
 	_fx.name = "FxLayer"
@@ -652,7 +643,7 @@ func _ready() -> void:
 	_append_chat("[시스템] %s (%s)에 입장했습니다." % [str(_zone_cfg["name"]), str(_zone_cfg["subtitle"])])
 	_append_chat("[시스템] 왼쪽 조이스틱으로 이동 · 몬스터를 터치하거나 [⚔️ 공격]으로 가장 가까운 몬스터를 자동 타겟팅하세요.")
 	_append_chat("[시스템] 시안색 필드 포탈을 터치하면 이웃 서식지 · 마을로 이동합니다. [🤖 자동사냥]으로 자동 사냥도 가능합니다.")
-	_append_chat("[시스템] 사냥터에는 다른 모험가(라이벌)도 있습니다. 터치해 선택하고 다시 터치하면 PK — 쓰러뜨리면 빨간 닉네임(1시간 · 몬스터 EXP -30%)이 됩니다.")
+	_append_chat("[시스템] 사냥터에는 같은 서식지에 접속 중인 다른 모험가가 있으면 표시됩니다. 터치해 선택하고 다시 터치하면 PK — 쓰러뜨리면 빨간 닉네임(1시간 · 몬스터 EXP -30%)이 됩니다.")
 	if _player != null:
 		_player.say("%s에 왔어!" % str(_zone_cfg["name"]), 3.0)
 
@@ -840,6 +831,11 @@ func rival_actors() -> Array:
 	return _rivals
 
 
+## 이 구역의 프레즌스 맵 식별자 — 마을("town")과 구분해 같은 서식지의 접속자만 보인다.
+func presence_map_id() -> String:
+	return "hunt_%d" % _zone
+
+
 ## 라이벌 모험가 스탯 — 레벨 기반 HP · 원시 공격력 · 방어력.
 static func rival_max_hp_for(level: int) -> int:
 	return 40 + maxi(level, 1) * 6
@@ -853,43 +849,77 @@ static func rival_defense_for(level: int) -> float:
 	return float(maxi(level, 1)) * 0.5
 
 
-## 구역별 라이벌 레벨 (서식지 1~9).
-func rival_level_for_zone(zone_id: int) -> int:
-	var idx: int = clampi(zone_id - 1, 0, RIVAL_LEVELS.size() - 1)
-	return int(RIVAL_LEVELS[idx])
+## 프레즌스로 받은 실제 접속자 목록을 사냥터의 _rivals 로 동기화한다.
+## 실제 닉네임 · 직업 · 성별 · 헤어 · 레벨 · PK 상태(빨강/갈색 닉네임) · 위치를 그대로 반영한다.
+func _apply_online_players(players: Array) -> void:
+	var incoming: Array = _normalize_remote_players(players)
+	var seen_ids: Dictionary = {}
+	var now_ms: int = Time.get_ticks_msec()
+	for data in incoming:
+		var aid: String = str(data["account_id"])
+		seen_ids[aid] = true
+		data["seen_at_ms"] = now_ms
+		var target_pos: Vector2 = _find_nearest_walkable(Vector2(float(data["x"]), float(data["y"])).round())
+		data["target_pos"] = target_pos
+		_online_player_data[aid] = data
+		var level: int = maxi(1, int(data.get("level", 1)))
+		var rival: TownActor = _find_rival_by_account(aid)
+		if rival == null or not is_instance_valid(rival):
+			var created: TownActor = _create_remote_rival(data, level, target_pos)
+			if created != null:
+				_rivals.append(created)
+		else:
+			rival.update_remote_rival(data, level, rival_max_hp_for(level), rival_raw_atk_for(level), rival_defense_for(level))
+			rival.rival_home = target_pos
+	var to_remove: Array = []
+	for r in _rivals:
+		var rival := r as TownActor
+		if rival == null or not is_instance_valid(rival):
+			continue
+		var aid: String = str(rival.get_meta("account_id", ""))
+		if aid == "" or not seen_ids.has(aid):
+			to_remove.append(aid)
+	for aid in to_remove:
+		_remove_remote_actor(str(aid))
 
 
-## 사냥터에 라이벌 모험가를 스폰한다 — 몬스터 스폰 자리 중 서로 떨어진 3곳을 골라 배치.
-func _spawn_rivals() -> void:
-	_rivals.clear()
-	var spawns: Array = _zone_cfg.get("spawns", [])
-	if spawns.is_empty():
-		return
-	var rival_level: int = rival_level_for_zone(_zone)
-	var count: int = mini(RIVAL_COUNT, RIVAL_ROSTER.size())
-	for i in range(count):
-		var def: Dictionary = RIVAL_ROSTER[i]
-		var slot_index: int = int(floor(float(spawns.size()) * float(i + 1) / float(count + 1)))
-		var home: Vector2 = ((spawns[clampi(slot_index, 0, spawns.size() - 1)] as Dictionary)["home"] as Vector2) * HUNT_SCALE
-		var rival: TownActor = _create_rival(def, rival_level, home, i)
-		if rival != null:
-			_rivals.append(rival)
+func _find_rival_by_account(account_id: String) -> TownActor:
+	for r in _rivals:
+		var rival := r as TownActor
+		if rival != null and is_instance_valid(rival) and str(rival.get_meta("account_id", rival.remote_account_id)) == account_id:
+			return rival
+	return null
 
 
-func _create_rival(def: Dictionary, rival_level: int, world_home: Vector2, index: int) -> TownActor:
+func _create_remote_rival(data: Dictionary, rival_level: int, world_pos: Vector2) -> TownActor:
 	var actors_root: Node = get_node_or_null("Actors")
 	if actors_root == null:
 		return null
+	var aid: String = str(data.get("account_id", ""))
 	var rival := TownActor.new()
-	rival.name = "Rival_%d_%s" % [index, str(def.get("name", ""))]
+	rival.name = "Rival_" + aid
 	actors_root.add_child(rival)
-	rival.configure_as_rival(def, rival_level, rival_max_hp_for(rival_level), rival_raw_atk_for(rival_level), rival_defense_for(rival_level))
-	rival.position = _find_nearest_walkable(world_home.round())
-	rival.rival_home = rival.position
-	rival.rival_move_timer = _rival_rng.randf_range(0.6, 2.2)
+	rival.configure_as_rival(data, rival_level, rival_max_hp_for(rival_level), rival_raw_atk_for(rival_level), rival_defense_for(rival_level))
+	rival.position = world_pos
+	rival.rival_home = world_pos
+	rival.rival_move_dir = Vector2.ZERO
+	rival.rival_move_timer = 0.0
 	rival.z_index = 9
-	rival.set_meta("rival_def", def)
+	rival.set_meta("account_id", aid)
 	return rival
+
+
+## 프레즌스에서 사라진(접속 종료 · 다른 구역 이동) 라이벌 요청을 내린다.
+func _remove_remote_actor(account_id: String) -> void:
+	var rival: TownActor = _find_rival_by_account(account_id)
+	if rival != null and is_instance_valid(rival):
+		if _target_actor == rival:
+			_clear_target()
+		if _auto_approach_target == rival:
+			_cancel_auto_approach()
+		_rivals.erase(rival)
+		rival.queue_free()
+	_online_player_data.erase(account_id)
 
 
 func portal_actors() -> Array:
@@ -1013,6 +1043,7 @@ func _find_portal_at_world(world_pos: Vector2) -> TownActor:
 # ---------------------------------------------------------------------------
 func _process(delta: float) -> void:
 	_refresh_pk_status_ui()
+	_process_presence(delta)
 	if _action_hint_time > 0.0:
 		_action_hint_time -= delta
 		if _action_hint_time <= 0.0:
@@ -1203,7 +1234,7 @@ func _random_walkable_near(center: Vector2, radius: float) -> Vector2:
 
 
 # ---------------------------------------------------------------------------
-# 라이벌 모험가 AI — 배회 · 피격 시 추격/반격 · PK 리스폰
+# 라이벌(실제 접속자) — 프레즌스 위치 보간 · 피격 시 추격/반격 · PK 리스폰
 # ---------------------------------------------------------------------------
 func _update_rivals(delta: float) -> void:
 	for r in _rivals:
@@ -1231,7 +1262,7 @@ func _update_rivals(delta: float) -> void:
 			# 피격 당한 라이벌 — 플레이어를 추격해 PK 피해(원시 공격력 10%)로 반격한다.
 			if dist > RIVAL_ATTACK_RANGE * 0.85:
 				var dir: Vector2 = VirtualJoystick.snap_direction(to_player.normalized())
-				var step: float = RIVAL_WANDER_SPEED * 1.5 * delta
+				var step: float = RIVAL_CHASE_SPEED * delta
 				var moved: bool = _move_rival(rival, dir, step)
 				if not moved:
 					moved = _slide_rival(rival, to_player, step)
@@ -1246,28 +1277,15 @@ func _update_rivals(delta: float) -> void:
 		else:
 			if rival.rival_aggro > 0.0 and dist > RIVAL_CHASE_LIMIT:
 				rival.rival_aggro = 0.0
-			# 비선공 — 피격 전에는 홈 주변을 어슬렁거린다.
-			rival.rival_move_timer -= delta
-			if rival.rival_move_timer <= 0.0:
-				if _rival_rng.randf() < 0.4:
-					rival.rival_move_dir = Vector2.ZERO
-					rival.rival_move_timer = _rival_rng.randf_range(1.2, 3.0)
-				else:
-					var ang: float = _rival_rng.randf_range(0.0, TAU)
-					rival.rival_move_dir = Vector2(cos(ang), sin(ang) * 0.66)
-					rival.rival_move_timer = _rival_rng.randf_range(1.0, 2.4)
-			if rival.rival_move_dir != Vector2.ZERO:
-				var next: Vector2 = (rival.position + rival.rival_move_dir * RIVAL_WANDER_SPEED * delta).round()
-				if next.distance_to(rival.rival_home) <= RIVAL_WANDER_RADIUS and is_walkable(next):
-					rival.position = next
-					rival.set_walking(true, delta)
-					rival.set_facing_x(rival.rival_move_dir.x)
-				else:
-					rival.rival_move_dir = Vector2.ZERO
-					rival.rival_move_timer = _rival_rng.randf_range(0.4, 1.0)
-					rival.set_walking(false)
-			else:
-				rival.set_walking(false)
+			# 비선공 — 스스로 배회하지 않고, 서버 프레즌스 좌표로 부드럽게 따라간다.
+			if rival.rival_knock == Vector2.ZERO:
+				_interpolate_remote_rival(rival, delta)
+
+
+func _interpolate_remote_rival(rival: TownActor, delta: float) -> void:
+	var data: Dictionary = _online_player_data.get(rival.remote_account_id, {})
+	var target_pos: Vector2 = data.get("target_pos", rival.rival_home)
+	_move_remote_actor(rival, target_pos, delta)
 
 
 func _move_rival(rival: TownActor, dir: Vector2, step_dist: float) -> bool:

@@ -10,7 +10,7 @@ extends SceneTree
 ##  - 마을 배경(1600×1600 PNG × 2 = 3200×3200 월드) · Camera2D 경계 고정 · 플레이어 SD 스프라이트 레이어 · 이동/충돌/좌우 반전
 ##  - 가상 조이스틱 터치 드래그 · HUD(이름 · Lv · HP/MP · 골드) · 하단 채팅/말풍선
 ##  - NPC 4명 대화(잡화상인 구매 · 대장장이 · 거래소 · 사냥터 포탈)
-##  - 다른 모험가 4명 · 가방/장비(9칸) 모달 · 스탯 모달 · 마을 안내 모달
+##  - NPC 4명 · 가짜 AI 모험가 0명 · 프레즌스(_apply_online_players)로 주입한 실제 접속자만 표시 · 가방/장비(9칸) 모달 · 스탯 모달 · 마을 안내 모달
 ##  - 다른 모험가 터치 → 1:1 거래 신청 → 골드 입력 · 아이템 올리기 · 잠금 · 거래 확정 → GameSession 실제 교환
 
 const VIEWPORT_SIZE := Vector2i(720, 1280)
@@ -222,17 +222,48 @@ func _actor_screen_pos(actor: Node) -> Vector2:
 	return actor.get_global_transform_with_canvas() * hit_offset
 
 
-## 다른 모험가들이 흔들리지 않게 홈 위치에 고정한다(자동 타겟팅 테스트 결정성).
+## 실제 접속자(프레즌스 원격 플레이어)들을 흔들리지 않게 서버 좌표에 고정한다(자동 타겟팅 테스트 결정성).
 func _freeze_partners(town: Node) -> void:
-	var partners_dict: Dictionary = town.partner_actors()
-	for partner_name in partners_dict:
-		var actor = partners_dict[partner_name]
-		actor.position = actor.get_meta("home")
-		actor.set_meta("move_dir", Vector2.ZERO)
-		actor.set_meta("move_timer", 999.0)
-		actor.set_meta("speech_timer", 999.0)
-		actor.clear_speech()
+	var others: Dictionary = town.other_players()
+	for account_id in others:
+		var actor = others[account_id]
+		var data: Dictionary = town._online_player_data.get(account_id, {})
+		if data.has("target_pos"):
+			actor.position = data["target_pos"]
 		actor.set_walking(false)
+		actor.clear_speech()
+
+
+## 프레즌스(_apply_online_players)로 주입할 실제 접속자 4명 — 서로 다른 직업/성별/헤어/레벨/PK 상태.
+func _online_player_payloads() -> Array:
+	return [
+		{
+			"account_id": "acc_minsu", "name": "온라인민수", "class": "warrior", "gender": "male",
+			"hair_style": "short_cut", "hair_color": "brown", "level": 7, "pk_status": "normal",
+			"x": 937.5, "y": 1750.0, "gold": 12400, "greeting": "거래 환영합니다.",
+			"stats": {"str": 15, "vit": 12, "int": 7, "dex": 10, "mp": 7, "luk": 9},
+			"items": [{"id": "steel_sword", "count": 1}, {"id": "potion_hp", "count": 3}],
+		},
+		{
+			"account_id": "acc_harin", "name": "온라인하린", "class": "ranger", "gender": "female",
+			"hair_style": "ponytail", "hair_color": "black", "level": 5, "pk_status": "normal",
+			"x": 2046.875, "y": 2203.125,
+		},
+		{
+			"account_id": "acc_doni", "name": "온라인도니", "class": "mage", "gender": "female",
+			"hair_style": "wave", "hair_color": "white", "level": 6, "pk_status": "red",
+			"x": 2078.125, "y": 937.5,
+		},
+		{
+			"account_id": "acc_youngsu", "name": "온라인영수", "class": "warrior", "gender": "male",
+			"hair_style": "buzz", "hair_color": "black", "level": 2, "pk_status": "brown",
+			"x": 1006.25, "y": 2237.5,
+		},
+	]
+
+
+## 프레즌스가 한 번도 오지 않은 기본 마을 상태를 확인할 때 쓰는 이름들.
+const FAKE_AI_NAMES := ["검성민수", "궁수하린", "법사도니", "초보영수"]
 
 
 ## 플레이어를 대상 액터 옆의 걸을 수 있는 칸으로 옮겨 화면 중앙 근처에 오게 한 뒤,
@@ -451,25 +482,56 @@ func _run() -> void:
 		check(ResourceLoader.exists("res://assets/sprites/%s.png" % npc.base_sprite_name()), "NPC base sprite exists: %s" % npc.base_sprite_name())
 		check(ResourceLoader.exists("res://assets/sprites/%s.png" % npc.hair_sprite_name()), "NPC hair sprite exists: %s" % npc.hair_sprite_name())
 
-	var partners: Dictionary = town.partner_actors()
-	check(partners.size() == 4, "4 simulated online players spawned (got %d)" % partners.size())
-	for partner_name in ["검성민수", "궁수하린", "법사도니", "초보영수"]:
-		check(partners.has(partner_name), "Simulated player %s present" % partner_name)
+	var partners: Dictionary = town.other_players()
+	# 가짜 AI 모험가는 기본으로 0명 — 게스트(프레즌스 없음) 상태에서는 NPC 4명만 있다.
+	check(partners.size() == 0, "0 fake AI adventurers spawn in Town by default (got %d)" % partners.size())
+	check(town.all_town_actors().size() == 4, "Town has only the 4 real NPCs before any real player connects (got %d)" % town.all_town_actors().size())
+	var town_script_consts: Dictionary = town.get_script().get_script_constant_map()
+	var gs_script_consts: Dictionary = gs.get_script().get_script_constant_map()
+	check(not town_script_consts.has("PARTNER_DEFS") and not gs_script_consts.has("SIM_PLAYERS"), "Fake AI adventurer tables (PARTNER_DEFS · SIM_PLAYERS) are removed")
+	for old_name in FAKE_AI_NAMES:
+		var old_found: bool = false
+		for town_actor in town.all_town_actors():
+			if town_actor.actor_name == old_name:
+				old_found = true
+		check(not old_found, "Fake AI adventurer %s no longer exists in Town" % old_name)
+	check(gs.partner_state("검성민수").is_empty(), "No trade partner profile exists for the removed fake adventurer")
+
+	# 다른 맵에서 온 프레즌스는 무시하고, Town 맵 프레즌스로 온 실제 접속자만 표시한다.
+	town._on_online_players_fetched("hunt_1", [{
+		"account_id": "acc_other_map", "name": "다른맵유저", "class": "warrior", "gender": "male",
+		"hair_style": "short_cut", "hair_color": "black", "level": 3, "pk_status": "normal", "x": 1600.0, "y": 2156.0,
+	}])
+	check(town.other_players().size() == 0, "Presence fetched for another map_id is ignored in Town")
+	town._apply_online_players(_online_player_payloads())
+	partners = town.other_players()
+	check(partners.size() == 4, "4 real online players injected via _apply_online_players appear in Town (got %d)" % partners.size())
 	var combos: Dictionary = {}
-	for partner_name in partners:
-		var actor = partners[partner_name]
+	for account_id in partners:
+		var actor = partners[account_id]
+		var data: Dictionary = town._online_player_data[account_id]
 		combos["%s|%s|%s" % [actor.class_id, actor.gender, actor.hair_style]] = true
-		check(actor.base_sprite_name() != "", "%s has a base sprite" % partner_name)
-		check(ResourceLoader.exists("res://assets/sprites/%s.png" % actor.base_sprite_name()), "%s base sprite exists (%s)" % [partner_name, actor.base_sprite_name()])
-		check(ResourceLoader.exists("res://assets/sprites/%s.png" % actor.hair_sprite_name()), "%s hair sprite exists (%s)" % [partner_name, actor.hair_sprite_name()])
-		check(town.is_walkable(actor.position), "%s stands on walkable plaza tile" % partner_name)
-		check(actor.nameplate_text() == partner_name, "%s nameplate shows nickname" % partner_name)
-		check(actor.roleplate_text().begins_with("[") and actor.roleplate_text().ends_with("]"), "%s roleplate shows [직업]" % partner_name)
-	check(combos.size() == 4, "Simulated players use 4 distinct class/gender/hair combinations")
-	check(partners["검성민수"].base_sprite_name() == "base_warrior_male" and partners["검성민수"].hair_sprite_name() == "hair_m_shortcut", "검성민수 = warrior male + hair_m_shortcut")
-	check(partners["궁수하린"].base_sprite_name() == "base_ranger_female" and partners["궁수하린"].hair_sprite_name() == "hair_f_ponytail", "궁수하린 = ranger female + hair_f_ponytail")
-	check(partners["법사도니"].base_sprite_name() == "base_mage_female" and partners["법사도니"].hair_sprite_name() == "hair_f_wave", "법사도니 = mage female + hair_f_wave")
-	check(partners["초보영수"].base_sprite_name() == "base_warrior_male" and partners["초보영수"].hair_sprite_name() == "hair_m_buzz", "초보영수 = warrior male + hair_m_buzz")
+		check(actor.is_online_player and not actor.is_npc and not actor.is_player, "%s is flagged as an online player (not NPC/player)" % actor.nameplate_text())
+		check(actor.base_sprite_name() != "", "%s has a base sprite" % actor.nameplate_text())
+		check(ResourceLoader.exists("res://assets/sprites/%s.png" % actor.base_sprite_name()), "%s base sprite exists (%s)" % [actor.nameplate_text(), actor.base_sprite_name()])
+		check(ResourceLoader.exists("res://assets/sprites/%s.png" % actor.hair_sprite_name()), "%s hair sprite exists (%s)" % [actor.nameplate_text(), actor.hair_sprite_name()])
+		check(town.is_walkable(actor.position), "%s stands on walkable plaza tile" % actor.nameplate_text())
+		check(actor.nameplate_text() == str(data["name"]), "%s nameplate shows the real nickname" % actor.nameplate_text())
+		check(actor.roleplate_text().begins_with("[") and actor.roleplate_text().ends_with("]"), "%s roleplate shows [직업]" % actor.nameplate_text())
+		check(actor.online_level == int(data["level"]) and actor.remote_account_id == str(data["account_id"]), "%s keeps its real level %d and account id" % [actor.nameplate_text(), int(data["level"])])
+	check(combos.size() == 4, "Real online players use 4 distinct class/gender/hair combinations")
+	check(partners["acc_minsu"].base_sprite_name() == "base_warrior_male" and partners["acc_minsu"].hair_sprite_name() == "hair_m_shortcut", "온라인민수 = warrior male + hair_m_shortcut")
+	check(partners["acc_harin"].base_sprite_name() == "base_ranger_female" and partners["acc_harin"].hair_sprite_name() == "hair_f_ponytail", "온라인하린 = ranger female + hair_f_ponytail")
+	check(partners["acc_doni"].base_sprite_name() == "base_mage_female" and partners["acc_doni"].hair_sprite_name() == "hair_f_wave", "온라인도니 = mage female + hair_f_wave")
+	check(partners["acc_youngsu"].base_sprite_name() == "base_warrior_male" and partners["acc_youngsu"].hair_sprite_name() == "hair_m_buzz", "온라인영수 = warrior male + hair_m_buzz")
+	# 닉네임 색 — 실제 접속자의 PK 상태(빨강/갈색)를 그대로 반영한다.
+	check(partners["acc_minsu"].nameplate_title_color() == Color(1.0, 1.0, 1.0, 1.0), "Normal online player nameplate in Town is white")
+	check(partners["acc_doni"].pk_status == "red" and partners["acc_doni"].nameplate_title_color() == Color(1.0, 0.24, 0.24, 1.0), "Red-status online player nameplate is bright red")
+	check(partners["acc_youngsu"].pk_status == "brown" and partners["acc_youngsu"].nameplate_title_color() == Color(0.65, 0.42, 0.22, 1.0), "Brown-status online player nameplate is brown")
+	# 실제 접속자 프로필이 1:1 거래 · 정보 보기 상대로 등록된다.
+	var min_su_profile: Dictionary = gs.partner_state("온라인민수")
+	check(not min_su_profile.is_empty() and str(min_su_profile.get("class", "")) == "warrior" and int(min_su_profile.get("level", 0)) == 7 and bool(min_su_profile.get("remote", false)), "Real online player is registered as a trade profile (온라인민수 warrior Lv.7)")
+	check(int(min_su_profile.get("gold", 0)) == 12400 and gs.find_item_index(min_su_profile.get("inventory", []), int(min_su_profile.get("inventory", [])[0].get("uid", -1))) >= 0, "Registered profile keeps injected gold/items for trade tests")
 
 	# =====================================================================
 	# 5) 이동 · 충돌 경계 · 좌우 반전 · Camera2D 클램프
@@ -775,27 +837,35 @@ func _run() -> void:
 	check(player.walk_phase == 0 and player.walk_visual_offset() != Vector2.ZERO, "Walking again restarts the cycle from phase 0")
 	town.step_player(Vector2.ZERO, 0.016)
 
-	# 다른 모험가(로밍 NPC)도 걸을 때 같은 걷기 모션이 적용된다.
-	var walker = partners["검성민수"]
-	walker.position = walker.get_meta("home")
-	walker.set_meta("move_dir", Vector2(1.0, 0.0))
-	walker.set_meta("move_timer", 99.0)
-	walker.set_meta("speech_timer", 99.0)
+	# 다른 모험가(실제 접속자)도 서버 좌표로 부드럽게 보간 이동하며 같은 걷기 모션을 쓴다.
+	var walker = partners["acc_minsu"]
+	var walker_home: Vector2 = town._online_player_data["acc_minsu"]["target_pos"]
+	walker.position = walker_home
 	walker.set_walking(false)
-	check(walker.walk_phase == 0 and walker.walk_visual_offset() == Vector2.ZERO, "Idle roaming adventurer stands in the clean idle pose")
-	var partner_phases: Array = []
-	for i in range(14):
-		town._update_partners(0.04)
-		if not partner_phases.has(walker.walk_phase):
-			partner_phases.append(walker.walk_phase)
-	check(walker.is_walking, "Roaming adventurer is marked walking while wandering")
-	check(partner_phases.has(0) and partner_phases.has(1) and partner_phases.has(2) and partner_phases.has(3), "Roaming adventurer cycles through all walk frames (%s)" % str(partner_phases))
-	check(walker.current_base_texture() == walker.walk_frame_texture(walker.walk_phase), "Roaming adventurer draws its walk frame while moving")
-	walker.set_walking(false)
-	walker.set_meta("move_dir", Vector2.ZERO)
-	walker.set_meta("move_timer", 2.0)
-	walker.set_meta("speech_timer", 30.0)
-	check(walker.walk_phase == 0 and walker.walk_visual_offset() == Vector2.ZERO and walker.walk_tilt_degrees() == 0.0, "Roaming adventurer snaps back to idle when it stops")
+	check(walker.walk_phase == 0 and walker.walk_visual_offset() == Vector2.ZERO, "Idle online player stands in the clean idle pose")
+	var move_target: Vector2 = town._find_walkable_near(walker_home + Vector2(240.0, 0.0))
+	check(move_target != walker_home, "Online player gets a new walkable synced position for the interpolation check (%s → %s)" % [str(walker_home), str(move_target)])
+	var moved_payloads: Array = _online_player_payloads()
+	moved_payloads[0]["x"] = move_target.x
+	moved_payloads[0]["y"] = move_target.y
+	town._apply_online_players(moved_payloads)
+	var online_phases: Array = []
+	for i in range(9):
+		town._update_other_players(0.04)
+		if not online_phases.has(walker.walk_phase):
+			online_phases.append(walker.walk_phase)
+	check(walker.is_walking, "Online player is marked walking while interpolating toward the synced position")
+	check(walker.position != move_target and walker.position.distance_to(walker_home) < walker_home.distance_to(move_target), "Online player moves gradually toward the synced position (interpolated, not teleported) (%s)" % str(walker.position))
+	check(online_phases.has(0) and online_phases.has(1) and online_phases.has(2) and online_phases.has(3), "Online player cycles through all walk frames while moving (%s)" % str(online_phases))
+	check(walker.current_base_texture() == walker.walk_frame_texture(walker.walk_phase), "Online player draws its walk frame while moving")
+	for i in range(30):
+		town._update_other_players(0.1)
+	town._update_other_players(0.1)
+	check(walker.position.distance_to(move_target) <= 1.5, "Online player converges on the synced position (%s vs %s)" % [str(walker.position), str(move_target)])
+	check(not walker.is_walking and walker.walk_phase == 0 and walker.walk_visual_offset() == Vector2.ZERO and walker.walk_tilt_degrees() == 0.0, "Online player snaps back to idle when it arrives")
+	# 원래 서버 좌표로 되돌리고 다음 테스트를 위해 고정한다.
+	town._apply_online_players(_online_player_payloads())
+	_freeze_partners(town)
 	player.position = Vector2(1600.0, 2156.0)
 	await _wait(2)
 
@@ -1230,9 +1300,9 @@ func _run() -> void:
 	check(not npc_shop.is_targeted and not player.is_targeted, "Actors start without a target ring")
 	check(npc_shop.default_target_ring_color() == actor_consts.TARGET_RING_COLOR_NPC, "NPC target ring defaults to warm gold")
 	check(npc_portal.default_target_ring_color() == actor_consts.TARGET_RING_COLOR_PORTAL, "Portal target ring defaults to cyan")
-	check(partners["검성민수"].default_target_ring_color() == actor_consts.TARGET_RING_COLOR_PLAYER, "Other player target ring defaults to sky blue")
+	check(partners["acc_minsu"].default_target_ring_color() == actor_consts.TARGET_RING_COLOR_PLAYER, "Other player target ring defaults to sky blue")
 	check(actor_consts.TARGET_RING_COLOR_NPC.r > actor_consts.TARGET_RING_COLOR_NPC.b and actor_consts.TARGET_RING_COLOR_PORTAL.b > actor_consts.TARGET_RING_COLOR_PORTAL.r and actor_consts.TARGET_RING_COLOR_PLAYER.b > actor_consts.TARGET_RING_COLOR_PLAYER.r and actor_consts.TARGET_RING_COLOR_ENEMY.r > actor_consts.TARGET_RING_COLOR_ENEMY.g, "Target ring colors distinguish NPC / portal / player and reserve red for enemies")
-	check(not player.is_targetable() and npc_shop.is_targetable() and npc_portal.is_targetable() and partners["검성민수"].is_targetable(), "Targetable flags cover NPC/portal/player but not the player themself")
+	check(not player.is_targetable() and npc_shop.is_targetable() and npc_portal.is_targetable() and partners["acc_minsu"].is_targetable(), "Targetable flags cover NPC/portal/player but not the player themself")
 	npc_shop.set_targeted(true, actor_consts.TARGET_RING_COLOR_NPC)
 	check(npc_shop.is_targeted and npc_shop.target_ring_color == actor_consts.TARGET_RING_COLOR_NPC, "set_targeted(true) turns the target ring on with the given color")
 	npc_shop.set_targeted(false, actor_consts.TARGET_RING_COLOR_NPC)
@@ -1245,7 +1315,7 @@ func _run() -> void:
 	var nearest_npc = town.find_nearest_target(player.position, town.npc_actors())
 	check(nearest_npc == npc_exchange, "find_nearest_target picks the nearest NPC from the player position (%s)" % (nearest_npc.nameplate_text() if nearest_npc != null else "<null>"))
 	var nearest_any = town.find_nearest_target(player.position, town.all_town_actors())
-	check(nearest_any == partners["궁수하린"], "find_nearest_target searches NPCs, portals and other players together (%s)" % (nearest_any.nameplate_text() if nearest_any != null else "<null>"))
+	check(nearest_any == partners["acc_harin"], "find_nearest_target searches NPCs, portals and other players together (%s)" % (nearest_any.nameplate_text() if nearest_any != null else "<null>"))
 	check(not town.all_town_actors().has(player), "Player actor is not part of the target candidate list")
 	check(town.find_nearest_target(Vector2(-5000.0, -5000.0), []) == null, "find_nearest_target returns null when no candidates exist")
 
@@ -1290,8 +1360,8 @@ func _run() -> void:
 	check(field_map_check != null and not field_map_check.visible, "FieldMapCloseButton closes the 사냥터 지도")
 
 	# --- 대화하기: 대상 없음 → 가장 가까운 다른 모험가 자동 타겟 + 1:1 거래 메뉴 ---
-	var partner_ring = partners["검성민수"]
-	partner_ring.position = partner_ring.get_meta("home")
+	var partner_ring = partners["acc_minsu"]
+	partner_ring.position = town._online_player_data["acc_minsu"]["target_pos"]
 	_place_player_near_actor(town, partner_ring)
 	await _wait(3)
 	town.clear_target()
@@ -1300,7 +1370,7 @@ func _run() -> void:
 	var ring_player_menu: Control = _find(town, "PlayerMenu")
 	check(town.target_actor() == partner_ring, "대화하기 near another player auto-targets that player")
 	check(partner_ring.is_targeted and partner_ring.target_ring_color == actor_consts.TARGET_RING_COLOR_PLAYER, "Other player target ring uses sky blue")
-	check(ring_player_menu.visible and (_find(town, "PlayerMenuTitle") as Label).text.contains("검성민수"), "In-range 대화하기 on another player opens the 1:1 trade menu")
+	check(ring_player_menu.visible and (_find(town, "PlayerMenuTitle") as Label).text.contains("온라인민수"), "In-range 대화하기 on another player opens the 1:1 trade menu")
 	await _tap_control(_find(town, "PlayerMenuCloseButton"))
 
 	# --- 타겟 버튼: 가까운 순서대로 대상 전환 ---
@@ -1310,11 +1380,11 @@ func _run() -> void:
 	town.clear_target()
 	await _tap_control(target_button)
 	await _wait(1)
-	check(town.target_actor() == partners["궁수하린"] and partners["궁수하린"].is_targeted, "타겟 button selects the nearest target first (%s)" % (town.target_actor().nameplate_text() if town.target_actor() != null else "<null>"))
+	check(town.target_actor() == partners["acc_harin"] and partners["acc_harin"].is_targeted, "타겟 button selects the nearest target first (%s)" % (town.target_actor().nameplate_text() if town.target_actor() != null else "<null>"))
 	await _tap_control(target_button)
 	await _wait(1)
-	check(town.target_actor() == partners["초보영수"], "타겟 button cycles to the next nearest target (%s)" % (town.target_actor().nameplate_text() if town.target_actor() != null else "<null>"))
-	check(not partners["궁수하린"].is_targeted and partners["초보영수"].is_targeted, "Cycling moves the target ring from the old target to the new one")
+	check(town.target_actor() == partners["acc_youngsu"], "타겟 button cycles to the next nearest target (%s)" % (town.target_actor().nameplate_text() if town.target_actor() != null else "<null>"))
+	check(not partners["acc_harin"].is_targeted and partners["acc_youngsu"].is_targeted, "Cycling moves the target ring from the old target to the new one")
 	town.clear_target()
 
 	# --- 대화하기: 사거리 밖 → 안내 문구 + 타겟 링 유지 + 자동 접근, 수동 조이스틱은 즉시 취소 ---
@@ -1325,8 +1395,8 @@ func _run() -> void:
 	await _wait(2)
 	town.set_process(false)  # 자동 접근 중 실제 프레임 시간에 흔들리지 않게 수동으로 _process 를 돌린다.
 	await _tap_control(talk_button)
-	check(town.target_actor() == partners["궁수하린"], "Out-of-range 대화하기 auto-targets the nearest actor before moving")
-	check(partners["궁수하린"].is_targeted, "Out-of-range auto-target keeps the target ring visible")
+	check(town.target_actor() == partners["acc_harin"], "Out-of-range 대화하기 auto-targets the nearest actor before moving")
+	check(partners["acc_harin"].is_targeted, "Out-of-range auto-target keeps the target ring visible")
 	check(town.is_auto_approaching(), "Out-of-range 대화하기 starts auto-approach toward the target")
 	check(action_hint != null and action_hint.visible and action_hint.text.contains("조금 더 가까이 가세요"), "Out-of-range 대화하기 prompts 조금 더 가까이 가세요 (%s)" % (action_hint.text if action_hint != null else "<null>"))
 	check(not (ring_player_menu as Control).visible, "Auto-approach has not opened the menu yet while out of range")
@@ -1337,7 +1407,7 @@ func _run() -> void:
 	town._process(0.1)
 	check(not town.is_auto_approaching() and town.auto_approach_target() == null, "Manual joystick input cancels auto-approach immediately")
 	check(player.position.x > manual_start.x + 20.0 and absf(player.position.y - manual_start.y) <= 0.5, "After cancelling, the player walks in the joystick direction (%s -> %s)" % [str(manual_start), str(player.position)])
-	check(partners["궁수하린"].is_targeted, "Manual movement keeps the target ring on the selected target")
+	check(partners["acc_harin"].is_targeted, "Manual movement keeps the target ring on the selected target")
 	joystick.reset()
 	var stop_manual_pos: Vector2 = player.position
 	town._process(0.1)
@@ -1361,7 +1431,7 @@ func _run() -> void:
 	town.step_player(Vector2.ZERO, 0.016)
 	town.clear_target()
 	await _tap_control(talk_button)
-	check(town.is_auto_approaching() and town.target_actor() == partners["궁수하린"], "Auto-approach begins toward 궁수하린 from the plaza spawn")
+	check(town.is_auto_approaching() and town.target_actor() == partners["acc_harin"], "Auto-approach begins toward 온라인하린 from the plaza spawn")
 	var approached: bool = false
 	for i in range(30):
 		town._process(0.1)
@@ -1369,7 +1439,7 @@ func _run() -> void:
 			approached = true
 			break
 	check(approached, "Auto-approach reaches interaction range and opens the target menu (pos=%s)" % str(player.position))
-	check(town.target_actor() == partners["궁수하린"] and partners["궁수하린"].is_targeted, "Auto-approach keeps the target selected with its ring")
+	check(town.target_actor() == partners["acc_harin"] and partners["acc_harin"].is_targeted, "Auto-approach keeps the target selected with its ring")
 	check(not town.is_auto_approaching(), "Auto-approach stops once it arrives")
 	await _tap_control(_find(town, "PlayerMenuCloseButton"))
 	town.clear_target()
@@ -1429,9 +1499,9 @@ func _run() -> void:
 	await _wait(2)
 
 	# 조이스틱 영역 안에 비친 다른 모험가를 둘째 손가락으로 탭 → 조이스틱이 뺏지 않고 월드 탭으로 넘긴다
-	# (플레이어를 남쪽 광장 (640, 1000) 에 세우면 카메라가 y=960 에서 멈춰 초보영수의 터치 지점이 조이스틱 사각형 안에 들어온다.)
+	# (플레이어를 남쪽 광장 (640, 1000) 에 세우면 카메라가 y=960 에서 멈춰 온라인영수의 터치 지점이 조이스틱 사각형 안에 들어온다.)
 	town.clear_target()
-	var joystick_behind_actor = partners["초보영수"]
+	var joystick_behind_actor = partners["acc_youngsu"]
 	player.position = Vector2(1280.0, 2000.0)
 	check(town.is_walkable(player.position), "Player spot south of the plaza for the joystick-area tap test is walkable")
 	town._update_camera()
@@ -1462,14 +1532,14 @@ func _run() -> void:
 	await _wait(2)
 	_touch_up(1, target_center)
 	await _wait(2)
-	check(town.target_actor() == partners["궁수하린"] and partners["궁수하린"].is_targeted, "Second-finger tap on 타겟 while holding the joystick selects the nearest target (%s)" % (town.target_actor().nameplate_text() if town.target_actor() != null else "<null>"))
+	check(town.target_actor() == partners["acc_harin"] and partners["acc_harin"].is_targeted, "Second-finger tap on 타겟 while holding the joystick selects the nearest target (%s)" % (town.target_actor().nameplate_text() if town.target_actor() != null else "<null>"))
 	check(joystick.active and joystick._touch_index == 0, "Joystick stays active after the second-finger 타겟 tap")
 	_touch_down(1, target_center)
 	await _wait(2)
 	_touch_up(1, target_center)
 	await _wait(2)
-	check(town.target_actor() == partners["초보영수"], "Second-finger 타겟 tap cycles exactly one target (%s)" % (town.target_actor().nameplate_text() if town.target_actor() != null else "<null>"))
-	check(not partners["궁수하린"].is_targeted and partners["초보영수"].is_targeted, "Second-finger 타겟 tap moves the ring once")
+	check(town.target_actor() == partners["acc_youngsu"], "Second-finger 타겟 tap cycles exactly one target (%s)" % (town.target_actor().nameplate_text() if town.target_actor() != null else "<null>"))
+	check(not partners["acc_harin"].is_targeted and partners["acc_youngsu"].is_targeted, "Second-finger 타겟 tap moves the ring once")
 
 	_place_player_near_actor(town, npc_shop)
 	town.clear_target()
@@ -1498,7 +1568,7 @@ func _run() -> void:
 	await _wait(2)
 	_touch_up(1, target_center)
 	await _wait(2)
-	check(town.target_actor() == partners["궁수하린"], "Standalone index-1 tap on 타겟 selects only the first target (no double fire) (%s)" % (town.target_actor().nameplate_text() if town.target_actor() != null else "<null>"))
+	check(town.target_actor() == partners["acc_harin"], "Standalone index-1 tap on 타겟 selects only the first target (no double fire) (%s)" % (town.target_actor().nameplate_text() if town.target_actor() != null else "<null>"))
 	town.clear_target()
 	player.position = Vector2(1600.0, 2156.0)
 	town.set_process(true)
@@ -1602,14 +1672,14 @@ func _run() -> void:
 	# =====================================================================
 	# 11) 다른 모험가 터치 → 메뉴(1:1 거래 신청 · 정보 보기) → 정보 보기
 	# =====================================================================
-	var partner = partners["검성민수"]
+	var partner = partners["acc_minsu"]
 	await _tap_actor(town, partner)
 	var player_menu: Control = _find(town, "PlayerMenu")
 	var player_menu_title: Label = _find(town, "PlayerMenuTitle")
 	var trade_request_button: Button = _find(town, "TradeRequestButton")
 	var info_button: Button = _find(town, "InfoButton")
 	check(player_menu != null and player_menu.visible, "Tapping another player opens the quick player menu")
-	check(player_menu_title != null and player_menu_title.text.contains("검성민수") and player_menu_title.text.contains("워리어"), "Player menu title shows 검성민수 [워리어]")
+	check(player_menu_title != null and player_menu_title.text.contains("온라인민수") and player_menu_title.text.contains("워리어"), "Player menu title shows 온라인민수 [워리어]")
 	check(trade_request_button != null and trade_request_button.text == "1:1 거래 신청", "Player menu has 1:1 거래 신청 button")
 	check(info_button != null and info_button.text == "정보 보기", "Player menu has 정보 보기 button")
 	_check_tappable(trade_request_button, "TradeRequestButton")
@@ -1618,9 +1688,9 @@ func _run() -> void:
 	var info_modal: Control = _find(town, "PlayerInfoModal")
 	var info_body: Label = _find(town, "PlayerInfoBody")
 	check(info_modal != null and info_modal.visible, "정보 보기 opens the player info modal")
-	check(info_body.text.contains("6대 스탯") and info_body.text.contains("STR 15"), "Player info shows 검성민수 stats (%s)" % info_body.text)
+	check(info_body.text.contains("6대 스탯") and info_body.text.contains("STR 15"), "Player info shows 온라인민수 stats (%s)" % info_body.text)
 	var info_title: Label = _find(town, "PlayerInfoTitle")
-	check(info_title != null and info_title.text.contains("검성민수"), "Player info title shows 검성민수")
+	check(info_title != null and info_title.text.contains("온라인민수"), "Player info title shows 온라인민수")
 	await _tap_control(_find(town, "PlayerInfoCloseButton"))
 	check(not info_modal.visible, "PlayerInfoCloseButton closes info modal")
 
@@ -1644,7 +1714,7 @@ func _run() -> void:
 	var lock_button: Button = _find(town, "TradeLockButton")
 	var confirm_button: Button = _find(town, "TradeConfirmButton")
 	check(trade_modal != null and trade_modal.visible, "1:1 거래 신청 opens the trade modal")
-	check(trade_title != null and trade_title.text.contains("1:1 거래") and trade_title.text.contains("검성민수"), "Trade modal title shows 1:1 거래 · 검성민수")
+	check(trade_title != null and trade_title.text.contains("1:1 거래") and trade_title.text.contains("온라인민수"), "Trade modal title shows 1:1 거래 · 온라인민수")
 	check(gold_button != null and gold_button.text == "골드 입력", "Trade modal has 골드 입력 button")
 	check(offer_button != null and offer_button.text.contains("아이템 올리기"), "Trade modal has 아이템 올리기 button")
 	check(lock_button != null and lock_button.text == "잠금(Lock)", "Trade modal has 잠금(Lock) button")
@@ -1689,7 +1759,7 @@ func _run() -> void:
 	check(not confirm_button.disabled, "거래 확정(Confirm) enabled after both sides lock")
 	check(status_label.text.contains("잠금"), "Status label explains both sides are locked")
 
-	var partner_state: Dictionary = gs.partner_state("검성민수")
+	var partner_state: Dictionary = gs.partner_state("온라인민수")
 	var my_gold_before: int = gs.active_gold()
 	var partner_gold_before: int = int(partner_state.get("gold", 0))
 	var my_inventory_before: Array = gs.active_inventory()
@@ -1706,15 +1776,15 @@ func _run() -> void:
 	var trade_result: Dictionary = town.last_trade_result()
 	check(bool(trade_result.get("ok", false)), "GameSession.execute_trade reported success")
 	check(gs.active_gold() == my_gold_before - 1000 + 800, "My gold updated by trade: -1000 +800 (before=%d after=%d)" % [my_gold_before, gs.active_gold()])
-	check(int(gs.partner_state("검성민수").get("gold", 0)) == partner_gold_before + 1000 - 800, "Partner gold updated by trade: +1000 -800 (before=%d after=%d)" % [partner_gold_before, int(gs.partner_state("검성민수").get("gold", 0))])
+	check(int(gs.partner_state("온라인민수").get("gold", 0)) == partner_gold_before + 1000 - 800, "Partner gold updated by trade: +1000 -800 (before=%d after=%d)" % [partner_gold_before, int(gs.partner_state("온라인민수").get("gold", 0))])
 	check(gs.find_item_index(gs.active_inventory(), glove_uid_2) < 0, "Offered 무쇠 장갑 left my bag")
 	check(gs.find_item_index(gs.active_inventory(), steel_uid) >= 0, "Received +3 강철 검 entered my bag")
-	var partner_after: Dictionary = gs.partner_state("검성민수")
+	var partner_after: Dictionary = gs.partner_state("온라인민수")
 	check(gs.find_item_index(partner_after.get("inventory", []), glove_uid_2) >= 0, "Partner received 무쇠 장갑")
 	check(gs.find_item_index(partner_after.get("inventory", []), steel_uid) < 0, "Partner's +3 강철 검 left their bag")
 	var expected_gold_text: String = "%s G" % town._format_gold(gs.active_gold())
 	check(gold_label.text.contains(expected_gold_text), "HUD gold counter reflects trade result (%s vs %s)" % [gold_label.text, expected_gold_text])
-	check(chat_log.text.contains("1:1 거래 완료") and chat_log.text.contains("검성민수"), "Chat log records the completed 1:1 trade")
+	check(chat_log.text.contains("1:1 거래 완료") and chat_log.text.contains("온라인민수"), "Chat log records the completed 1:1 trade")
 	check(partner.has_bubble() and partner.bubble_text().contains("거래"), "Partner speech bubble thanks after the trade (%s)" % partner.bubble_text())
 
 	# 거래 후 가방/장비 모달에도 반영되는지
@@ -1742,6 +1812,15 @@ func _run() -> void:
 	check((_find(town, "BagGoldLabel") as Label).text.contains(expected_gold_text), "Bag tab gold reflects the trade")
 	await _tap_control(menu_close_button)
 	check(not menu_modal.visible, "Menu modal closes again")
+
+	# 프레즌스에서 사라진 플레이어는 마을에서 내려진다(액터 제거 · 거래 프로필 해제 · 타겟 해제).
+	var leaving_actor = partners["acc_harin"]
+	town._set_target(leaving_actor)
+	town._apply_online_players([])
+	check(town.other_players().size() == 0, "Empty presence list removes all real online players from Town")
+	check(town.all_town_actors().size() == 4, "Only the 4 town NPCs remain after the real players leave (got %d)" % town.all_town_actors().size())
+	check(town.target_actor() == null, "Removing the targeted online player clears the target")
+	check(gs.partner_state("온라인민수").is_empty() and gs.partner_state("온라인하린").is_empty(), "Departed players' trade profiles are unregistered")
 
 	# =====================================================================
 	# 13) ⚙️ 안내·설정 탭의 [← 캐릭터 선택창으로] → Main 화면으로 복귀
@@ -1856,6 +1935,7 @@ func _run() -> void:
 		if town_actor.is_rival or town_actor.is_enemy or town_actor.is_monster:
 			town_enemy_actors += 1
 	check(town_enemy_actors == 0, "Town is a safe zone: no PK rival/enemy actors spawn in the plaza (%d)" % town_enemy_actors)
+	check(pk_town.other_players().size() == 0, "Fresh Town with no presence shows 0 other players (no fake AI bots)")
 	check(not pk_town.has_method("_attack_rival") and pk_town.talk_button() != null, "Town has no PK attack action — only talk/trade")
 
 	# PK 킬 → 빨간 닉네임 · 남은 시간 카운트다운

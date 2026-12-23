@@ -2,24 +2,37 @@ extends Node
 
 ## KINGrpg 클라우드 저장 도우미.
 ## - Supabase PostgREST RPC(kingrpg_login_or_register / kingrpg_save_data) 호출
+## - 온라인 접속자(presence) 동기화 — kingrpg_upsert_presence / kingrpg_get_online_players / kingrpg_remove_presence
+##   (SQL 미설치 시 404 를 조용히 무시하고 아무 것도 표시하지 않는다 — 가짜 봇 없음)
 ## - 마지막 로그인 아이디(user://kingrpg_prefs.json)와 로컬 백업(user://kingrpg_local_cache.json) 관리
 ## - 비밀번호 원문은 저장하지 않고 SHA-256 해시만 메모리/로컬 백업에 보관한다.
 
 signal login_finished(result: Dictionary)
 signal save_finished(result: Dictionary)
 signal status_changed(status: String)
+## 같은 map_id 에 접속 중인 다른 실제 플레이어 목록을 받았다.
+signal online_players_fetched(map_id: String, players: Array)
 
 const SUPABASE_URL := "https://stuhbsmzusivrbbqowzp.supabase.co"
 const SUPABASE_PUBLISHABLE_KEY := "sb_publishable_cFkQ1-TEASOnQROXpdeQnw_4zsIhYS8"
 const RPC_LOGIN := "kingrpg_login_or_register"
 const RPC_SAVE := "kingrpg_save_data"
+const RPC_UPSERT_PRESENCE := "kingrpg_upsert_presence"
+const RPC_GET_ONLINE_PLAYERS := "kingrpg_get_online_players"
+const RPC_REMOVE_PRESENCE := "kingrpg_remove_presence"
 const PREF_PATH := "user://kingrpg_prefs.json"
 const CACHE_PATH := "user://kingrpg_local_cache.json"
 const RETRY_DELAYS := [5.0, 15.0, 30.0]
+## presence 업서트 최소 간격(초) — 이동 중엔 이 간격으로, 맵 변경·채팅은 force 로 즉시 보낸다.
+const PRESENCE_THROTTLE_SECONDS := 1.2
+## 서버가 접속 중으로 간주하는 유효 시간(초) — kingrpg_get_online_players SQL 과 같은 값.
+const PRESENCE_ONLINE_WINDOW_SECONDS := 15.0
 
 var rpc_mock: Callable = Callable()
 var prefs_path: String = PREF_PATH
 var cache_path: String = CACHE_PATH
+## 테스트에서 짧게 바꿔 쓰기 위한 presence 스로틀 간격(초).
+var presence_throttle_seconds: float = PRESENCE_THROTTLE_SECONDS
 
 var _http: HTTPRequest = null
 var _retry_timer: Timer = null
@@ -31,6 +44,23 @@ var _login_token: int = 0
 var _retry_payload: Dictionary = {}
 var _retry_count: int = 0
 var _last_status: String = "idle"
+
+# --- 온라인 접속자(presence) 상태 ---
+var _presence_http: HTTPRequest = null
+var _presence_remove_http: HTTPRequest = null
+var _presence_fetch_http: HTTPRequest = null
+var _presence_throttle_timer: Timer = null
+var _presence_account_id: String = ""
+var _presence_pending_body: Dictionary = {}
+var _presence_pending_force: bool = false
+var _presence_last_sent_ms: int = -9
+var _presence_in_flight: bool = false
+var _presence_fetch_in_flight: bool = false
+var _presence_fetch_map_id: String = ""
+## Supabase 에 presence RPC 가 설치되어 있는지 — 404(PGRST202)면 false 로 두고 조용히 멈춘다.
+var _presence_available: bool = true
+var _presence_upsert_calls: int = 0
+var _presence_fetch_calls: int = 0
 
 
 func _ready() -> void:
@@ -45,6 +75,25 @@ func _ready() -> void:
 	_retry_timer.one_shot = true
 	add_child(_retry_timer)
 	_retry_timer.timeout.connect(_on_retry_timeout)
+
+	_presence_http = _make_aux_http("PresenceHttpRequest", 10.0, _on_presence_upsert_completed)
+	_presence_remove_http = _make_aux_http("PresenceRemoveHttpRequest", 10.0, _on_presence_remove_completed)
+	_presence_fetch_http = _make_aux_http("PresenceFetchHttpRequest", 10.0, _on_presence_fetch_completed)
+
+	_presence_throttle_timer = Timer.new()
+	_presence_throttle_timer.name = "PresenceThrottleTimer"
+	_presence_throttle_timer.one_shot = true
+	add_child(_presence_throttle_timer)
+	_presence_throttle_timer.timeout.connect(_on_presence_throttle_timeout)
+
+
+func _make_aux_http(node_name: String, timeout: float, on_completed: Callable) -> HTTPRequest:
+	var http := HTTPRequest.new()
+	http.name = node_name
+	http.timeout = timeout
+	add_child(http)
+	http.request_completed.connect(on_completed)
+	return http
 
 
 ## ---------------------------------------------------------------------------
@@ -117,7 +166,11 @@ func request_save(account_id: String, pass_hash: String, data: Dictionary) -> bo
 ## HTTP / mock 처리
 ## ---------------------------------------------------------------------------
 func _send_rpc(rpc_name: String, body: Dictionary) -> int:
-	if _http == null:
+	return _send_rpc_on(_http, rpc_name, body)
+
+
+func _send_rpc_on(http: HTTPRequest, rpc_name: String, body: Dictionary) -> int:
+	if http == null:
 		return ERR_UNCONFIGURED
 	var headers := PackedStringArray([
 		"apikey: " + SUPABASE_PUBLISHABLE_KEY,
@@ -125,7 +178,7 @@ func _send_rpc(rpc_name: String, body: Dictionary) -> int:
 		"Content-Type: application/json",
 	])
 	var url: String = SUPABASE_URL + "/rest/v1/rpc/" + rpc_name
-	return _http.request(url, headers, HTTPClient.METHOD_POST, JSON.stringify(body))
+	return http.request(url, headers, HTTPClient.METHOD_POST, JSON.stringify(body))
 
 
 func _start_save(payload: Dictionary) -> void:
@@ -313,6 +366,209 @@ func _set_status(status: String) -> void:
 		return
 	_last_status = status
 	status_changed.emit(status)
+
+
+## ---------------------------------------------------------------------------
+## 온라인 접속자(presence) 동기화 — 실제 접속 중인 플레이어만 표시
+## ---------------------------------------------------------------------------
+## 내 접속 위치/캐릭터를 서버에 올린다. 비동기(HTTPRequest) · 기본 1.2초 스로틀.
+## force=true(맵 변경 · 채팅)면 간격과 상관없이 바로 보낸다.
+func upsert_online_presence(account_id: String, char_data: Dictionary, map_id: String, pos: Vector2, pk_status: String, force: bool = false) -> void:
+	if account_id.strip_edges() == "":
+		return
+	_presence_account_id = account_id
+	var body: Dictionary = {
+		"p_account": account_id,
+		"p_char_data": char_data.duplicate(true),
+		"p_map_id": map_id,
+		"p_pos_x": pos.x,
+		"p_pos_y": pos.y,
+		"p_pk_status": pk_status,
+	}
+	_presence_pending_body = body
+	if force:
+		_presence_pending_force = true
+	if not _presence_available:
+		_presence_pending_body = {}
+		return
+	var now_ms: int = Time.get_ticks_msec()
+	var elapsed: float = float(now_ms - _presence_last_sent_ms) / 1000.0
+	var due: bool = _presence_last_sent_ms < 0 or force or elapsed >= presence_throttle_seconds
+	if due and not _presence_in_flight:
+		_start_presence_upsert_request()
+		return
+	if _presence_in_flight:
+		# 응답이 오면 그때 최신 대기 본문을 이어서 보낸다.
+		return
+	var remaining: float = maxf(presence_throttle_seconds - elapsed, 0.01)
+	if _presence_throttle_timer != null:
+		_presence_throttle_timer.start(remaining)
+
+
+func _start_presence_upsert_request() -> void:
+	if _presence_pending_body.is_empty():
+		return
+	var body: Dictionary = _presence_pending_body
+	_presence_pending_body = {}
+	_presence_pending_force = false
+	_presence_last_sent_ms = Time.get_ticks_msec()
+	_presence_upsert_calls += 1
+	if rpc_mock.is_valid():
+		rpc_mock.call(RPC_UPSERT_PRESENCE, body.duplicate(true))
+		return
+	_presence_in_flight = true
+	var err: int = _send_rpc_on(_presence_http, RPC_UPSERT_PRESENCE, body)
+	if err != OK:
+		_presence_in_flight = false
+
+
+func _on_presence_upsert_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	_presence_in_flight = false
+	if result == HTTPRequest.RESULT_SUCCESS and _is_missing_presence_rpc(response_code, body):
+		# Supabase 에 SQL 이 아직 설치되지 않음 — 오류 팝업/로그 없이 조용히 끈다.
+		_presence_available = false
+		_presence_pending_body = {}
+		return
+	if result == HTTPRequest.RESULT_SUCCESS and response_code >= 200 and response_code < 300:
+		_flush_pending_presence()
+		return
+	# 네트워크 오류 · 기타 실패는 조용히 무시하고 다음 간격에 다시 시도한다.
+	_flush_pending_presence()
+
+
+func _on_presence_throttle_timeout() -> void:
+	_flush_pending_presence()
+
+
+func _flush_pending_presence() -> void:
+	if _presence_pending_body.is_empty() or _presence_in_flight or not _presence_available:
+		return
+	var elapsed: float = float(Time.get_ticks_msec() - _presence_last_sent_ms) / 1000.0
+	if _presence_pending_force or _presence_last_sent_ms < 0 or elapsed >= presence_throttle_seconds:
+		_start_presence_upsert_request()
+	elif _presence_throttle_timer != null:
+		_presence_throttle_timer.start(maxf(presence_throttle_seconds - elapsed, 0.01))
+
+
+## 같은 map_id 에 접속 중인 다른 실제 플레이어를 가져온다(서버가 15초 이내 + 자기 자신 제외로 거른다).
+## 결과는 online_players_fetched(map_id, players) 시그널로 전달된다.
+func fetch_online_players(map_id: String) -> void:
+	if map_id == "" or not _presence_available or _presence_fetch_in_flight:
+		return
+	var body: Dictionary = {
+		"p_map_id": map_id,
+		"p_account": _presence_account_id,
+	}
+	_presence_fetch_calls += 1
+	if rpc_mock.is_valid():
+		var raw = rpc_mock.call(RPC_GET_ONLINE_PLAYERS, body.duplicate(true))
+		call_deferred("_emit_online_players_fetched", map_id, _normalize_presence_rows(raw))
+		return
+	_presence_fetch_in_flight = true
+	_presence_fetch_map_id = map_id
+	var err: int = _send_rpc_on(_presence_fetch_http, RPC_GET_ONLINE_PLAYERS, body)
+	if err != OK:
+		_presence_fetch_in_flight = false
+		_presence_fetch_map_id = ""
+
+
+func _on_presence_fetch_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	_presence_fetch_in_flight = false
+	if result != HTTPRequest.RESULT_SUCCESS:
+		return
+	if _is_missing_presence_rpc(response_code, body):
+		_presence_available = false
+		return
+	if response_code < 200 or response_code >= 300:
+		return
+	var parsed = JSON.parse_string(body.get_string_from_utf8())
+	# 요청 시점의 map_id 는 HTTPRequest bind 대신 저장해 둔 값을 쓴다.
+	var map_id: String = _presence_fetch_map_id
+	_presence_fetch_map_id = ""
+	if map_id == "":
+		return
+	online_players_fetched.emit(map_id, _normalize_presence_rows(parsed))
+
+
+func _emit_online_players_fetched(map_id: String, players: Array) -> void:
+	online_players_fetched.emit(map_id, players)
+
+
+## 로그아웃 · 앱 종료 시 내 presence 행을 지운다(비동기 fire-and-forget).
+func remove_online_presence(account_id: String) -> void:
+	if account_id.strip_edges() == "":
+		return
+	_presence_pending_body = {}
+	_presence_pending_force = false
+	if _presence_throttle_timer != null:
+		_presence_throttle_timer.stop()
+	var body: Dictionary = {"p_account": account_id}
+	if rpc_mock.is_valid():
+		rpc_mock.call(RPC_REMOVE_PRESENCE, body.duplicate(true))
+		return
+	if not _presence_available:
+		return
+	_send_rpc_on(_presence_remove_http, RPC_REMOVE_PRESENCE, body)
+
+
+func _on_presence_remove_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	if result == HTTPRequest.RESULT_SUCCESS and _is_missing_presence_rpc(response_code, body):
+		_presence_available = false
+
+
+func _is_missing_presence_rpc(response_code: int, body: PackedByteArray) -> bool:
+	if response_code == 404:
+		return true
+	if response_code == 400:
+		var text: String = body.get_string_from_utf8()
+		return text.contains("PGRST202") or text.contains("Could not find the function")
+	return false
+
+
+## Supabase 가 돌려준 행(또는 mock 결과)을 클라/테스트 공용 평탄한 플레이어 사전 목록으로 정규화한다.
+func _normalize_presence_rows(raw) -> Array:
+	var rows = raw
+	if typeof(rows) == TYPE_STRING:
+		rows = JSON.parse_string(rows)
+	if typeof(rows) == TYPE_DICTIONARY:
+		var dict_rows: Dictionary = rows
+		if typeof(dict_rows.get("players", null)) == TYPE_ARRAY:
+			rows = dict_rows["players"]
+		else:
+			return []
+	if typeof(rows) != TYPE_ARRAY:
+		return []
+	var out: Array = []
+	for row in rows:
+		if typeof(row) != TYPE_DICTIONARY:
+			continue
+		var entry: Dictionary = row
+		var account_id: String = str(entry.get("account_id", entry.get("p_account", ""))).strip_edges()
+		if account_id == "":
+			continue
+		var char_data = entry.get("char_data", {})
+		if typeof(char_data) == TYPE_STRING:
+			char_data = JSON.parse_string(char_data)
+		if typeof(char_data) != TYPE_DICTIONARY:
+			char_data = {}
+		var cd: Dictionary = char_data
+		var name: String = str(cd.get("name", entry.get("name", ""))).strip_edges()
+		if name == "":
+			continue
+		out.append({
+			"account_id": account_id,
+			"name": name,
+			"class": str(cd.get("class", entry.get("class", ""))),
+			"gender": str(cd.get("gender", entry.get("gender", "male"))),
+			"hair_style": str(cd.get("hair_style", entry.get("hair_style", ""))),
+			"hair_color": str(cd.get("hair_color", entry.get("hair_color", ""))),
+			"level": int(cd.get("level", entry.get("level", 1))),
+			"pk_status": str(entry.get("pk_status", cd.get("pk_status", "normal"))),
+			"x": float(entry.get("pos_x", entry.get("x", 0.0))),
+			"y": float(entry.get("pos_y", entry.get("y", 0.0))),
+			"map_id": str(entry.get("map_id", "")),
+		})
+	return out
 
 
 ## ---------------------------------------------------------------------------

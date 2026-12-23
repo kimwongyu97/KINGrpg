@@ -104,6 +104,11 @@ var npc_kind: String = ""
 var is_npc: bool = false
 var is_portal: bool = false
 var is_player: bool = false
+## 서버 프레즌스로 동기화된 실제 접속자(다른 유저)인지.
+var is_online_player: bool = false
+## 실제 접속자의 계정 식별자 · 레벨.
+var remote_account_id: String = ""
+var online_level: int = 1
 var npc_title: String = ""
 
 var is_enemy: bool = false
@@ -226,10 +231,13 @@ func configure_as_rival(data: Dictionary, level: int, max_hp: int, raw_atk: int,
 	is_enemy = true
 	is_monster = false
 	is_player = false
+	is_online_player = false
 	is_npc = false
 	is_portal = false
 	npc_kind = ""
 	npc_title = ""
+	remote_account_id = str(data.get("account_id", ""))
+	online_level = maxi(level, 1)
 	rival_level = maxi(level, 1)
 	rival_max_hp = maxi(max_hp, 1)
 	rival_hp = rival_max_hp
@@ -245,6 +253,28 @@ func configure_as_rival(data: Dictionary, level: int, max_hp: int, raw_atk: int,
 	queue_redraw()
 
 
+## 실제 접속자 라이벌(원격 플레이어)의 외형 · 이름표 · 레벨/스탯을 갱신한다.
+## 현재 HP 비율 · 어그로 · 사망 상태는 유지한다 (프레즌스 갱신 때마다 HP가 초기화되지 않게).
+func update_remote_rival(data: Dictionary, level: int, max_hp: int, raw_atk: int, defense: float) -> void:
+	if not is_rival:
+		return
+	set_character_data(data)
+	remote_account_id = str(data.get("account_id", remote_account_id))
+	online_level = maxi(level, 1)
+	rival_level = maxi(level, 1)
+	var new_max: int = maxi(max_hp, 1)
+	if new_max != rival_max_hp:
+		if rival_state == "alive":
+			var ratio: float = float(rival_hp) / float(maxi(rival_max_hp, 1))
+			rival_max_hp = new_max
+			rival_hp = clampi(int(round(float(new_max) * ratio)), 1, new_max)
+		else:
+			rival_max_hp = new_max
+	rival_raw_atk = maxi(raw_atk, 1)
+	rival_defense = maxf(defense, 0.0)
+	queue_redraw()
+
+
 func rival_is_alive() -> bool:
 	return is_rival and rival_state == "alive"
 
@@ -253,6 +283,9 @@ func configure_as_npc(kind: String, title: String, data: Dictionary = {}) -> voi
 	set_character_data(data)
 	is_npc = true
 	is_player = false
+	is_online_player = false
+	is_rival = false
+	is_enemy = false
 	npc_kind = kind
 	npc_title = title
 	actor_name = title
@@ -260,12 +293,19 @@ func configure_as_npc(kind: String, title: String, data: Dictionary = {}) -> voi
 	queue_redraw()
 
 
-func configure_as_partner(data: Dictionary) -> void:
+## 실제 접속자(프레즌스로 동기화된 다른 유저)로 설정 — 캐릭터 스프라이트 · 닉네임/직업 이름표.
+## 실제 닉네임 · 직업 · 성별 · 헤어 · 레벨 · PK 상태(빨강/갈색 닉네임)를 그대로 반영한다.
+func configure_as_online_player(data: Dictionary) -> void:
 	set_character_data(data)
 	is_npc = false
 	is_player = false
 	is_portal = false
 	is_enemy = false
+	is_rival = false
+	is_monster = false
+	is_online_player = true
+	remote_account_id = str(data.get("account_id", ""))
+	online_level = maxi(1, int(data.get("level", 1)))
 	npc_kind = ""
 	npc_title = ""
 	queue_redraw()

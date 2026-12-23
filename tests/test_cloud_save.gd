@@ -40,6 +40,10 @@ func _wait(frames: int = 2) -> void:
 		await process_frame
 
 
+func _wait_seconds(sec: float) -> void:
+	await create_timer(sec).timeout
+
+
 func _find(node: Node, target_name: String) -> Node:
 	return node.find_child(target_name, true, false)
 
@@ -528,16 +532,23 @@ func _run() -> void:
 	await _wait(3)
 	check((mock_state["save_calls"] as Array).size() == 3, "buy_item auto-triggers cloud save")
 
-	gs.partner_state("검성민수")
-	var partner_inv: Array = gs.partner_state("검성민수").get("inventory", [])
+	# 1:1 거래는 실제 접속자 프레즌스로 등록된 프로필만 상대로 열린다(가짜 AI 모험가 없음).
+	check(gs.partner_state("검성민수").is_empty(), "No simulated AI partner exists without presence (검성민수 is gone)")
+	gs.register_online_player({
+		"account_id": "friend01", "name": "접속친구", "class": "warrior", "gender": "male",
+		"hair_style": "short_cut", "hair_color": "brown", "level": 7, "pk_status": "normal",
+		"gold": 800, "items": [{"id": "steel_sword", "count": 1}],
+	})
+	var partner_inv: Array = gs.partner_state("접속친구").get("inventory", [])
 	var partner_steel_uid: int = -1
 	for item in partner_inv:
 		if str(item.get("id", "")) == "steel_sword":
 			partner_steel_uid = int(item.get("uid", -1))
-	check(partner_steel_uid > 0 and bool(gs.execute_trade("검성민수", 100, [], 0, [partner_steel_uid]).get("ok", false)), "cloud mode trade executed")
+	check(partner_steel_uid > 0 and bool(gs.execute_trade("접속친구", 100, [], 0, [partner_steel_uid]).get("ok", false)), "cloud mode trade executed with a real online player profile")
 	await _wait(3)
 	check((mock_state["save_calls"] as Array).size() == 4, "execute_trade auto-triggers cloud save")
 	check(gs.cloud_status_text().contains("저장됨"), "Cloud status is 저장됨 after all auto saves")
+	gs.unregister_online_player("접속친구")
 
 	# =====================================================================
 	# 6) Town HUD — 계정 배지 · 클라우드 저장 상태 표시
@@ -583,6 +594,77 @@ func _run() -> void:
 	check(not cloud.should_auto_login(), "should_auto_login() is false after logout")
 	await _wait(6)
 	check(current_scene != null and current_scene.name == "Title" and not (current_scene.get_node("%AutoLogin") as Control).visible, "Title after logout does not auto-login again")
+
+	# =====================================================================
+	# 8) 온라인 접속자(presence) RPC — 업서트 · 스로틀 · 조회 정규화 · 제거
+	# =====================================================================
+	gs.reset_session(gs.MODE_GUEST)
+	var presence_state: Dictionary = {
+		"upserts": [],
+		"fetches": [],
+		"removes": [],
+		"rows": [
+			{"account_id": "friend01", "map_id": "town", "pos_x": 111.0, "pos_y": 222.0, "pk_status": "red",
+			 "char_data": {"name": "접속친구", "class": "ranger", "gender": "female", "hair_style": "ponytail", "hair_color": "black", "level": 9}},
+			{"account_id": "friend02", "map_id": "town", "pos_x": 333.5, "pos_y": 444.0, "pk_status": "normal",
+			 "char_data": "{\"name\":\"다른친구\",\"class\":\"mage\",\"gender\":\"female\",\"hair_style\":\"wave\",\"hair_color\":\"white\",\"level\":4}"},
+			{"account_id": "", "name": "잘못된행"},
+		],
+	}
+	cloud.rpc_mock = func(rpc_name, body):
+		if rpc_name == "kingrpg_upsert_presence":
+			presence_state["upserts"].append(body.duplicate(true))
+			return {}
+		if rpc_name == "kingrpg_get_online_players":
+			presence_state["fetches"].append(body.duplicate(true))
+			return (presence_state["rows"] as Array).duplicate(true)
+		if rpc_name == "kingrpg_remove_presence":
+			presence_state["removes"].append(body.duplicate(true))
+			return {}
+		return {}
+	cloud.presence_throttle_seconds = 0.05
+	cloud.upsert_online_presence("wongyu", {"name": "원규", "class": "warrior", "gender": "male", "hair_style": "short_cut", "hair_color": "brown", "level": 12}, "town", Vector2(1600.5, 2156.0), "red", true)
+	var upserts: Array = presence_state["upserts"]
+	check(upserts.size() == 1, "Force presence upsert is sent immediately (got %d)" % upserts.size())
+	if upserts.size() > 0:
+		var up_body: Dictionary = upserts[0]
+		check(str(up_body.get("p_account", "")) == "wongyu" and str(up_body.get("p_map_id", "")) == "town", "Presence upsert sends account + map id (p_account/p_map_id)")
+		check(is_equal_approx(float(up_body.get("p_pos_x", -1.0)), 1600.5) and is_equal_approx(float(up_body.get("p_pos_y", -1.0)), 2156.0), "Presence upsert sends world position (%.1f, %.1f)" % [float(up_body.get("p_pos_x", 0.0)), float(up_body.get("p_pos_y", 0.0))])
+		check(str(up_body.get("p_pk_status", "")) == "red", "Presence upsert sends pk_status")
+		var up_char: Dictionary = up_body.get("p_char_data", {})
+		check(str(up_char.get("name", "")) == "원규" and str(up_char.get("class", "")) == "warrior" and int(up_char.get("level", 0)) == 12, "Presence upsert sends char_data (name/class/level)")
+	cloud.upsert_online_presence("wongyu", {"name": "원규", "class": "warrior", "level": 12}, "town", Vector2(1610.0, 2156.0), "red")
+	check(presence_state["upserts"].size() == 1, "Repeated presence upsert inside the throttle window is queued, not sent")
+	await _wait_seconds(0.2)
+	var upserts_after: Array = presence_state["upserts"]
+	check(upserts_after.size() == 2 and is_equal_approx(float(upserts_after[1].get("p_pos_x", 0.0)), 1610.0), "Queued presence upsert flushes after the throttle window (count %d)" % upserts_after.size())
+	var fetched_signals: Array = []
+	var on_fetched = func(map_id, players):
+		fetched_signals.append({"map_id": map_id, "players": players})
+	cloud.online_players_fetched.connect(on_fetched)
+	cloud.fetch_online_players("town")
+	await _wait(3)
+	cloud.online_players_fetched.disconnect(on_fetched)
+	check((presence_state["fetches"] as Array).size() == 1, "fetch_online_players calls kingrpg_get_online_players")
+	if (presence_state["fetches"] as Array).size() > 0:
+		var fetch_body: Dictionary = presence_state["fetches"][0]
+		check(str(fetch_body.get("p_map_id", "")) == "town" and str(fetch_body.get("p_account", "")) == "wongyu", "Online players fetch sends map id and self account (to exclude self)")
+	check(fetched_signals.size() == 1 and str(fetched_signals[0].get("map_id", "")) == "town", "fetch_online_players emits online_players_fetched(map_id, players)")
+	if fetched_signals.size() > 0:
+		var players: Array = fetched_signals[0].get("players", [])
+		check(players.size() == 2, "Presence rows normalize to 2 valid players (invalid row dropped) (got %d)" % players.size())
+		if players.size() >= 2:
+			var p0: Dictionary = players[0]
+			check(str(p0.get("account_id", "")) == "friend01" and str(p0.get("name", "")) == "접속친구", "Normalized player keeps account id + real nickname")
+			check(str(p0.get("class", "")) == "ranger" and str(p0.get("gender", "")) == "female" and str(p0.get("hair_style", "")) == "ponytail" and str(p0.get("hair_color", "")) == "black" and int(p0.get("level", 0)) == 9, "Normalized player keeps class/gender/hair/level from char_data")
+			check(str(p0.get("pk_status", "")) == "red" and is_equal_approx(float(p0.get("x", -1.0)), 111.0) and is_equal_approx(float(p0.get("y", -1.0)), 222.0), "Normalized player keeps pk_status and position (%.1f, %.1f)" % [float(p0.get("x", 0.0)), float(p0.get("y", 0.0))])
+			var p1: Dictionary = players[1]
+			check(str(p1.get("name", "")) == "다른친구" and str(p1.get("class", "")) == "mage" and int(p1.get("level", 0)) == 4 and str(p1.get("pk_status", "")) == "normal", "JSON-string char_data also normalizes (다른친구 mage Lv.4)")
+	cloud.remove_online_presence("wongyu")
+	var removes: Array = presence_state["removes"]
+	check(removes.size() == 1 and str(removes[0].get("p_account", "")) == "wongyu", "remove_online_presence calls kingrpg_remove_presence with the account")
+	cloud.presence_throttle_seconds = cloud.PRESENCE_THROTTLE_SECONDS
+	check(is_equal_approx(cloud.PRESENCE_THROTTLE_SECONDS, 1.2) and is_equal_approx(cloud.PRESENCE_ONLINE_WINDOW_SECONDS, 15.0), "Presence throttle is ~1.2s and the online window is 15s")
 
 	# 정리
 	gs.reset_session(gs.MODE_GUEST)

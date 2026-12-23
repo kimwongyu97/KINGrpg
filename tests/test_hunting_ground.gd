@@ -279,6 +279,35 @@ func _expected_pk_damage(gs: Node, hunting: Node, rival: Node, seed_value: int) 
 	return {"damage": gs.calculate_pk_damage(raw, rival.rival_defense), "raw": raw, "crit": is_crit}
 
 
+## 실제 접속자(프레즌스) 라이벌 페이로드 — 테스트 주입용.
+func _remote_rival_payload(account_id: String, nickname: String, class_id: String, gender: String, hair_style: String, hair_color: String, level: int, pk_status: String, pos: Vector2) -> Dictionary:
+	return {
+		"account_id": account_id, "name": nickname, "class": class_id, "gender": gender,
+		"hair_style": hair_style, "hair_color": hair_color, "level": level, "pk_status": pk_status,
+		"x": pos.x, "y": pos.y,
+	}
+
+
+## 원격 라이벌을 지정 위치로 순간이동(테스트 결정성) — 프레즌스 목표 좌표도 함께 바꾼다.
+func _place_remote_rival(hunting: Node, account_id: String, pos: Vector2) -> Node:
+	var actual: Vector2 = hunting._find_nearest_walkable(pos.round())
+	var data: Dictionary = hunting._online_player_data.get(account_id, {})
+	if not data.is_empty():
+		data["x"] = actual.x
+		data["y"] = actual.y
+		data["target_pos"] = actual
+		hunting._online_player_data[account_id] = data
+	var rival: Node = hunting._find_rival_by_account(account_id)
+	if rival != null:
+		rival.position = actual
+		rival.rival_home = actual
+		rival.rival_knock = Vector2.ZERO
+		rival.rival_move_dir = Vector2.ZERO
+		rival.rival_move_timer = 999.0
+		rival.set_walking(false)
+	return rival
+
+
 func _alpha_mask_64(sprite_path: String) -> Dictionary:
 	var tex = load(sprite_path)
 	if tex == null:
@@ -2195,7 +2224,7 @@ func _run() -> void:
 	check(gs.calculate_pk_damage(50.0, 10.0) == 4 and gs.calculate_pk_damage(50.0, 999.0) == 1, "PK defense is reduced on the same 10%% scale and never zeroes the hit (raw 50 · def 10 → 4)")
 	check(gs.active_pk_status() == "normal" and is_equal_approx(gs.hunting_exp_multiplier(), 1.0) and gs.pk_penalty_percent() == 0 and gs.pk_status_text() == "", "PK starts normal: ×1.0 monster EXP · no penalty HUD text")
 
-	# 17-b) 마을은 안전 지대 — 사냥터에만 라이벌 모험가가 산다
+	# 17-b) 가짜 AI 라이벌 0명 · 마을 안전 지대 · 프레즌스(_apply_online_players)로 들어온 실제 접속자만 라이벌로 표시
 	if current_scene != null:
 		current_scene.queue_free()
 		current_scene = null
@@ -2210,6 +2239,8 @@ func _run() -> void:
 		if town_actor.is_rival or town_actor.is_enemy or town_actor.is_monster:
 			safe_town_enemies += 1
 	check(safe_town_enemies == 0, "Town is a safe zone — no rival/monster PK actors spawn in the plaza (%d)" % safe_town_enemies)
+	check(safe_town.other_players().size() == 0, "Town (no presence) shows 0 fake AI adventurers too (%d)" % safe_town.other_players().size())
+	check(not safe_town.get_script().get_script_constant_map().has("PARTNER_DEFS") and not gs.get_script().get_script_constant_map().has("SIM_PLAYERS"), "Fake AI adventurer tables (PARTNER_DEFS/SIM_PLAYERS) are removed")
 	check(safe_town.talk_button() != null and not safe_town.has_method("_attack_rival"), "Town has no PK attack action — only talk/trade")
 	safe_town.queue_free()
 	current_scene = null
@@ -2217,46 +2248,100 @@ func _run() -> void:
 
 	var pk: Node = await _open_hunting_fresh(gs, 1)
 	pk.set_process(false)
-	var rivals: Array = pk.rival_actors()
-	check(rivals.size() == 3, "Hunting zone 1 spawns 3 rival adventurers (2–3 per zone) (got %d)" % rivals.size())
-	var rivals_ok: bool = true
-	var rival_names: Array = []
-	for r in rivals:
-		var rival = r
-		rival_names.append(rival.actor_name)
-		if not (rival.is_rival and rival.is_enemy and not rival.is_monster and not rival.is_player and rival.rival_is_alive()):
-			rivals_ok = false
-		if not (rival.rival_level == 5 and rival.rival_max_hp == pk.rival_max_hp_for(5) and rival.rival_hp == rival.rival_max_hp and rival.rival_raw_atk == pk.rival_raw_atk_for(5)):
-			rivals_ok = false
-		if not (rival.base_sprite_name().begins_with("base_") and rival.hair_texture() != null and rival.nameplate_text() == rival.actor_name and rival.roleplate_text().contains("Lv.5")):
-			rivals_ok = false
-		if not pk.is_walkable(rival.position):
-			rivals_ok = false
-	check(rivals_ok, "Rivals render with TownActor character sprites · Lv.5 nameplate · HP · walkable spawn")
-	check(rival_names == ["검성민수", "궁수하린", "법사도니"], "Rival roster is 검성민수 · 궁수하린 · 법사도니 (%s)" % str(rival_names))
-	check(rivals[0].default_target_ring_color() == Color(1.0, 0.45, 0.16, 1.0) and rivals[0].target_ring_accent_color() == Color(1.0, 0.8, 0.42, 1.0), "Rival target ring uses the orange-red PK color")
-	check(pk.rival_max_hp_for(5) == 70 and pk.rival_raw_atk_for(5) == 60 and pk.rival_level_for_zone(1) == 5 and pk.rival_level_for_zone(9) == 26, "Rival stats scale by zone: Lv.5 HP 70 · raw ATK 60, zone 9 → Lv.26")
+	check(pk.rival_actors().size() == 0, "0 fake AI rival adventurers spawn in HuntingGround by default (got %d)" % pk.rival_actors().size())
+	var hg_consts: Dictionary = pk.get_script().get_script_constant_map()
+	check(not hg_consts.has("RIVAL_ROSTER") and not hg_consts.has("RIVAL_LEVELS") and not hg_consts.has("RIVAL_COUNT"), "Fake AI rival roster constants (RIVAL_ROSTER/RIVAL_LEVELS/RIVAL_COUNT) are removed")
+	check(pk.presence_map_id() == "hunt_1", "HuntingGround presence map id is hunt_<zone> (%s)" % pk.presence_map_id())
 	var zone_rivals_ok: bool = true
 	for z in [2, 4, 7]:
 		var hz: Node = await _open_hunting_fresh(gs, z)
 		hz.set_process(false)
-		var zr: Array = hz.rival_actors()
-		if zr.size() < 2 or zr.size() > 3 or zr[0].rival_level != hz.rival_level_for_zone(z) or not hz.is_walkable(zr[0].position):
+		if hz.rival_actors().size() != 0 or hz.presence_map_id() != "hunt_%d" % z:
 			zone_rivals_ok = false
-	check(zone_rivals_ok, "Zones 2 · 4 · 7 also spawn 2–3 rivals at that zone's level")
+	check(zone_rivals_ok, "Zones 2 · 4 · 7 also have 0 fake AI rivals by default and their own hunt_<zone> map id")
 	pk = await _open_hunting_fresh(gs, 1)
 	pk.set_process(false)
+
+	# 실제 접속자 3명 주입 — 실제 닉네임 · 직업 · 성별 · 헤어 · 레벨 · PK 상태(빨강/갈색)
+	var spawn_a: Vector2 = pk._find_nearest_walkable(_L(175, 430))
+	var spawn_b: Vector2 = pk._find_nearest_walkable(_L(150, 420))
+	var spawn_c: Vector2 = pk._find_nearest_walkable(_L(210, 410))
+	var remote_harin: Dictionary = _remote_rival_payload("acc_harin", "접속하린", "ranger", "female", "ponytail", "black", 12, "normal", spawn_b)
+	var remote_minsu: Dictionary = _remote_rival_payload("acc_minsu", "접속민수", "warrior", "male", "short_cut", "brown", 8, "red", spawn_a)
+	var remote_doni: Dictionary = _remote_rival_payload("acc_doni", "접속도니", "mage", "female", "wave", "white", 15, "brown", spawn_c)
+	# 다른 사냥터 구역(hunt_2)으로 온 프레즌스는 이 구역(hunt_1)에서 무시된다.
+	pk._on_online_players_fetched("hunt_2", [_remote_rival_payload("acc_other_zone", "다른구역", "warrior", "male", "buzz", "black", 5, "normal", spawn_b)])
+	check(pk.rival_actors().size() == 0, "Presence fetched for another hunting zone is ignored")
+	pk._apply_online_players([remote_harin, remote_minsu, remote_doni])
+	var rivals: Array = pk.rival_actors()
+	check(rivals.size() == 3, "3 real online players injected via _apply_online_players appear as hunting rivals (got %d)" % rivals.size())
+	var rivals_ok: bool = true
+	var rival_names: Array = []
+	var rival_by_account: Dictionary = {}
+	for r in rivals:
+		var rival = r
+		rival_by_account[str(rival.get_meta("account_id", ""))] = rival
+		rival_names.append(rival.actor_name)
+		if not (rival.is_rival and rival.is_enemy and not rival.is_monster and not rival.is_player and rival.rival_is_alive()):
+			rivals_ok = false
+		if not (rival.base_sprite_name().begins_with("base_") and rival.hair_texture() != null and rival.nameplate_text() == rival.actor_name and rival.roleplate_text().contains("Lv.%d" % rival.online_level)):
+			rivals_ok = false
+		if not pk.is_walkable(rival.position):
+			rivals_ok = false
+		if rival.rival_max_hp != pk.rival_max_hp_for(rival.online_level) or rival.rival_hp != rival.rival_max_hp or rival.rival_raw_atk != pk.rival_raw_atk_for(rival.online_level) or not is_equal_approx(rival.rival_defense, pk.rival_defense_for(rival.online_level)):
+			rivals_ok = false
+	check(rivals_ok, "Real online rivals render with TownActor sprites · real Lv nameplate · HP/ATK/DEF from level · walkable spawn")
+	check(rival_names == ["접속하린", "접속민수", "접속도니"], "Rival names are the real online nicknames (%s)" % str(rival_names))
+	var rh = rival_by_account.get("acc_harin", null)
+	var rm = rival_by_account.get("acc_minsu", null)
+	var rd = rival_by_account.get("acc_doni", null)
+	check(rh != null and rm != null and rd != null, "Rivals are keyed by real account ids (acc_harin · acc_minsu · acc_doni)")
+	if rh != null and rm != null and rd != null:
+		check(rh.base_sprite_name() == "base_ranger_female" and rh.hair_sprite_name() == "hair_f_ponytail" and rh.hair_color == "black", "접속하린 = ranger female + hair_f_ponytail black")
+		check(rm.base_sprite_name() == "base_warrior_male" and rm.hair_sprite_name() == "hair_m_shortcut" and rm.hair_color == "brown", "접속민수 = warrior male + hair_m_shortcut brown")
+		check(rd.base_sprite_name() == "base_mage_female" and rd.hair_sprite_name() == "hair_f_wave" and rd.hair_color == "white", "접속도니 = mage female + hair_f_wave white")
+		check(rh.rival_level == 12 and rm.rival_level == 8 and rd.rival_level == 15, "Rival levels come from each real player's level (12 · 8 · 15)")
+		check(rh.roleplate_text() == "[Lv.12 레인저]" and rm.roleplate_text() == "[Lv.8 워리어]" and rd.roleplate_text() == "[Lv.15 메이지]", "Roleplates show [Lv.N 직업] from real players (%s / %s / %s)" % [rh.roleplate_text(), rm.roleplate_text(), rd.roleplate_text()])
+		check(rh.nameplate_title_color() == Color(1.0, 1.0, 1.0, 1.0), "Normal real rival nameplate is white")
+		check(rm.pk_status == "red" and rm.nameplate_title_color() == Color(1.0, 0.24, 0.24, 1.0), "Red real rival nameplate is bright red")
+		check(rd.pk_status == "brown" and rd.nameplate_title_color() == Color(0.65, 0.42, 0.22, 1.0), "Brown real rival nameplate is brown")
+		check(rh.default_target_ring_color() == Color(1.0, 0.45, 0.16, 1.0) and rh.target_ring_accent_color() == Color(1.0, 0.8, 0.42, 1.0), "Rival target ring uses the orange-red PK color")
+		check(rh.position.distance_to(spawn_b) <= 1.0 and rm.position.distance_to(spawn_a) <= 1.0 and rd.position.distance_to(spawn_c) <= 1.0, "Rivals spawn at the synced positions of each real player")
+	check(pk.rival_max_hp_for(5) == 70 and pk.rival_raw_atk_for(5) == 60 and is_equal_approx(pk.rival_defense_for(5), 2.5), "Rival stats still scale by level: Lv.5 HP 70 · raw ATK 60 · DEF 2.5")
+
+	# 프레즌스 위치 갱신 → 부드러운 보간 이동(순간이동 아님) · 같은 접속자는 액터를 재사용한다.
+	var rh_instance: int = rh.get_instance_id() if rh != null else 0
+	var harin_new_pos: Vector2 = pk._find_nearest_walkable(_L(200, 420))
+	remote_harin["x"] = float(harin_new_pos.x)
+	remote_harin["y"] = float(harin_new_pos.y)
+	pk._apply_online_players([remote_harin, remote_minsu, remote_doni])
+	check(pk.rival_actors().size() == 3 and pk.rival_actors().has(rh), "Presence refresh updates rivals in place without duplicating them (count %d)" % pk.rival_actors().size())
+	var rh_start: Vector2 = rh.position if rh != null else Vector2.ZERO
+	pk._update_rivals(0.05)
+	check(rh != null and rh.position != rh_start and rh.position.distance_to(harin_new_pos) > 1.0, "Remote rival interpolates toward the new synced position (moved %.1f px, %.1f px left)" % [rh_start.distance_to(rh.position), rh.position.distance_to(harin_new_pos)])
+	check(rh != null and rh.is_walking, "Remote rival plays the walking motion while interpolating")
+	for i in range(60):
+		pk._update_rivals(0.1)
+	pk._update_rivals(0.1)
+	check(rh != null and rh.position.distance_to(harin_new_pos) <= 1.0 and not rh.is_walking, "Remote rival settles on the synced position after interpolation (%s vs %s)" % [str(rh.position), str(harin_new_pos)])
+	check(rh_instance != 0 and rh.get_instance_id() == rh_instance and rh.rival_hp == rh.rival_max_hp, "Existing rival actor instance is reused across presence refreshes and keeps its HP")
+	pk._apply_online_players([remote_harin, remote_minsu])
+	check(pk.rival_actors().size() == 2 and pk._find_rival_by_account("acc_doni") == null, "Player missing from presence is removed from rivals (got %d)" % pk.rival_actors().size())
+	pk._apply_online_players([])
+	check(pk.rival_actors().size() == 0, "Empty presence list removes all rivals from HuntingGround")
+	# 이후 PK 전투 테스트는 이 실제 접속자 라이벌(3명)로 진행한다.
+	pk._apply_online_players([remote_harin, remote_minsu, remote_doni])
 	rivals = pk.rival_actors()
 
 	# 17-c) 라이벌 터치 선택(주황빛 PK 링) → 재터치 수동 공격 — PK 피해 10% · 직업 공격 모션/쿨다운
-	var r0 = rivals[0]
+	var r0 = pk._find_rival_by_account("acc_harin")
 	_freeze_monsters(pk, [])
 	for r in rivals:
 		r.rival_move_dir = Vector2.ZERO
 		r.rival_move_timer = 999.0
+		r.rival_aggro = 0.0
 	_place_player(pk, _L(150, 420))
-	r0.position = pk._find_nearest_walkable((pk.player_actor().position + Vector2(96.0, 0.0)).round())
-	r0.rival_home = r0.position
+	r0 = _place_remote_rival(pk, "acc_harin", pk.player_actor().position + Vector2(96.0, 0.0))
 	r0.rival_hp = r0.rival_max_hp
 	r0.rival_aggro = 0.0
 	pk.clear_target()
@@ -2293,7 +2378,7 @@ func _run() -> void:
 	auto_mob.monster_aggro = 0.0
 	_place_player(pk, _L(150, 420))
 	auto_mob.position = pk._find_nearest_walkable((pk.player_actor().position + Vector2(300.0, 0.0)).round())
-	r0.position = pk._find_nearest_walkable((pk.player_actor().position + Vector2(70.0, 0.0)).round())
+	r0 = _place_remote_rival(pk, "acc_harin", pk.player_actor().position + Vector2(70.0, 0.0))
 	check(pk.is_walkable(auto_mob.position) and pk.is_walkable(r0.position), "Auto-hunt test spots are walkable (monster %.0fpx · rival %.0fpx)" % [pk.player_actor().position.distance_to(auto_mob.position), pk.player_actor().position.distance_to(r0.position)])
 	pk._set_target(r0)
 	pk._set_auto_hunt(true)
@@ -2316,7 +2401,7 @@ func _run() -> void:
 	r0.rival_move_timer = 999.0
 	r0.rival_move_dir = Vector2.ZERO
 	_place_player(pk, _L(150, 420))
-	r0.position = pk._find_nearest_walkable((pk.player_actor().position + Vector2(64.0, 0.0)).round())
+	r0 = _place_remote_rival(pk, "acc_harin", pk.player_actor().position + Vector2(64.0, 0.0))
 	pk.clear_target()
 	pk._rival_rng.seed = 9001
 	check(pk._attack_rival(r0) and r0.rival_aggro > 0.0, "Attacking a rival aggros it")
@@ -2350,7 +2435,7 @@ func _run() -> void:
 	r0.rival_move_dir = Vector2.ZERO
 	pk._player_attack_cd = 0.0
 	_place_player(pk, _L(150, 420))
-	r0.position = pk._find_nearest_walkable((pk.player_actor().position + Vector2(96.0, 0.0)).round())
+	r0 = _place_remote_rival(pk, "acc_harin", pk.player_actor().position + Vector2(96.0, 0.0))
 	pk._rival_rng.seed = 4242
 	var pk_kill_now: int = 1770000000
 	gs.set_pk_now_override(float(pk_kill_now))
@@ -2440,12 +2525,16 @@ func _run() -> void:
 	pk2_ch["pk_status"] = "red"
 	pk2_ch["pk_penalty_until"] = red_death_time + 3600 + 100
 	pk2_ch["hp"] = 1
-	var pk2_rival = pk2.rival_actors()[0]
+	# 실제 접속자 라이벌 1명을 플레이어 옆에 배치 — 피격 어그로 상태에서 반격(PK 피해)으로 1 HP 플레이어가 죽는다.
+	pk2._apply_online_players([_remote_rival_payload("acc_harin", "접속하린", "ranger", "female", "ponytail", "black", 12, "normal", pk2.player_actor().position + Vector2(70.0, 0.0))])
+	var pk2_rival = _place_remote_rival(pk2, "acc_harin", pk2.player_actor().position + Vector2(70.0, 0.0))
+	check(pk2_rival != null and pk2.rival_actors().size() == 1, "Real online rival is present in the fresh hunting scene for the PK death check")
 	pk2_rival.rival_move_dir = Vector2.ZERO
 	pk2_rival.rival_move_timer = 999.0
 	pk2_rival.rival_aggro = pk2.RIVAL_AGGRO_DURATION
 	pk2_rival.rival_attack_cd = 0.0
-	pk2_rival.position = pk2._find_nearest_walkable((pk2.player_actor().position + Vector2(70.0, 0.0)).round())
+	pk2_rival.rival_state = "alive"
+	pk2_rival.rival_hp = pk2_rival.rival_max_hp
 	gs.set_pk_now_override(float(red_death_time + 500))
 	check(gs.active_pk_status() == "red", "Manually re-armed red status is still active before the rival strike")
 	pk2._player_dead = false
@@ -2530,15 +2619,13 @@ func _run() -> void:
 	gs.active_character()["max_hp"] = 300
 	var rk: Node = await _open_hunting_fresh(gs, 1)
 	rk.set_process(false)
+	check(rk.rival_actors().size() == 0, "Fresh ranger hunting scene has 0 fake rivals before presence injection")
 	_freeze_monsters(rk, [])
-	var rv = rk.rival_actors()[0]
-	for r in rk.rival_actors():
-		r.rival_move_dir = Vector2.ZERO
-		r.rival_move_timer = 999.0
-		r.rival_aggro = 0.0
 	_place_player(rk, _L(150, 420))
-	rv.position = rk._find_nearest_walkable((rk.player_actor().position + Vector2(300.0, 0.0)).round())
-	check(rk.is_walkable(rv.position) and rk.player_actor().position.distance_to(rv.position) <= 360.0, "Rival PK target is walkable inside 360px (%.0fpx)" % rk.player_actor().position.distance_to(rv.position))
+	rk._apply_online_players([_remote_rival_payload("acc_harin", "접속하린", "ranger", "female", "ponytail", "black", 12, "normal", rk.player_actor().position + Vector2(300.0, 0.0))])
+	var rv = _place_remote_rival(rk, "acc_harin", rk.player_actor().position + Vector2(300.0, 0.0))
+	rv.rival_aggro = 0.0
+	check(rv != null and rk.is_walkable(rv.position) and rk.player_actor().position.distance_to(rv.position) <= 360.0, "Rival PK target is walkable inside 360px (%.0fpx)" % rk.player_actor().position.distance_to(rv.position))
 	rk.clear_target()
 	rk._player_attack_cd = 0.0
 	rk.fx_layer().clear_all()
@@ -2556,7 +2643,7 @@ func _run() -> void:
 			break
 	check(rv.rival_hp == rv.rival_max_hp - int(ranger_hit["damage"]), "Arrow PK hits the rival for 10%% PK damage (raw %.1f → %d, hp %d/%d)" % [float(ranger_hit["raw"]), int(ranger_hit["damage"]), rv.rival_hp, rv.rival_max_hp])
 	check(rk.fx_layer().projectile_count() == 0 and rk.fx_layer().burst_count() > 0, "Arrow PK impact consumes the projectile and spawns a burst")
-	rv.position = rk._find_nearest_walkable((rk.player_actor().position + Vector2(480.0, 0.0)).round())
+	rv = _place_remote_rival(rk, "acc_harin", rk.player_actor().position + Vector2(480.0, 0.0))
 	check(rk.player_actor().position.distance_to(rv.position) > 368.0, "Rival moved beyond 360px ranged range (%.0fpx)" % rk.player_actor().position.distance_to(rv.position))
 	rk.clear_target()
 	rk._player_attack_cd = 0.0
@@ -2577,13 +2664,10 @@ func _run() -> void:
 	var mk: Node = await _open_hunting_fresh(gs, 1)
 	mk.set_process(false)
 	_freeze_monsters(mk, [])
-	var mv = mk.rival_actors()[0]
-	for r in mk.rival_actors():
-		r.rival_move_dir = Vector2.ZERO
-		r.rival_move_timer = 999.0
-		r.rival_aggro = 0.0
 	_place_player(mk, _L(150, 420))
-	mv.position = mk._find_nearest_walkable((mk.player_actor().position + Vector2(300.0, 0.0)).round())
+	mk._apply_online_players([_remote_rival_payload("acc_harin", "접속하린", "ranger", "female", "ponytail", "black", 12, "normal", mk.player_actor().position + Vector2(300.0, 0.0))])
+	var mv = _place_remote_rival(mk, "acc_harin", mk.player_actor().position + Vector2(300.0, 0.0))
+	mv.rival_aggro = 0.0
 	mk.clear_target()
 	mk._player_attack_cd = 0.0
 	mk.fx_layer().clear_all()

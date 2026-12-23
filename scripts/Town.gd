@@ -2,7 +2,7 @@ extends Node2D
 
 ## KINGrpg 마을 광장(Town) — 〈아이모〉 감성의 광장 · 인벤토리(9칸 장비) · 1:1 거래.
 ## - 넓은 스크롤 광장(3200×3200 · 1600×1600 맵 PNG 를 2× 픽셀 스케일) 위를 가상 조이스틱으로 걸어 다니는 플레이어 SD 도트 캐릭터(30% 축소 0.7×)
-## - NPC 4명(잡화상인 · 대장장이 · 거래소 관리인 · 사냥터 포탈) + 다른 모험가 4명(검성민수 · 궁수하린 · 법사도니 · 초보영수)
+## - NPC 4명(잡화상인 · 대장장이 · 거래소 관리인 · 사냥터 포탈) + Supabase 프레즌스로 동기화된 실제 접속자만 표시(가짜 AI 모험가 없음)
 ## - 다른 모험가 터치 → 1:1 거래 신청 / 정보 보기
 ## - 1:1 거래 모달: 골드 입력 · 아이템 올리기 · 잠금(Lock) · 거래 확정(Confirm) → GameSession 에서 실제 교환
 ## - 상단 HUD(캐릭터 배지 · Lv · HP/MP · 골드 · ☰ 메뉴), 통합 메뉴 모달(🎒 가방 · 📊 스탯 · 📖 도감 · ⚙️ 안내·설정 탭), 하단 채팅
@@ -17,8 +17,13 @@ const WORLD_SCALE := 3.125
 ## 맵 PNG(1600×1600) 를 2× 로 그려 3200×3200 월드를 만든다 — 파일 크기는 그대로, 픽셀은 NEAREST 로 선명하게.
 const MAP_SPRITE_SCALE := 2.0
 const PLAYER_SPEED := 420.0
-const PARTNER_SPEED := 96.0
 const PLAYER_SPAWN_REF := Vector2(512.0, 690.0)
+## 프레즌스(실제 접속자) — 서버에서 같은 맵의 다른 플레이어를 당겨오는 간격(초).
+const PRESENCE_FETCH_INTERVAL := 1.5
+## 15초 넘게 프레즌스가 끊긴 원격 플레이어는 화면에서 내린다(서버 유효 시간과 동일).
+const PRESENCE_EXPIRE_SECONDS := 15.0
+## 원격 플레이어 위치 보간 속도(1/초) — 서버 좌표로 부드럽게 따라간다.
+const REMOTE_PLAYER_INTERPOLATE_SPEED := 12.0
 
 ## 대상 상호작용 거리(월드 px) — 플레이어 발밑과 대상 발밑 사이 거리. (2× 맵에 맞게 확장)
 const INTERACT_RANGE := 260.0
@@ -65,13 +70,6 @@ const NPC_DEFS := [
 	},
 ]
 
-const PARTNER_DEFS := [
-	{"name": "검성민수", "pos_ref": Vector2(300.0, 560.0), "wander": 88.0},
-	{"name": "궁수하린", "pos_ref": Vector2(655.0, 705.0), "wander": 100.0},
-	{"name": "법사도니", "pos_ref": Vector2(665.0, 300.0), "wander": 78.0},
-	{"name": "초보영수", "pos_ref": Vector2(322.0, 716.0), "wander": 70.0},
-]
-
 const SHOP_ITEM_IDS := [
 	"potion_hp", "potion_mp",
 	"cloth_hat", "cloth_top", "leather_shoes", "iron_glove",
@@ -79,15 +77,6 @@ const SHOP_ITEM_IDS := [
 	"starter_sword", "starter_bow", "starter_staff",
 ]
 
-const PARTNER_LINES := [
-	"좋은 장비 구하셨나요?",
-	"사냥터가 빨리 열렸으면 좋겠다!",
-	"1:1 거래 언제든 환영이에요.",
-	"광장 분수대 물이 참 맑네.",
-	"강화는 역시 대장장이에게!",
-]
-
-# --- 색상 ---
 const C_DARK_BG := Color(0.07, 0.09, 0.17, 0.97)
 const C_DARK_BORDER := Color(0.96, 0.79, 0.34, 0.95)
 const C_TEXT := Color(0.94, 0.95, 1.0, 1.0)
@@ -103,7 +92,11 @@ const C_LIGHT_TEXT_DIM := Color(0.36, 0.44, 0.6, 1.0)
 var _player: TownActor = null
 var _camera: Camera2D = null
 var _npc_actors: Array = []
-var _partner_actors: Dictionary = {}
+## 실제 접속자(프레즌스 동기화) 액터 — account_id -> TownActor (마을)
+var _other_players: Dictionary = {}
+## 프레즌스로 받은 원격 플레이어 최신 데이터 — account_id -> 정규화 사전(x,y,target_pos,seen_at_ms,...)
+var _online_player_data: Dictionary = {}
+var _presence_fetch_timer: float = 0.0
 var _actor_list: Array = []
 var _walk_rects: Array = []
 var _block_rects: Array = []
@@ -285,7 +278,7 @@ func _ready() -> void:
 		_player.z_index = 10
 
 	_spawn_npcs()
-	_spawn_partners()
+	_init_presence()
 
 	if _hud_root != null:
 		_build_hud()
@@ -294,8 +287,8 @@ func _ready() -> void:
 	_update_camera()
 
 	_append_chat("[시스템] 마을 광장에 오신 것을 환영합니다!")
-	_append_chat("[시스템] 왼쪽 아래를 드래그해 이동하고, NPC·다른 모험가를 터치해 보세요.")
-	_append_chat("[시스템] 다른 모험가를 터치하면 1:1 거래를 신청할 수 있습니다.")
+	_append_chat("[시스템] 왼쪽 아래를 드래그해 이동하고, NPC·접속 중인 다른 모험가를 터치해 보세요.")
+	_append_chat("[시스템] 같은 곳에 접속 중인 다른 모험가만 표시됩니다. 터치하면 1:1 거래를 신청할 수 있습니다.")
 	_append_chat("[시스템] 오른쪽 아래 [대화하기]를 누르면 가까운 대상을 찾아 다가가 대화합니다.")
 	if _player != null:
 		_player.say("마을 광장에 왔어!")
@@ -408,12 +401,19 @@ func npc_actors() -> Array:
 	return _npc_actors
 
 
-func partner_actors() -> Dictionary:
-	return _partner_actors
+func other_players() -> Dictionary:
+	return _other_players
 
 
-func partner_actor(partner_name: String) -> TownActor:
-	return _partner_actors.get(partner_name, null)
+func other_player_actor(account_id: String) -> TownActor:
+	return _other_players.get(account_id, null)
+
+
+func _find_other_player_actor_by_name(actor_name: String) -> TownActor:
+	for actor in _other_players.values():
+		if actor != null and is_instance_valid(actor) and actor.actor_name == actor_name:
+			return actor
+	return null
 
 
 func all_town_actors() -> Array:
@@ -437,71 +437,242 @@ func _spawn_npcs() -> void:
 		_actor_list.append(actor)
 
 
-func _spawn_partners() -> void:
-	var actors_root: Node = get_node_or_null("Actors")
-	for def in PARTNER_DEFS:
-		var partner_name: String = str(def["name"])
-		var state: Dictionary = GameSession.partner_state(partner_name)
-		if state.is_empty():
-			continue
-		var actor := TownActor.new()
-		actor.name = "Partner_" + partner_name
-		actors_root.add_child(actor)
-		actor.configure_as_partner(state)
-		actor.position = _scale_pos(def["pos_ref"])
-		actor.z_index = 8
-		actor.set_meta("home", actor.position)
-		# 2× 확장 맵에 맞춰 배회 반경도 2배로 넓힌다.
-		actor.set_meta("wander", float(def.get("wander", 80.0)) * 2.0)
-		actor.set_meta("move_dir", Vector2.ZERO)
-		actor.set_meta("move_timer", _rng.randf_range(0.5, 2.5))
-		actor.set_meta("speech_timer", _rng.randf_range(4.0, 12.0))
-		_partner_actors[partner_name] = actor
-		_actor_list.append(actor)
+## ---------------------------------------------------------------------------
+## 온라인 접속자(프레즌스) — 실제 접속 중인 유저만 마을에 표시한다 (가짜 AI 없음)
+## ---------------------------------------------------------------------------
+## 이 씬이 속한 맵 식별자 — 사냥터(HuntingGround)는 "hunt_<구역>" 로 오버라이드한다.
+func presence_map_id() -> String:
+	return "town"
 
 
-func _update_partners(delta: float) -> void:
-	if _open_overlay != null and _open_overlay.visible:
-		for partner_name in _partner_actors:
-			_partner_actors[partner_name].set_walking(false)
+func _presence_logged_in() -> bool:
+	return GameSession != null and GameSession.cloud != null and not GameSession.is_guest() and not str(GameSession.account_id).is_empty()
+
+
+## 씬 진입 시 프레즌스 시그널 연결 · 내 위치 즉시 올리기 · 같은 맵 접속자 바로 당기기.
+func _init_presence() -> void:
+	_presence_fetch_timer = PRESENCE_FETCH_INTERVAL
+	if GameSession.cloud != null and GameSession.cloud.has_signal("online_players_fetched"):
+		if not GameSession.cloud.online_players_fetched.is_connected(_on_online_players_fetched):
+			GameSession.cloud.online_players_fetched.connect(_on_online_players_fetched)
+	if _presence_logged_in():
+		_publish_presence(true)
+		GameSession.cloud.fetch_online_players(presence_map_id())
+
+
+## 매 프레임 — 내 위치를 스로틀 업서트하고, 주기적으로 같은 맵의 실제 접속자를 당겨온다.
+func _process_presence(delta: float) -> void:
+	if not _presence_logged_in():
 		return
-	for partner_name in _partner_actors:
-		var actor: TownActor = _partner_actors[partner_name]
-		var move_timer: float = float(actor.get_meta("move_timer")) - delta
-		var speech_timer: float = float(actor.get_meta("speech_timer")) - delta
-		var move_dir: Vector2 = actor.get_meta("move_dir")
-		if move_timer <= 0.0:
-			if _rng.randf() < 0.42:
-				move_dir = Vector2.ZERO
-				move_timer = _rng.randf_range(1.4, 3.6)
-			else:
-				var angle: float = _rng.randf_range(0.0, TAU)
-				move_dir = Vector2(cos(angle), sin(angle) * 0.62)
-				move_timer = _rng.randf_range(1.0, 2.6)
-			actor.set_meta("move_dir", move_dir)
-		actor.set_meta("move_timer", move_timer)
-		if speech_timer <= 0.0:
-			speech_timer = _rng.randf_range(9.0, 18.0)
-			if not actor.has_bubble():
-				var lines: Array = [str(GameSession.partner_state(partner_name).get("greeting", ""))]
-				lines.append(str(PARTNER_LINES[_rng.randi_range(0, PARTNER_LINES.size() - 1)]))
-				actor.say(str(lines[_rng.randi_range(0, lines.size() - 1)]), 4.0)
-		actor.set_meta("speech_timer", speech_timer)
+	_expire_remote_players()
+	_publish_presence()
+	_presence_fetch_timer -= delta
+	if _presence_fetch_timer <= 0.0:
+		_presence_fetch_timer = PRESENCE_FETCH_INTERVAL
+		GameSession.cloud.fetch_online_players(presence_map_id())
 
-		if move_dir != Vector2.ZERO:
-			var home: Vector2 = actor.get_meta("home")
-			var radius: float = float(actor.get_meta("wander"))
-			var next_pos: Vector2 = actor.position + move_dir * PARTNER_SPEED * delta
-			if next_pos.distance_to(home) <= radius and is_walkable(next_pos):
-				actor.position = next_pos
-				actor.set_walking(true, delta)
-				actor.set_facing_x(move_dir.x)
-			else:
-				move_dir = -move_dir
-				actor.set_meta("move_dir", move_dir)
-				actor.set_walking(false)
+
+func _publish_presence(force: bool = false) -> void:
+	if not _presence_logged_in() or _player == null:
+		return
+	var character: Dictionary = GameSession.active_character()
+	if character.is_empty():
+		return
+	var char_data: Dictionary = {
+		"name": GameSession.character_name(character),
+		"class": str(character.get("class", "")),
+		"gender": str(character.get("gender", "male")),
+		"hair_style": str(character.get("hair_style", "")),
+		"hair_color": str(character.get("hair_color", "")),
+		"level": int(character.get("level", 1)),
+	}
+	GameSession.cloud.upsert_online_presence(str(GameSession.account_id), char_data, presence_map_id(), _player.position, GameSession.active_pk_status(), force)
+
+
+func _on_online_players_fetched(map_id: String, players: Array) -> void:
+	if map_id != presence_map_id():
+		return
+	_apply_online_players(players)
+
+
+## 로그아웃 · 캐릭터 선택창 복귀 · 앱 종료 시 내 프레즌스 행을 지운다.
+func _leave_presence() -> void:
+	if _presence_logged_in():
+		GameSession.cloud.remove_online_presence(str(GameSession.account_id))
+
+
+func _expire_remote_players() -> void:
+	if _online_player_data.is_empty():
+		return
+	var now_ms: int = Time.get_ticks_msec()
+	var expired: Array = []
+	for aid in _online_player_data.keys():
+		var seen_ms: int = int(_online_player_data[aid].get("seen_at_ms", now_ms))
+		if float(now_ms - seen_ms) / 1000.0 > PRESENCE_EXPIRE_SECONDS:
+			expired.append(aid)
+	for aid in expired:
+		_remove_remote_actor(str(aid))
+
+
+## 서버 응답 · 테스트 주입 공용 — 프레즌스로 받은 플레이어 사전 1명을 정규화한다.
+func _normalize_remote_player(raw: Dictionary) -> Dictionary:
+	var entry: Dictionary = raw
+	var char_data = entry.get("char_data", null)
+	if typeof(char_data) == TYPE_STRING:
+		char_data = JSON.parse_string(char_data)
+	var cd: Dictionary = char_data if typeof(char_data) == TYPE_DICTIONARY else {}
+	var account_id: String = str(entry.get("account_id", entry.get("p_account", ""))).strip_edges()
+	var display_name: String = str(cd.get("name", entry.get("name", ""))).strip_edges()
+	var data: Dictionary = {
+		"account_id": account_id,
+		"name": display_name,
+		"class": str(cd.get("class", entry.get("class", "novice"))),
+		"gender": "female" if str(cd.get("gender", entry.get("gender", "male"))) == "female" else "male",
+		"hair_style": str(cd.get("hair_style", entry.get("hair_style", ""))),
+		"hair_color": str(cd.get("hair_color", entry.get("hair_color", ""))),
+		"level": maxi(1, int(cd.get("level", entry.get("level", 1)))),
+		"pk_status": GameSession.normalized_pk_status(str(entry.get("pk_status", cd.get("pk_status", GameSession.PK_STATUS_NORMAL)))),
+		"x": float(entry.get("x", entry.get("pos_x", 0.0))),
+		"y": float(entry.get("y", entry.get("pos_y", 0.0))),
+	}
+	# 거래 · 정보 보기용 선택 필드(테스트 주입 · 프로필 확장용 — 실제 RPC 는 기본 필드만 보낸다).
+	if entry.has("gold"):
+		data["gold"] = maxi(0, int(entry["gold"]))
+	if typeof(entry.get("items", null)) == TYPE_ARRAY:
+		data["items"] = entry["items"]
+	if typeof(entry.get("stats", null)) == TYPE_DICTIONARY:
+		data["stats"] = entry["stats"]
+	if entry.has("greeting"):
+		data["greeting"] = str(entry["greeting"])
+	return data
+
+
+func _normalize_remote_players(players: Array) -> Array:
+	var out: Array = []
+	var seen: Dictionary = {}
+	for raw in players:
+		if typeof(raw) != TYPE_DICTIONARY:
+			continue
+		var data: Dictionary = _normalize_remote_player(raw)
+		var aid: String = str(data.get("account_id", ""))
+		if aid == "" or str(data.get("name", "")) == "":
+			continue
+		if aid == str(GameSession.account_id):
+			continue
+		if seen.has(aid):
+			out[int(seen[aid])] = data
 		else:
-			actor.set_walking(false)
+			seen[aid] = out.size()
+			out.append(data)
+	return out
+
+
+func _find_walkable_near(pos: Vector2) -> Vector2:
+	var rounded: Vector2 = pos.round()
+	if is_walkable(rounded):
+		return rounded
+	for radius in [24.0, 48.0, 72.0, 96.0, 140.0, 200.0, 300.0]:
+		for i in range(12):
+			var ang: float = float(i) * TAU / 12.0
+			var candidate: Vector2 = (rounded + Vector2(cos(ang), sin(ang)) * radius).round()
+			if is_walkable(candidate):
+				return candidate
+	return rounded
+
+
+## 프레즌스로 받은 실제 접속자 목록을 마을 광장의 _other_players 로 동기화한다.
+## 목록에 없어진 플레이어는 제거하고, 새 플레이어만 액터를 만들며 기존 플레이어는 외형/위치를 갱신한다.
+func _apply_online_players(players: Array) -> void:
+	var incoming: Array = _normalize_remote_players(players)
+	var seen_ids: Dictionary = {}
+	var now_ms: int = Time.get_ticks_msec()
+	for data in incoming:
+		var aid: String = str(data["account_id"])
+		seen_ids[aid] = true
+		data["seen_at_ms"] = now_ms
+		var target_pos: Vector2 = _find_walkable_near(Vector2(float(data["x"]), float(data["y"])).round())
+		data["target_pos"] = target_pos
+		_online_player_data[aid] = data
+		var actor: TownActor = _other_players.get(aid, null)
+		if actor == null or not is_instance_valid(actor):
+			actor = _create_online_actor(data, target_pos)
+			if actor != null:
+				_other_players[aid] = actor
+				_actor_list.append(actor)
+		else:
+			actor.configure_as_online_player(data)
+		GameSession.register_online_player(data)
+	var to_remove: Array = []
+	for aid in _other_players.keys():
+		if not seen_ids.has(aid):
+			to_remove.append(aid)
+	for aid in to_remove:
+		_remove_remote_actor(str(aid))
+
+
+func _create_online_actor(data: Dictionary, pos: Vector2) -> TownActor:
+	var actors_root: Node = get_node_or_null("Actors")
+	if actors_root == null:
+		return null
+	var actor := TownActor.new()
+	actor.name = "Online_" + str(data.get("account_id", "player"))
+	actors_root.add_child(actor)
+	actor.configure_as_online_player(data)
+	actor.position = pos
+	actor.z_index = 8
+	actor.set_meta("account_id", str(data.get("account_id", "")))
+	actor.set_meta("target_pos", pos)
+	return actor
+
+
+func _remove_remote_actor(account_id: String) -> void:
+	var actor: TownActor = _other_players.get(account_id, null)
+	var removed_name: String = str(_online_player_data.get(account_id, {}).get("name", ""))
+	if actor != null and is_instance_valid(actor):
+		if _target_actor == actor:
+			_clear_target()
+		if _auto_approach_target == actor:
+			_cancel_auto_approach()
+		_actor_list.erase(actor)
+		removed_name = actor.actor_name
+		actor.queue_free()
+	_other_players.erase(account_id)
+	_online_player_data.erase(account_id)
+	if removed_name != "":
+		var still_online: bool = false
+		for other in _other_players.values():
+			if other != null and is_instance_valid(other) and other.actor_name == removed_name:
+				still_online = true
+				break
+		if not still_online:
+			GameSession.unregister_online_player(removed_name)
+
+
+func _update_other_players(delta: float) -> void:
+	for aid in _other_players:
+		var actor: TownActor = _other_players[aid]
+		if actor == null or not is_instance_valid(actor):
+			continue
+		var data: Dictionary = _online_player_data.get(aid, {})
+		if data.is_empty():
+			continue
+		_move_remote_actor(actor, data.get("target_pos", actor.position), delta)
+
+
+## 원격 액터를 서버 좌표(target_pos)로 부드럽게 보간 이동한다 — 도착하면 걷기를 멈춘다.
+func _move_remote_actor(actor: TownActor, target_pos: Vector2, delta: float) -> void:
+	var diff: Vector2 = target_pos - actor.position
+	if diff.length() <= 1.0:
+		actor.position = target_pos.round()
+		actor.set_walking(false)
+		return
+	var t: float = clampf(1.0 - exp(-REMOTE_PLAYER_INTERPOLATE_SPEED * delta), 0.0, 1.0)
+	var next: Vector2 = actor.position.lerp(target_pos, t)
+	if next.distance_to(target_pos) < 0.5:
+		next = target_pos
+	actor.position = next.round()
+	actor.set_walking(true, delta)
+	actor.set_facing_x(diff.x)
 
 
 func _process(delta: float) -> void:
@@ -512,6 +683,7 @@ func _process(delta: float) -> void:
 			if _action_hint_label != null:
 				_action_hint_label.text = ""
 				_action_hint_label.visible = false
+	_process_presence(delta)
 	if _player != null:
 		var dir: Vector2 = Vector2.ZERO
 		if _transitioning:
@@ -527,7 +699,7 @@ func _process(delta: float) -> void:
 			_update_auto_approach(delta)
 		else:
 			_apply_player_move(Vector2.ZERO, delta)
-	_update_partners(delta)
+	_update_other_players(delta)
 	_refresh_pk_status_ui()
 	_update_camera()
 
@@ -1361,10 +1533,13 @@ func send_chat(text: String) -> void:
 	_chat_edit.text = ""
 	if _player != null:
 		_player.say(message, 4.5)
+	# 채팅을 보내면 프레즌스를 즉시 올린다(스로틀 무시).
+	_publish_presence(true)
 
 
 func _on_back_pressed() -> void:
 	_close_all_modals()
+	_leave_presence()
 	GameSession.sync_to_cloud()
 	get_tree().call_deferred("change_scene_to_file", MAIN_SCENE)
 
@@ -3228,7 +3403,7 @@ func _on_trade_confirm_pressed() -> void:
 		_format_gold(_trade_my_gold), sent_items, _format_gold(_trade_partner_gold), received_items
 	]
 	_append_chat("[시스템] %s님과 1:1 거래 완료! %s" % [_trade_partner, summary])
-	var partner_actor: TownActor = _partner_actors.get(_trade_partner, null)
+	var partner_actor: TownActor = _find_other_player_actor_by_name(_trade_partner)
 	if partner_actor != null:
 		partner_actor.say("거래 성사! 고맙습니다.", 4.0)
 	if _player != null:

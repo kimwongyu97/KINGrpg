@@ -278,34 +278,6 @@ func field_regions_in_chapter(chapter_number: int) -> Array:
 			out.append(region)
 	return out
 
-## 광장을 거니는 다른 모험가(시뮬레이션). 1:1 거래 상대이자 1:1 거래 시 실제로 골드 · 아이템이 오간다.
-const SIM_PLAYERS := [
-	{
-		"name": "검성민수", "class": "warrior", "gender": "male", "hair_style": "short_cut", "hair_color": "brown",
-		"level": 7, "gold": 12400, "greeting": "검 한 자루면 사냥은 식은 죽 먹기지.",
-		"stats": {"str": 15, "vit": 12, "int": 7, "dex": 10, "mp": 7, "luk": 9},
-		"items": [{"id": "steel_sword", "count": 1}, {"id": "potion_hp", "count": 3}],
-	},
-	{
-		"name": "궁수하린", "class": "ranger", "gender": "female", "hair_style": "ponytail", "hair_color": "black",
-		"level": 5, "gold": 8300, "greeting": "바람이 좋네요. 활 쏘기 딱 좋은 날이에요!",
-		"stats": {"str": 8, "vit": 9, "int": 7, "dex": 16, "mp": 8, "luk": 11},
-		"items": [{"id": "sharp_boots", "count": 1}, {"id": "potion_mp", "count": 2}],
-	},
-	{
-		"name": "법사도니", "class": "mage", "gender": "female", "hair_style": "wave", "hair_color": "white",
-		"level": 6, "gold": 15100, "greeting": "불꽃 마법 한 방이면 충분해요.",
-		"stats": {"str": 7, "vit": 8, "int": 17, "dex": 8, "mp": 14, "luk": 7},
-		"items": [{"id": "apprentice_orb", "count": 1}, {"id": "potion_mp", "count": 4}],
-	},
-	{
-		"name": "초보영수", "class": "warrior", "gender": "male", "hair_style": "buzz", "hair_color": "black",
-		"level": 2, "gold": 1200, "greeting": "안녕하세요! 막 마을에 온 초보 모험가예요.",
-		"stats": {"str": 10, "vit": 9, "int": 7, "dex": 7, "mp": 7, "luk": 8},
-		"items": [{"id": "leather_belt", "count": 1}, {"id": "potion_hp", "count": 2}],
-	},
-]
-
 var login_mode: String = MODE_GUEST
 var characters: Array = [{}, {}, {}]
 var active_slot: int = -1
@@ -471,11 +443,21 @@ func start_auto_login() -> Dictionary:
 
 
 ## 명시적 로그아웃 — 저장된 자동 로그인을 지우고 게스트 상태로 돌아간다.
+## 온라인 접속자(presence) 행도 지워 다른 유저 목록에서 빠지게 한다.
 func logout() -> void:
 	if cloud != null:
+		if not is_guest() and not account_id.is_empty():
+			cloud.remove_online_presence(account_id)
 		cloud.clear_auto_login()
 		cloud.cancel_login()
 	reset_session(MODE_GUEST)
+
+
+## 앱 창 닫기 · 종료 시 내 presence 행을 지운다(비동기 fire-and-forget).
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		if cloud != null and not is_guest() and not account_id.is_empty():
+			cloud.remove_online_presence(account_id)
 
 
 func has_offline_backup(account: String, password: String) -> bool:
@@ -1588,17 +1570,57 @@ func buy_item(item_id: String) -> Dictionary:
 func partner_state(partner_name: String) -> Dictionary:
 	if trade_partners.has(partner_name):
 		return trade_partners[partner_name]
-	for template in SIM_PLAYERS:
-		if str(template.get("name", "")) == partner_name:
-			var state: Dictionary = template.duplicate(true)
-			state.erase("items")
-			var inventory: Array = []
-			for entry in template.get("items", []):
-				inventory.append(make_item(str(entry["id"]), int(entry.get("count", 1))))
-			state["inventory"] = inventory
-			trade_partners[partner_name] = state
-			return state
 	return {}
+
+
+## 실제 접속자(원격 플레이어) 프로필을 1:1 거래 · 정보 보기용 상대 상태로 등록/갱신한다.
+## 가짜 AI 모험가를 만들어 내지 않고, 프레즌스 동기화로 들어온 실제 유저 정보만 받는다.
+func register_online_player(data: Dictionary) -> Dictionary:
+	var nickname: String = str(data.get("name", "")).strip_edges()
+	if nickname == "":
+		return {}
+	var state: Dictionary = trade_partners.get(nickname, {})
+	if state.is_empty():
+		var class_id: String = str(data.get("class", "warrior"))
+		state = {
+			"name": nickname,
+			"gold": maxi(0, int(data.get("gold", 0))),
+			"greeting": str(data.get("greeting", "지금 접속 중인 모험가입니다.")),
+			"inventory": [],
+			"stats": default_stats_for(class_id),
+		}
+		for entry in data.get("items", []):
+			if typeof(entry) != TYPE_DICTIONARY:
+				continue
+			var item: Dictionary = make_item(str(entry.get("id", "")), int(entry.get("count", 1)))
+			if not item.is_empty():
+				state["inventory"].append(item)
+		var given_stats = data.get("stats", null)
+		if typeof(given_stats) == TYPE_DICTIONARY:
+			var merged_stats: Dictionary = state["stats"].duplicate(true)
+			for stat_key in STAT_ORDER:
+				if given_stats.has(stat_key):
+					merged_stats[stat_key] = int(given_stats[stat_key])
+			state["stats"] = merged_stats
+	state["account_id"] = str(data.get("account_id", state.get("account_id", "")))
+	state["class"] = str(data.get("class", state.get("class", "")))
+	state["gender"] = str(data.get("gender", state.get("gender", "male")))
+	state["hair_style"] = str(data.get("hair_style", state.get("hair_style", "")))
+	state["hair_color"] = str(data.get("hair_color", state.get("hair_color", "")))
+	state["level"] = maxi(1, int(data.get("level", state.get("level", 1))))
+	state["pk_status"] = normalized_pk_status(str(data.get("pk_status", state.get("pk_status", PK_STATUS_NORMAL))))
+	state["online"] = true
+	state["remote"] = true
+	trade_partners[nickname] = state
+	return state
+
+
+## 접속이 끊긴(프레즌스에서 사라진) 원격 플레이어의 거래 프로필을 정리한다.
+func unregister_online_player(nickname: String) -> void:
+	if nickname == "":
+		return
+	if trade_partners.has(nickname) and bool(trade_partners[nickname].get("remote", false)):
+		trade_partners.erase(nickname)
 
 
 ## 1:1 거래 실행 — 양쪽의 골드와 아이템을 실제로 교환한다.
