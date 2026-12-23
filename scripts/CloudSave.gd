@@ -9,8 +9,8 @@ signal login_finished(result: Dictionary)
 signal save_finished(result: Dictionary)
 signal status_changed(status: String)
 
-const SUPABASE_URL := "https://hwzaujmmauwqlamvhrwc.supabase.co"
-const SUPABASE_PUBLISHABLE_KEY := "sb_publishable_PdM-VOr39KbbaDCXyqkKMA_uRwqRKf0"
+const SUPABASE_URL := "https://stuhbsmzusivrbbqowzp.supabase.co"
+const SUPABASE_PUBLISHABLE_KEY := "sb_publishable_cFkQ1-TEASOnQROXpdeQnw_4zsIhYS8"
 const RPC_LOGIN := "kingrpg_login_or_register"
 const RPC_SAVE := "kingrpg_save_data"
 const PREF_PATH := "user://kingrpg_prefs.json"
