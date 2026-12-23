@@ -169,6 +169,15 @@ func _unique_count(values: Array) -> int:
 	return seen.size()
 
 
+## 텍스처를 비교 가능한 RGBA8 Image 로 꺼낸다(압축 텍스처는 해제).
+func _texture_rgba(tex: Texture2D) -> Image:
+	var img: Image = tex.get_image()
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGBA8)
+	return img
+
+
 ## 플레이어를 대상 액터 옆의 걸을 수 있는 칸으로 옮겨 화면 중앙 근처에 오게 한 뒤,
 ## 실제 화면 좌표를 터치해 액터를 선택한다.
 func _tap_actor(town: Node, actor: Node) -> void:
@@ -611,6 +620,116 @@ func _run() -> void:
 	js.queue_free()
 	await _wait(2)
 	# 플레이어를 시작 위치로 복귀
+	player.position = Vector2(800.0, 1078.0)
+	await _wait(2)
+
+	# =====================================================================
+	# 6-d) 걷기 모션 — 4프레임 다리 보폭 · 홉 · 기울기 · 그림자 · 발밑 먼지
+	# =====================================================================
+	var walk_spot := Vector2(800.0, 1100.0)
+	check(town.is_walkable(walk_spot), "Walk-motion test spot is walkable")
+	player.set_walking(false)
+	player.position = walk_spot
+	check(player.walk_phase == 0 and player.walk_visual_offset() == Vector2.ZERO and player.walk_tilt_degrees() == 0.0 and player.walk_shadow_scale_x() == 1.0, "Idle actor has zero walk offset, zero tilt and full shadow")
+	check(player.current_base_texture() == player.idle_base_texture(), "Idle actor draws the clean base sprite")
+
+	# 걷기 시작 → 즉시 0프레임 접지 자세 + 첫 먼지 퍼프
+	town.step_player(Vector2(1.0, 0.0), 0.05)
+	check(player.is_walking and player.walk_phase == 0, "Starting to walk begins on phase 0 (phase=%d)" % player.walk_phase)
+	check(player.walk_visual_offset() != Vector2.ZERO, "Walking phase 0 has a non-zero visual step offset (%s)" % str(player.walk_visual_offset()))
+	check(player.dust_puff_count() > 0, "Starting to walk kicks up pixel dust puffs at the feet (%d)" % player.dust_puff_count())
+
+	var seen_phases: Array = [player.walk_phase]
+	var seen_offsets: Array = []
+	var seen_tilts: Array = []
+	var seen_shadows: Array = []
+	var zero_offset_phase: bool = false
+	for i in range(12):
+		player.position = walk_spot
+		town.step_player(Vector2(1.0, 0.0), 0.04)
+		if not seen_phases.has(player.walk_phase):
+			seen_phases.append(player.walk_phase)
+		var walk_off: Vector2 = player.walk_visual_offset()
+		if walk_off == Vector2.ZERO:
+			zero_offset_phase = true
+		if not seen_offsets.has(walk_off):
+			seen_offsets.append(walk_off)
+		var walk_tilt: float = player.walk_tilt_degrees()
+		if not seen_tilts.has(walk_tilt):
+			seen_tilts.append(walk_tilt)
+		var walk_shadow: float = player.walk_shadow_scale_x()
+		if not seen_shadows.has(walk_shadow):
+			seen_shadows.append(walk_shadow)
+	check(seen_phases.size() == 4 and seen_phases.has(0) and seen_phases.has(1) and seen_phases.has(2) and seen_phases.has(3), "Walk cycle advances through all 4 phases (%s)" % str(seen_phases))
+	check(not zero_offset_phase, "Every walk phase has a non-zero visual step offset (seen=%s)" % str(seen_offsets))
+	check(seen_offsets.size() >= 3, "Walk phases shift the body to distinct step offsets (%s)" % str(seen_offsets))
+	check(seen_tilts.size() == 3 and seen_tilts.has(-2.5) and seen_tilts.has(0.0) and seen_tilts.has(2.5), "Walk cycle sways the body ±2.5° (%s)" % str(seen_tilts))
+	check(seen_shadows.size() == 2 and seen_shadows.has(1.0) and seen_shadows.has(0.84), "Ground shadow shrinks and widens in sync with the hop (%s)" % str(seen_shadows))
+
+	# 파생 보폭 프레임 — 머리·몸통·무기 픽셀은 그대로, 다리 픽셀만 보폭 이동
+	check(player.has_walk_frames(), "Player base sprite generates 4 derived walk stride frames")
+	var leg_band: Dictionary = player.walk_leg_band()
+	check(leg_band.has("top") and leg_band.has("bottom") and int(leg_band["top"]) >= 100 and int(leg_band["bottom"]) <= 119, "Leg band detected in the lower body (%s)" % str(leg_band))
+	var base_img: Image = _texture_rgba(player.idle_base_texture())
+	var frame0_img: Image = _texture_rgba(player.walk_frame_texture(0))
+	var frame2_img: Image = _texture_rgba(player.walk_frame_texture(2))
+	var leg_top_y: int = int(leg_band.get("top", 100))
+	var changed_upper: int = 0
+	var changed_legs: int = 0
+	for y in range(base_img.get_height()):
+		for x in range(base_img.get_width()):
+			if not base_img.get_pixel(x, y).is_equal_approx(frame0_img.get_pixel(x, y)):
+				if y < leg_top_y:
+					changed_upper += 1
+				else:
+					changed_legs += 1
+	check(changed_upper == 0, "Walk frame keeps head/torso/weapon pixels identical so hair never detaches (%d px changed above the legs)" % changed_upper)
+	check(changed_legs >= 40, "Walk frame re-poses the legs with a pixel stride (%d leg px changed)" % changed_legs)
+	check(frame0_img.get_data() != frame2_img.get_data(), "Opposite step frames (phase 0 vs 2) are different stride poses")
+	check(player.walk_frame_texture(1).get_image().get_size() == Vector2i(128, 128), "Walk frames stay 128x128 pixel art")
+	check(player.walk_phase == 0 and player.current_base_texture() == player.walk_frame_texture(0), "Walking player draws the current stride frame instead of the standing frame")
+
+	var puffs: Array = player.dust_puff_positions()
+	var puffs_near_feet: bool = puffs.size() > 0
+	for puff_pos in puffs:
+		if absf(puff_pos.x) > 40.0 or puff_pos.y > 0.0 or puff_pos.y < -40.0:
+			puffs_near_feet = false
+	check(puffs_near_feet, "Dust puffs spawn around the character's feet (%s)" % str(puffs))
+
+	# 정지 → 즉시 대기 자세로 스냅 복귀 (walk_phase 0 · 오프셋 0)
+	town.step_player(Vector2.ZERO, 0.016)
+	check(not player.is_walking and player.walk_phase == 0, "Stopping resets walk_phase to 0 (phase=%d)" % player.walk_phase)
+	check(player.walk_visual_offset() == Vector2.ZERO and player.walk_tilt_degrees() == 0.0 and player.walk_shadow_scale_x() == 1.0 and player.walk_shadow_alpha() > 0.31, "Stopping zeroes step offset, tilt and restores the full shadow")
+	check(player.current_base_texture() == player.idle_base_texture(), "Stopping snaps back to the clean idle standing frame")
+	player._update_dust(1.0)
+	check(player.dust_puff_count() == 0, "Dust puffs fade out quickly after the player stops (%d left)" % player.dust_puff_count())
+	# 다시 걷기 시작하면 0프레임부터 새로 시작
+	player.position = walk_spot
+	town.step_player(Vector2(1.0, 0.0), 0.02)
+	check(player.walk_phase == 0 and player.walk_visual_offset() != Vector2.ZERO, "Walking again restarts the cycle from phase 0")
+	town.step_player(Vector2.ZERO, 0.016)
+
+	# 다른 모험가(로밍 NPC)도 걸을 때 같은 걷기 모션이 적용된다.
+	var walker = partners["검성민수"]
+	walker.position = walker.get_meta("home")
+	walker.set_meta("move_dir", Vector2(1.0, 0.0))
+	walker.set_meta("move_timer", 99.0)
+	walker.set_meta("speech_timer", 99.0)
+	walker.set_walking(false)
+	check(walker.walk_phase == 0 and walker.walk_visual_offset() == Vector2.ZERO, "Idle roaming adventurer stands in the clean idle pose")
+	var partner_phases: Array = []
+	for i in range(14):
+		town._update_partners(0.04)
+		if not partner_phases.has(walker.walk_phase):
+			partner_phases.append(walker.walk_phase)
+	check(walker.is_walking, "Roaming adventurer is marked walking while wandering")
+	check(partner_phases.has(0) and partner_phases.has(1) and partner_phases.has(2) and partner_phases.has(3), "Roaming adventurer cycles through all walk frames (%s)" % str(partner_phases))
+	check(walker.current_base_texture() == walker.walk_frame_texture(walker.walk_phase), "Roaming adventurer draws its walk frame while moving")
+	walker.set_walking(false)
+	walker.set_meta("move_dir", Vector2.ZERO)
+	walker.set_meta("move_timer", 2.0)
+	walker.set_meta("speech_timer", 30.0)
+	check(walker.walk_phase == 0 and walker.walk_visual_offset() == Vector2.ZERO and walker.walk_tilt_degrees() == 0.0, "Roaming adventurer snaps back to idle when it stops")
 	player.position = Vector2(800.0, 1078.0)
 	await _wait(2)
 

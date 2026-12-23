@@ -4,12 +4,33 @@ extends Node2D
 ## 마을 광장에 서는 캐릭터(플레이어 · NPC · 다른 모험가).
 ## CharacterPreview 와 똑같은 128×128 SD 도트 스프라이트(기본 바디 + 헤어 오버레이 틴트)를
 ## TEXTURE_FILTER_NEAREST 로 그린다.
-## - 좌우 방향 전환(flip) · 걷기 통통 바운스 · 바닥 그림자
+## - 좌우 방향 전환(flip) · 4프레임 걷기 사이클(다리 보폭 · 홉 · 기울기 · 발밑 먼지) · 바닥 그림자
 ## - 머리 위 이름표(닉네임 + [직업]) · 채팅 말풍선
 ## - 사냥터 포탈은 전용 포탈 그래픽으로 그린다.
 
 const SPRITE_SIZE := 128
 const SPRITE_DIR := "res://assets/sprites/"
+
+# --- 걷기 모션 (클래식 2D 픽셀 MMORPG 4프레임 사이클, ~9 FPS) ---
+# 0: 왼발 접지(뒤) · 1: 통과(오른발 들며 앞으로) · 2: 오른발 접지(뒤) · 3: 통과(왼발 들며 앞으로)
+const WALK_PHASE_COUNT := 4
+const WALK_FPS := 9.0
+const WALK_HOP_Y_BY_PHASE := [0, -3, 0, -3]         # 몸 전체 정수 픽셀 홉
+const WALK_SWAY_X_BY_PHASE := [-1, 0, 1, 0]          # 좌우 무게중심 이동
+const WALK_TILT_DEG_BY_PHASE := [-2.5, 0.0, 2.5, 0.0] # 상체 스웨이 기울기(도)
+const WALK_SHADOW_SCALE_BY_PHASE := [1.0, 0.84, 1.0, 0.84]
+const WALK_SHADOW_ALPHA_BY_PHASE := [0.32, 0.22, 0.32, 0.22]
+## 프레임별 [왼쪽 다리, 오른쪽 다리] 가로 보폭 이동 px — 스프라이트 기준(좌우 반전은 flip 이 처리).
+const WALK_LEG_SHIFT_BY_PHASE := [[-3, 3], [1, -1], [3, -3], [-1, 1]]
+## 프레임별 [왼쪽 발, 오른쪽 발] 들림 px — 다리 아래 5줄(발)만 위로 당긴다.
+const WALK_FOOT_LIFT_BY_PHASE := [[1, 0], [0, 2], [0, 1], [2, 0]]
+const WALK_LEG_SCAN_DEPTH := 30
+const WALK_FOOT_ROWS := 5
+
+## 기본 바디 스프라이트에서 한 번만 파생해 캐시하는 4프레임 보폭 텍스처.
+static var _walk_frames_cache: Dictionary = {}
+## 스프라이트별 다리 영역 메타데이터(디버그·테스트용).
+static var _walk_leg_info_cache: Dictionary = {}
 
 const ACCENTS := {
 	"": Color(0.62, 0.68, 0.85, 1),
@@ -50,6 +71,11 @@ var npc_title: String = ""
 var facing: int = 1
 var is_walking: bool = false
 var walk_time: float = 0.0
+## 현재 걷기 사이클 프레임(0~3). 정지 상태에서는 항상 0.
+var walk_phase: int = 0
+
+var _dust_puffs: Array = []
+var _dust_seq: int = 0
 
 var _time: float = 0.0
 var _textures: Dictionary = {}
@@ -174,10 +200,103 @@ func set_facing_x(dir_x: float) -> void:
 
 
 func set_walking(walking: bool, delta: float = 0.0) -> void:
-	is_walking = walking
-	if walking:
-		walk_time += delta
+	if not walking:
+		# 정지 즉시 0프레임 접지 자세로 스냅 복귀
+		is_walking = false
+		walk_time = 0.0
+		walk_phase = 0
+		return
+	if not is_walking:
+		is_walking = true
+		walk_time = 0.0
+		walk_phase = 0
+		_spawn_dust_puff()
+	walk_time += delta
+	var next_phase: int = int(floor(walk_time * WALK_FPS)) % WALK_PHASE_COUNT
+	if next_phase != walk_phase:
+		walk_phase = next_phase
+		if walk_phase == 0 or walk_phase == 2:
+			_spawn_dust_puff()
 
+
+## 걷기 프레임에 따른 시각 오프셋(픽셀) — 정지 시 영벡터.
+func walk_visual_offset() -> Vector2:
+	if not is_walking:
+		return Vector2.ZERO
+	return Vector2(float(WALK_SWAY_X_BY_PHASE[walk_phase]), float(WALK_HOP_Y_BY_PHASE[walk_phase]))
+
+
+func walk_tilt_degrees() -> float:
+	if not is_walking:
+		return 0.0
+	return float(WALK_TILT_DEG_BY_PHASE[walk_phase])
+
+
+func walk_shadow_scale_x() -> float:
+	if not is_walking:
+		return 1.0
+	return float(WALK_SHADOW_SCALE_BY_PHASE[walk_phase])
+
+
+func walk_shadow_alpha() -> float:
+	if not is_walking:
+		return 0.32
+	return float(WALK_SHADOW_ALPHA_BY_PHASE[walk_phase])
+
+
+func dust_puff_count() -> int:
+	return _dust_puffs.size()
+
+
+func dust_puff_positions() -> Array:
+	var out: Array = []
+	for puff in _dust_puffs:
+		out.append(puff["pos"])
+	return out
+
+
+func _spawn_dust_puff() -> void:
+	# 발밑에서 뒤쪽으로 흩어지며 빠르게 사라지는 작은 픽셀 먼지 2점.
+	var back: float = -float(facing)
+	var s: float = float(_dust_seq % 4)
+	_dust_seq += 1
+	var offsets: Array = [
+		Vector2(back * (8.0 + s * 2.0), -5.0 - s),
+		Vector2(back * (2.0 + s), -4.0 - s * 0.5),
+	]
+	for i in range(offsets.size()):
+		_dust_puffs.append({
+			"pos": offsets[i],
+			"vel": Vector2(back * (18.0 + s * 5.0 + float(i) * 6.0), -10.0 - s * 2.0 - float(i) * 4.0),
+			"age": 0.0,
+			"life": 0.22 + 0.03 * s + 0.04 * float(i),
+			"size": 3.0 + float((int(s) + i) % 2),
+		})
+
+
+func _update_dust(delta: float) -> void:
+	if _dust_puffs.is_empty():
+		return
+	var alive: Array = []
+	for puff in _dust_puffs:
+		var age: float = float(puff["age"]) + delta
+		if age < float(puff["life"]):
+			puff["age"] = age
+			var vel: Vector2 = puff["vel"]
+			puff["pos"] = puff["pos"] + vel * delta
+			puff["vel"] = Vector2(vel.x * 0.86, vel.y - 6.0 * delta)
+			alive.append(puff)
+	_dust_puffs = alive
+
+
+func _draw_dust_puffs() -> void:
+	for puff in _dust_puffs:
+		var t: float = clampf(float(puff["age"]) / float(puff["life"]), 0.0, 1.0)
+		var p: Vector2 = puff["pos"]
+		var size: float = float(puff["size"]) * (1.0 - 0.35 * t)
+		var alpha: float = 0.55 * (1.0 - t) * (1.0 - t)
+		draw_rect(Rect2(floor(p.x), floor(p.y), size, size), Color(0.94, 0.91, 0.84, alpha))
+		draw_rect(Rect2(floor(p.x) - 2.0, floor(p.y) + 1.0, size, maxf(2.0, size - 1.0)), Color(0.88, 0.86, 0.80, alpha * 0.7))
 
 ## 머리 위 말풍선을 띄운다.
 func say(text: String, duration: float = 4.0) -> void:
@@ -221,6 +340,170 @@ func _sprite_texture(sprite_name: String) -> Texture2D:
 	return tex
 
 
+## 한 행의 불투명 픽셀 구간을 [시작 x, 끝 x] 쌍으로 돌려준다.
+static func _row_opaque_runs(img: Image, y: int) -> Array:
+	var runs: Array = []
+	var w: int = img.get_width()
+	var start: int = -1
+	for x in range(w):
+		var opaque: bool = img.get_pixel(x, y).a > 0.01
+		if opaque and start < 0:
+			start = x
+		elif not opaque and start >= 0:
+			runs.append(Vector2i(start, x - 1))
+			start = -1
+	if start >= 0:
+		runs.append(Vector2i(start, w - 1))
+	return runs
+
+
+static func _run_containing(runs: Array, x: int):
+	for r in runs:
+		if r.x <= x and x <= r.y:
+			return r
+	return null
+
+
+## 스프라이트 아래쪽에서 두 다리 영역을 찾는다(몸통과 붙는 지점이 다리 위 경계).
+static func _detect_leg_band(img: Image) -> Dictionary:
+	var h: int = img.get_height()
+	var bottom: int = -1
+	for y in range(h - 1, -1, -1):
+		if not _row_opaque_runs(img, y).is_empty():
+			bottom = y
+			break
+	if bottom < 0:
+		return {}
+	var runs: Array = _row_opaque_runs(img, bottom)
+	var left := Vector2i(0, 0)
+	var right := Vector2i(0, 0)
+	if runs.size() == 1:
+		var a: int = runs[0].x
+		var b: int = runs[0].y
+		var mid: int = (a + b) / 2
+		left = Vector2i(a, mid)
+		right = Vector2i(mid + 1, b)
+	else:
+		var best: int = 99999
+		for i in range(runs.size()):
+			for j in range(i + 1, runs.size()):
+				var d: int = (runs[j].x + runs[j].y) - (runs[i].x + runs[i].y)
+				if d < best:
+					best = d
+					left = runs[i]
+					right = runs[j]
+	var lc: int = (left.x + left.y) / 2
+	var rc: int = (right.x + right.y) / 2
+	var leg_top: int = bottom
+	for y in range(bottom, maxi(0, bottom - WALK_LEG_SCAN_DEPTH) - 1, -1):
+		var rr: Array = _row_opaque_runs(img, y)
+		var lr = _run_containing(rr, lc)
+		var rr2 = _run_containing(rr, rc)
+		if lr == null or rr2 == null or lr == rr2:
+			break
+		leg_top = y
+	return {"top": leg_top, "bottom": bottom, "left_center": lc, "right_center": rc}
+
+
+## 기본 바디 스프라이트에서 4프레임 걷기 보폭 텍스처를 파생한다(스프라이트당 1회, 정적 캐시).
+## 머리·몸통·무기 픽셀은 그대로 두고 다리·발 픽셀만 프레임별 좌우 보폭 · 발 들림을 준다.
+static func _build_walk_frames(sprite_name: String, source_tex: Texture2D) -> Array:
+	if source_tex == null:
+		return []
+	var src: Image = source_tex.get_image()
+	if src == null:
+		return []
+	if src.is_compressed():
+		src.decompress()
+	src.convert(Image.FORMAT_RGBA8)
+	var band: Dictionary = _detect_leg_band(src)
+	if band.is_empty():
+		_walk_leg_info_cache[sprite_name] = {}
+		return []
+	_walk_leg_info_cache[sprite_name] = band
+	var w: int = src.get_width()
+	var h: int = src.get_height()
+	var leg_top: int = int(band["top"])
+	var bottom: int = int(band["bottom"])
+	var lc: int = int(band["left_center"])
+	var rc: int = int(band["right_center"])
+	var leg_h: int = maxi(1, bottom - leg_top)
+	var rows: Dictionary = {}
+	for y in range(leg_top, bottom + 1):
+		var rr: Array = _row_opaque_runs(src, y)
+		rows[y] = [_run_containing(rr, lc), _run_containing(rr, rc)]
+	var frames: Array = []
+	for phase in range(WALK_PHASE_COUNT):
+		var frame: Image = src.duplicate() as Image
+		# 원래 다리 픽셀을 지운 뒤 보폭 이동한 다리를 다시 찍는다.
+		for y in range(leg_top, bottom + 1):
+			for side in range(2):
+				var run = rows[y][side]
+				if run == null:
+					continue
+				for x in range(run.x, run.y + 1):
+					frame.set_pixel(x, y, Color(0, 0, 0, 0))
+		for side in range(2):
+			var shift: int = int(WALK_LEG_SHIFT_BY_PHASE[phase][side])
+			var lift: int = int(WALK_FOOT_LIFT_BY_PHASE[phase][side])
+			for y in range(leg_top, bottom + 1):
+				var run = rows[y][side]
+				if run == null:
+					continue
+				# 엉덩이에 붙는 위쪽은 덜 움직이고 발끝으로 갈수록 보폭이 커진다.
+				var ramp: float = float(y - leg_top) / float(leg_h)
+				var dx: int = int(round(float(shift) * ramp))
+				var dy: int = 0
+				if lift > 0 and y >= bottom - WALK_FOOT_ROWS + 1:
+					dy = -lift
+				for x in range(run.x, run.y + 1):
+					var c: Color = src.get_pixel(x, y)
+					if c.a <= 0.0:
+						continue
+					var nx: int = x + dx
+					var ny: int = y + dy
+					if nx >= 0 and nx < w and ny >= 0 and ny < h:
+						frame.set_pixel(nx, ny, c)
+		frames.append(ImageTexture.create_from_image(frame))
+	return frames
+
+
+func walk_frame_texture(phase: int) -> Texture2D:
+	var sprite_name: String = base_sprite_name()
+	if not _walk_frames_cache.has(sprite_name):
+		_walk_frames_cache[sprite_name] = _build_walk_frames(sprite_name, _sprite_texture(sprite_name))
+	var frames: Array = _walk_frames_cache[sprite_name]
+	if frames.is_empty():
+		return _sprite_texture(sprite_name)
+	return frames[clampi(phase, 0, WALK_PHASE_COUNT - 1)]
+
+
+func idle_base_texture() -> Texture2D:
+	return _sprite_texture(base_sprite_name())
+
+
+## 지금 화면에 그릴 기본 바디 텍스처 — 걷는 동안에는 현재 프레임의 보폭 텍스처.
+func current_base_texture() -> Texture2D:
+	if is_walking:
+		return walk_frame_texture(walk_phase)
+	return idle_base_texture()
+
+
+func walk_leg_band() -> Dictionary:
+	var sprite_name: String = base_sprite_name()
+	if not _walk_frames_cache.has(sprite_name):
+		walk_frame_texture(0)
+	return _walk_leg_info_cache.get(sprite_name, {})
+
+
+func has_walk_frames() -> bool:
+	var sprite_name: String = base_sprite_name()
+	if not _walk_frames_cache.has(sprite_name):
+		walk_frame_texture(0)
+	var frames: Array = _walk_frames_cache[sprite_name]
+	return not frames.is_empty()
+
+
 func _process(delta: float) -> void:
 	_time += delta
 	if _bubble_time > 0.0:
@@ -230,6 +513,8 @@ func _process(delta: float) -> void:
 			_bubble_text = ""
 	if not is_walking:
 		walk_time = 0.0
+		walk_phase = 0
+	_update_dust(delta)
 	queue_redraw()
 
 
@@ -239,25 +524,36 @@ func _draw() -> void:
 		_draw_nameplate(-186.0)
 		_draw_bubble(-206.0)
 		return
-	# 바닥 그림자 (납작한 타원)
-	draw_set_transform(Vector2(0.0, -4.0), 0.0, Vector2(1.0, 0.42))
-	draw_circle(Vector2.ZERO, 30.0, Color(0.05, 0.04, 0.08, 0.32))
+
+	# 걷기 상태에 따른 프레임 파라미터 — 정지 시 모두 0(제자리 대기).
+	var offset: Vector2 = walk_visual_offset()
+	var tilt_deg: float = walk_tilt_degrees()
+	var shadow_scale: float = walk_shadow_scale_x()
+	var shadow_alpha: float = walk_shadow_alpha()
+
+	# 바닥 그림자 — 걷기 홉에 맞춰 살짝 줄었다가 발이 내려오면 다시 넓어진다.
+	draw_set_transform(Vector2(0.0, -4.0), 0.0, Vector2(shadow_scale, 0.42 * shadow_scale))
+	draw_circle(Vector2.ZERO, 30.0, Color(0.05, 0.04, 0.08, shadow_alpha))
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-	# 걷기 바운스(정수 스텝) · 대기 시 미세한 숨쉬기
-	var bob: float = 0.0
-	if is_walking:
-		bob = -round(absf(sin(walk_time * 11.0)) * 5.0)
-	else:
-		bob = -round((0.5 + 0.5 * sin(_time * 2.2)) * 1.2)
+	# 발밑 픽셀 먼지 퍼프 (걷는 동안 접지 프레임마다 잠깐씩)
+	_draw_dust_puffs()
 
-	var sprite_origin := Vector2(-64.0, -112.0 + bob)
-	var sprite_rect := Rect2(sprite_origin, Vector2(SPRITE_SIZE, SPRITE_SIZE))
+	# 대기 시 미세한 숨쉬기 — 걷는 동안은 홉 · 스웨이 · 기울기
+	var idle_bob: float = 0.0
+	if not is_walking:
+		idle_bob = -round((0.5 + 0.5 * sin(_time * 2.2)) * 1.2)
+
 	var flip: float = -1.0 if facing < 0 else 1.0
+	# 발밑(0, -4) 을 축으로 몸 전체를 ±2.5° 기울인다 — 바디와 헤어가 같은 변환 아래에서
+	# 그려지므로 홉 · 스웨이 · 기울기에서 머리카락이 얼굴에서 떨어지지 않는다.
+	# 좌우 반전(flip) 시 스웨이와 기울기 방향도 함께 거울처럼 뒤집힌다.
+	var pivot := Vector2(offset.x * flip, -4.0 + offset.y)
+	var tilt_rad: float = deg_to_rad(tilt_deg) * flip
+	var sprite_rect := Rect2(Vector2(-64.0, -108.0 + idle_bob), Vector2(SPRITE_SIZE, SPRITE_SIZE))
 
-	# 기본 바디 + 헤어 오버레이(틴트) — 좌우 반전은 x축 스케일 -1 로 처리
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2(flip, 1.0))
-	var base_tex: Texture2D = _sprite_texture(base_sprite_name())
+	draw_set_transform(pivot, tilt_rad, Vector2(flip, 1.0))
+	var base_tex: Texture2D = current_base_texture()
 	if base_tex != null:
 		draw_texture_rect(base_tex, sprite_rect, false)
 	var hair_tex: Texture2D = hair_texture()
