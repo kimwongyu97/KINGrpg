@@ -39,6 +39,10 @@ const TOWN_SCENE := "res://scenes/Town.tscn"
 @onready var _female_button: Button = %FemaleButton
 
 var _slot_buttons: Array[Button] = []
+## 슬롯 카드 안에 들어가는 캐릭터 SD 도트 미리보기(채워진 슬롯)와 빈 슬롯 표시(+).
+## 둘 다 mouse_filter = IGNORE 라서 슬롯 선택 터치를 막지 않는다.
+var _slot_portraits: Array[CharacterPortrait] = []
+var _slot_empty_marks: Array[Label] = []
 var _class_buttons: Dictionary = {}
 var _stat_controls: Dictionary = {}
 var _selected_slot: int = -1
@@ -64,6 +68,43 @@ func _ready() -> void:
 	for i in range(GameSession.SLOT_COUNT):
 		var slot_button: Button = get_node("%Slot" + str(i + 1) + "Button")
 		slot_button.pressed.connect(_on_slot_pressed.bind(i))
+		slot_button.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+
+		var portrait := CharacterPortrait.new()
+		portrait.name = "SlotPortrait" + str(i + 1)
+		portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		portrait.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		portrait.anchor_left = 0.5
+		portrait.anchor_right = 0.5
+		portrait.anchor_top = 0.0
+		portrait.anchor_bottom = 0.0
+		portrait.offset_left = -64.0
+		portrait.offset_right = 64.0
+		portrait.offset_top = 6.0
+		portrait.offset_bottom = 134.0
+		portrait.visible = false
+		slot_button.add_child(portrait)
+		_slot_portraits.append(portrait)
+
+		var empty_mark := Label.new()
+		empty_mark.name = "SlotEmptyMark" + str(i + 1)
+		empty_mark.text = "+"
+		empty_mark.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		empty_mark.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		empty_mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		empty_mark.add_theme_font_size_override("font_size", 76)
+		empty_mark.add_theme_color_override("font_color", Color(0.52, 0.6, 0.8, 0.7))
+		empty_mark.anchor_left = 0.5
+		empty_mark.anchor_right = 0.5
+		empty_mark.anchor_top = 0.0
+		empty_mark.anchor_bottom = 0.0
+		empty_mark.offset_left = -64.0
+		empty_mark.offset_right = 64.0
+		empty_mark.offset_top = 6.0
+		empty_mark.offset_bottom = 134.0
+		slot_button.add_child(empty_mark)
+		_slot_empty_marks.append(empty_mark)
+
 		_slot_buttons.append(slot_button)
 
 	for class_id in GameSession.CLASS_INFO:
@@ -461,6 +502,7 @@ func _refresh_slots() -> void:
 				GameSession.gender_label(str(character.get("gender", ""))),
 			]
 		_slot_buttons[i].text = "슬롯 %d\n%s" % [i + 1, slot_text]
+		_refresh_slot_preview(i, character)
 		if i == _selected_slot:
 			_slot_buttons[i].add_theme_color_override("font_color", Color(1, 0.890196, 0.560784, 1))
 		else:
@@ -491,6 +533,17 @@ func _refresh_slots() -> void:
 		_create_button.disabled = true
 		_delete_button.disabled = false
 		_enter_game_button.disabled = false
+
+
+func _refresh_slot_preview(slot_index: int, character: Dictionary) -> void:
+	var occupied: bool = not character.is_empty()
+	if slot_index >= 0 and slot_index < _slot_portraits.size():
+		var portrait: CharacterPortrait = _slot_portraits[slot_index]
+		if occupied:
+			portrait.set_character_data(character)
+		portrait.visible = occupied
+	if slot_index >= 0 and slot_index < _slot_empty_marks.size():
+		_slot_empty_marks[slot_index].visible = not occupied
 
 
 func _on_enter_game_pressed() -> void:

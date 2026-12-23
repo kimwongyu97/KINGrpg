@@ -104,6 +104,10 @@ var _block_rects: Array = []
 var _rng := RandomNumberGenerator.new()
 var _press_screen_pos := Vector2.ZERO
 var _press_tracking := false
+## 멀티터치 탭 판정 — 터치 손가락 index 별로 누른 화면 좌표를 기억한다.
+## (조이스틱을 한 손가락으로 잡은 채 다른 손가락으로 NPC·모험가를 터치할 때 index > 0 은
+##  터치 에뮬레이션 마우스가 오지 않고 InputEventScreenTouch 로만 도착한다.)
+var _touch_press_positions: Dictionary = {}
 
 # --- 타겟팅 · 자동 접근 ---
 var _target_actor: TownActor = null
@@ -499,7 +503,25 @@ func _is_modal_open() -> bool:
 # 입력 — 월드 터치로 NPC · 다른 모험가 선택
 # ---------------------------------------------------------------------------
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		# 터치 손가락은 index 와 관계없이 모두 처리한다 (index 0 은 에뮬레이션 마우스와 같은 탭이라
+		# 아래 마우스 분기에서 device=-1 인 합성 마우스를 건너뛰어 중복 실행을 막는다).
+		if _is_modal_open():
+			# 모달이 열린 뒤 도착한 손가락 해제로 뒤의 월드 대상을 바꾸지 않게 한다.
+			_touch_press_positions.clear()
+			return
+		if event.pressed:
+			_touch_press_positions[event.index] = event.position
+		elif _touch_press_positions.has(event.index):
+			var touch_start: Vector2 = _touch_press_positions[event.index]
+			_touch_press_positions.erase(event.index)
+			if event.position.distance_to(touch_start) <= 32.0:
+				handle_tap_screen(event.position)
+		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		# 터치에서 합성된 마우스(device = -1)는 위 ScreenTouch 처리와 겹치므로 건너뛴다.
+		if event.device == InputEvent.DEVICE_ID_EMULATION:
+			return
 		if event.pressed:
 			_press_screen_pos = event.position
 			_press_tracking = true
@@ -817,6 +839,34 @@ func _make_dark_button(node_name: String, text: String, font_size: int, min_size
 	return button
 
 
+## Godot 4.3 의 Button 은 '터치 에뮬레이션 마우스'가 배정된 첫 손가락의 마우스 이벤트로만 pressed 를 낸다.
+## 조이스틱을 한 손가락으로 잡은 채 다른 손가락(index > 0)으로 버튼을 누르면 pressed 가 오지 않고
+## Button 에 ScreenTouch 만 전달되므로, 그 터치를 직접 감지해 같은 동작을 실행한다.
+## (에뮬레이션 마우스가 함께 오는 터치는 Button 이 이미 처리하므로 중복 실행하지 않는다.)
+func _enable_touch_fallback(button: Button, action: Callable) -> void:
+	button.gui_input.connect(_on_touch_fallback_gui_input.bind(button, action))
+
+
+func _on_touch_fallback_gui_input(event: InputEvent, button: Button, action: Callable) -> void:
+	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			# 마우스(또는 터치 에뮬레이션 마우스)가 이 버튼을 누르는 중 — Button 이 pressed 를 낼 것이다.
+			button.set_meta("_touch_fallback_claimed", event.pressed)
+	elif event is InputEventScreenTouch:
+		if event.pressed:
+			var claimed: bool = bool(button.get_meta("_touch_fallback_claimed", false))
+			button.set_meta("_fallback_touch_index", -1 if claimed else event.index)
+			button.set_meta("_fallback_touch_pos", event.position)
+		else:
+			var fallback_index: int = int(button.get_meta("_fallback_touch_index", -1))
+			if fallback_index == event.index:
+				button.set_meta("_fallback_touch_index", -1)
+				var touch_start: Vector2 = button.get_meta("_fallback_touch_pos", Vector2.ZERO)
+				if event.position.distance_to(touch_start) <= 48.0:
+					action.call()
+					button.accept_event()
+
+
 func _make_light_button(node_name: String, text: String, font_size: int, min_size: Vector2) -> Button:
 	var button := Button.new()
 	button.name = node_name
@@ -928,6 +978,7 @@ func _build_hud() -> void:
 
 	_back_button = _make_dark_button("BackButton", "← 캐릭터 선택", 18, Vector2(196.0, 48.0))
 	_back_button.pressed.connect(_on_back_pressed)
+	_enable_touch_fallback(_back_button, _on_back_pressed)
 	bottom_row.add_child(_back_button)
 
 	# --- 오른쪽 위: 계정 배지 · 클라우드 저장 상태 ---
@@ -978,14 +1029,17 @@ func _build_hud() -> void:
 
 	_bag_button = _make_dark_button("BagButton", "🎒 가방/장비", 20, Vector2(186.0, 68.0))
 	_bag_button.pressed.connect(_on_bag_pressed)
+	_enable_touch_fallback(_bag_button, _on_bag_pressed)
 	menu_box.add_child(_bag_button)
 
 	_stats_button = _make_dark_button("StatsButton", "📊 스탯", 20, Vector2(186.0, 68.0))
 	_stats_button.pressed.connect(_on_stats_pressed)
+	_enable_touch_fallback(_stats_button, _on_stats_pressed)
 	menu_box.add_child(_stats_button)
 
 	_guide_button = _make_dark_button("GuideButton", "🗺️ 마을 안내", 20, Vector2(186.0, 68.0))
 	_guide_button.pressed.connect(_on_guide_pressed)
+	_enable_touch_fallback(_guide_button, _on_guide_pressed)
 	menu_box.add_child(_guide_button)
 
 	# --- 왼쪽 아래: 가상 조이스틱 (왼쪽 아래 사분면 아무 곳이나 터치) ---
@@ -999,6 +1053,8 @@ func _build_hud() -> void:
 	_joystick.offset_top = 0.0
 	_joystick.offset_right = 0.0
 	_joystick.offset_bottom = -182.0
+	# 조이스틱을 잡은 손가락과 다른 손가락이 조이스틱 영역 안을 탭하면 월드 탭으로 넘긴다.
+	_joystick.secondary_tap.connect(handle_tap_screen)
 	_hud_root.add_child(_joystick)
 
 	# --- 하단 채팅 바 ---
@@ -1052,6 +1108,7 @@ func _build_hud() -> void:
 
 	_chat_send_button = _make_dark_button("ChatSendButton", "전송", 22, Vector2(104.0, 52.0))
 	_chat_send_button.pressed.connect(_on_chat_send_pressed)
+	_enable_touch_fallback(_chat_send_button, _on_chat_send_pressed)
 	chat_row.add_child(_chat_send_button)
 
 	_build_action_pad()
@@ -1116,12 +1173,14 @@ func _build_action_pad() -> void:
 	_talk_button.position = Vector2(62.0, 44.0)
 	_talk_button.tooltip_text = "가까운 NPC·다른 모험가에게 말 걸기 (자동 타겟팅)"
 	_talk_button.pressed.connect(_on_talk_pressed)
+	_enable_touch_fallback(_talk_button, _on_talk_pressed)
 	_action_pad.add_child(_talk_button)
 
 	_target_button = _make_action_button("TargetButton", "🎯 타겟", Vector2(104.0, 44.0), 17)
 	_target_button.position = Vector2(98.0, 0.0)
 	_target_button.tooltip_text = "가까운 순서대로 대상 전환"
 	_target_button.pressed.connect(_on_target_pressed)
+	_enable_touch_fallback(_target_button, _on_target_pressed)
 	_action_pad.add_child(_target_button)
 
 	_action_hint_label = _make_label("", 18, Color(1.0, 0.92, 0.66, 1.0))

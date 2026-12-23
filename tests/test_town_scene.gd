@@ -79,6 +79,32 @@ func _tap_control(control: Control) -> void:
 	await _tap(control.get_global_rect().get_center())
 
 
+## 멀티터치 재현 — 지정한 터치 index 의 손가락을 누르고 / 끄고 / 끌어 준다.
+## (index 0 은 조이스틱, index 1 은 둘째 손가락 — index 1 은 Godot 의 터치→마우스 에뮬레이션을 받지 못한다.)
+func _touch_down(index: int, pos: Vector2) -> void:
+	var ev := InputEventScreenTouch.new()
+	ev.index = index
+	ev.position = pos
+	ev.pressed = true
+	Input.parse_input_event(ev)
+
+
+func _touch_up(index: int, pos: Vector2) -> void:
+	var ev := InputEventScreenTouch.new()
+	ev.index = index
+	ev.position = pos
+	ev.pressed = false
+	Input.parse_input_event(ev)
+
+
+func _touch_drag(index: int, pos: Vector2, relative: Vector2) -> void:
+	var ev := InputEventScreenDrag.new()
+	ev.index = index
+	ev.position = pos
+	ev.relative = relative
+	Input.parse_input_event(ev)
+
+
 func _hit_label(control: Control) -> String:
 	var hit: Control = _hit_test(control.get_tree().root, control.get_global_rect().get_center())
 	if hit == null:
@@ -1236,6 +1262,133 @@ func _run() -> void:
 	check(town.target_actor() == partners["궁수하린"] and partners["궁수하린"].is_targeted, "Auto-approach keeps the target selected with its ring")
 	check(not town.is_auto_approaching(), "Auto-approach stops once it arrives")
 	await _tap_control(_find(town, "PlayerMenuCloseButton"))
+	town.clear_target()
+	player.position = Vector2(800.0, 1078.0)
+	town.set_process(true)
+	town._update_camera()
+	await _wait(2)
+
+	# =====================================================================
+	# 9-c) 멀티터치 — 조이스틱(index 0)을 잡은 채 둘째 손가락(index 1)으로 타겟 선택 · 액션 버튼
+	# =====================================================================
+	_freeze_partners(town)
+	_place_player_near_actor(town, npc_shop)
+	town.clear_target()
+	town.set_process(false)
+	town._update_camera()
+	await _wait(2)
+
+	var stick_origin := Vector2(120.0, 880.0)
+	var stick_drag_pos := stick_origin + Vector2(0.0, -70.0)
+	_touch_down(0, stick_origin)
+	await _wait(2)
+	_touch_drag(0, stick_drag_pos, Vector2(0.0, -70.0))
+	await _wait(2)
+	check(joystick.active and joystick._touch_index == 0 and joystick.direction == Vector2(0.0, -1.0), "Finger 0 holds the joystick and is tracked as touch index 0 (%s)" % str(joystick.direction))
+	var before_stick_walk: Vector2 = player.position
+	town._process(0.1)
+	check(player.position.y < before_stick_walk.y - 20.0, "Holding the joystick walks the player up (%s -> %s)" % [str(before_stick_walk), str(player.position)])
+	town._update_camera()
+	await _wait(1)
+
+	# 둘째 손가락(index 1)으로 NPC 터치 → 에뮬레이션 마우스 없이 ScreenTouch 로만 도착해도 대상 선택 + 발밑 타겟 링
+	var npc_touch_pos: Vector2 = _actor_screen_pos(npc_shop)
+	_touch_down(1, npc_touch_pos)
+	await _wait(2)
+	check(joystick.active and joystick.direction == Vector2(0.0, -1.0) and joystick._touch_index == 0, "Second finger press does not steal or steer the joystick (%s)" % str(joystick.direction))
+	_touch_up(1, npc_touch_pos)
+	await _wait(2)
+	check(town.target_actor() == npc_shop, "Second-finger tap while holding the joystick selects the NPC (%s)" % (town.target_actor().nameplate_text() if town.target_actor() != null else "<null>"))
+	check(npc_shop.is_targeted and npc_shop.target_ring_color == actor_consts.TARGET_RING_COLOR_NPC, "Second-finger tap shows the target ring under the NPC's feet")
+	check(joystick.active and joystick.direction == Vector2(0.0, -1.0) and joystick._touch_index == 0, "Joystick is still held by finger 0 after the second-finger tap")
+	var before_continue_walk: Vector2 = player.position
+	town._process(0.1)
+	check(player.position.y < before_continue_walk.y - 20.0, "Player keeps walking after targeting with the second finger (%s -> %s)" % [str(before_continue_walk), str(player.position)])
+	check(town.target_actor() == npc_shop and npc_shop.is_targeted, "Walking with the joystick keeps the selected target ring")
+	town._update_camera()
+	await _wait(1)
+
+	# 둘째 손가락이 조이스틱 영역 안에서 끌어도 스틱 방향·중심을 바꾸지 않는다
+	var stick_origin_local: Vector2 = joystick._origin
+	_touch_down(1, Vector2(200.0, 900.0))
+	await _wait(2)
+	_touch_drag(1, Vector2(260.0, 900.0), Vector2(60.0, 0.0))
+	await _wait(2)
+	check(joystick._touch_index == 0 and joystick._origin == stick_origin_local and joystick.direction == Vector2(0.0, -1.0), "Second finger dragging inside the joystick rect does not steer or recenter the stick (%s)" % str(joystick.direction))
+	_touch_up(1, Vector2(260.0, 900.0))
+	await _wait(2)
+
+	# 조이스틱 영역 안에 비친 다른 모험가를 둘째 손가락으로 탭 → 조이스틱이 뺏지 않고 월드 탭으로 넘긴다
+	# (플레이어를 남쪽 광장 (640, 1000) 에 세우면 카메라가 y=960 에서 멈춰 초보영수의 터치 지점이 조이스틱 사각형 안에 들어온다.)
+	town.clear_target()
+	var joystick_behind_actor = partners["초보영수"]
+	player.position = Vector2(640.0, 1000.0)
+	check(town.is_walkable(player.position), "Player spot south of the plaza for the joystick-area tap test is walkable")
+	town._update_camera()
+	await _wait(2)
+	var inside_pos: Vector2 = _actor_screen_pos(joystick_behind_actor)
+	check(joy_rect.has_point(inside_pos) and _hit_test(root, inside_pos) == joystick, "Actor touch point sits behind the joystick rect (pos=%s, hit=%s)" % [str(inside_pos), str(_hit_test(root, inside_pos))])
+	_touch_down(1, inside_pos)
+	await _wait(2)
+	_touch_up(1, inside_pos)
+	await _wait(2)
+	check(town.target_actor() == joystick_behind_actor and joystick_behind_actor.is_targeted, "Second-finger tap inside the joystick rect selects the actor behind it (%s)" % (town.target_actor().nameplate_text() if town.target_actor() != null else "<null>"))
+	check(joystick.active and joystick._touch_index == 0, "Joystick is not stolen by the tap inside its rect")
+	_touch_up(0, stick_drag_pos)
+	await _wait(2)
+	check(not joystick.active and joystick.direction == Vector2.ZERO, "Releasing finger 0 ends the joystick")
+
+	# --- 조이스틱을 잡은 채 둘째 손가락으로 [타겟] · [대화하기] 버튼 ---
+	_freeze_partners(town)
+	player.position = Vector2(800.0, 1078.0)
+	town.clear_target()
+	town._update_camera()
+	await _wait(2)
+	_touch_down(0, stick_origin)
+	await _wait(2)
+	check(joystick.active and joystick._touch_index == 0, "Finger 0 holds the joystick for the action-button multi-touch test")
+	var target_center: Vector2 = target_button.get_global_rect().get_center()
+	_touch_down(1, target_center)
+	await _wait(2)
+	_touch_up(1, target_center)
+	await _wait(2)
+	check(town.target_actor() == partners["궁수하린"] and partners["궁수하린"].is_targeted, "Second-finger tap on 타겟 while holding the joystick selects the nearest target (%s)" % (town.target_actor().nameplate_text() if town.target_actor() != null else "<null>"))
+	check(joystick.active and joystick._touch_index == 0, "Joystick stays active after the second-finger 타겟 tap")
+	_touch_down(1, target_center)
+	await _wait(2)
+	_touch_up(1, target_center)
+	await _wait(2)
+	check(town.target_actor() == partners["초보영수"], "Second-finger 타겟 tap cycles exactly one target (%s)" % (town.target_actor().nameplate_text() if town.target_actor() != null else "<null>"))
+	check(not partners["궁수하린"].is_targeted and partners["초보영수"].is_targeted, "Second-finger 타겟 tap moves the ring once")
+
+	_place_player_near_actor(town, npc_shop)
+	town.clear_target()
+	town._update_camera()
+	await _wait(2)
+	var talk_center: Vector2 = talk_button.get_global_rect().get_center()
+	_touch_down(1, talk_center)
+	await _wait(2)
+	_touch_up(1, talk_center)
+	await _wait(2)
+	check(town.target_actor() == npc_shop and npc_shop.is_targeted, "Second-finger tap on 대화하기 auto-targets the nearest NPC (%s)" % (town.target_actor().nameplate_text() if town.target_actor() != null else "<null>"))
+	var multi_dialog: Control = _find(town, "NpcDialog")
+	check(multi_dialog != null and multi_dialog.visible and (_find(town, "NpcDialogTitle") as Label).text.contains("잡화상인"), "Second-finger tap on 대화하기 opens the NPC dialog while the joystick is held")
+	_touch_up(0, stick_drag_pos)
+	await _wait(2)
+	await _tap_control(_find(town, "NpcDialogCloseButton"))
+	check(not multi_dialog.visible, "NPC dialog closes after the multi-touch talk test")
+
+	# --- 다른 손가락 없이 index 1 단독 탭 — 에뮬레이션 마우스로 Button 이 처리, 폴백은 중복 실행하지 않는다 ---
+	_freeze_partners(town)
+	player.position = Vector2(800.0, 1078.0)
+	town.clear_target()
+	town._update_camera()
+	await _wait(2)
+	_touch_down(1, target_center)
+	await _wait(2)
+	_touch_up(1, target_center)
+	await _wait(2)
+	check(town.target_actor() == partners["궁수하린"], "Standalone index-1 tap on 타겟 selects only the first target (no double fire) (%s)" % (town.target_actor().nameplate_text() if town.target_actor() != null else "<null>"))
 	town.clear_target()
 	player.position = Vector2(800.0, 1078.0)
 	town.set_process(true)

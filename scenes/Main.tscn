@@ -215,9 +215,9 @@ corner_radius_top_right = 10
 corner_radius_bottom_right = 10
 corner_radius_bottom_left = 10
 content_margin_left = 8.0
-content_margin_top = 8.0
+content_margin_top = 140.0
 content_margin_right = 8.0
-content_margin_bottom = 8.0
+content_margin_bottom = 4.0
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_slot_hover"]
 bg_color = Color(0.262745, 0.32549, 0.513726, 1)
@@ -231,9 +231,9 @@ corner_radius_top_right = 10
 corner_radius_bottom_right = 10
 corner_radius_bottom_left = 10
 content_margin_left = 8.0
-content_margin_top = 8.0
+content_margin_top = 140.0
 content_margin_right = 8.0
-content_margin_bottom = 8.0
+content_margin_bottom = 4.0
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_slot_pressed"]
 bg_color = Color(0.560784, 0.419608, 0.113725, 1)
@@ -247,9 +247,9 @@ corner_radius_top_right = 10
 corner_radius_bottom_right = 10
 corner_radius_bottom_left = 10
 content_margin_left = 8.0
-content_margin_top = 8.0
+content_margin_top = 140.0
 content_margin_right = 8.0
-content_margin_bottom = 8.0
+content_margin_bottom = 4.0
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_slot_focus"]
 draw_center = false
@@ -275,9 +275,9 @@ corner_radius_top_right = 10
 corner_radius_bottom_right = 10
 corner_radius_bottom_left = 10
 content_margin_left = 8.0
-content_margin_top = 8.0
+content_margin_top = 140.0
 content_margin_right = 8.0
-content_margin_bottom = 8.0
+content_margin_bottom = 4.0
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_input_normal"]
 bg_color = Color(0.105882, 0.129412, 0.223529, 1)
@@ -1060,9 +1060,9 @@ alignment = 1
 
 [node name="Slot1Button" type="Button" parent="Center/SlotView/SlotsRow"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(220, 132)
+custom_minimum_size = Vector2(220, 216)
 layout_mode = 2
-theme_override_font_sizes/font_size = 18
+theme_override_font_sizes/font_size = 16
 theme_override_styles/disabled = SubResource("StyleBoxFlat_slot_disabled")
 theme_override_styles/focus = SubResource("StyleBoxFlat_slot_focus")
 theme_override_styles/hover = SubResource("StyleBoxFlat_slot_hover")
@@ -1072,9 +1072,9 @@ text = "슬롯 1\n빈 슬롯"
 
 [node name="Slot2Button" type="Button" parent="Center/SlotView/SlotsRow"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(220, 132)
+custom_minimum_size = Vector2(220, 216)
 layout_mode = 2
-theme_override_font_sizes/font_size = 18
+theme_override_font_sizes/font_size = 16
 theme_override_styles/disabled = SubResource("StyleBoxFlat_slot_disabled")
 theme_override_styles/focus = SubResource("StyleBoxFlat_slot_focus")
 theme_override_styles/hover = SubResource("StyleBoxFlat_slot_hover")
@@ -1084,9 +1084,9 @@ text = "슬롯 2\n빈 슬롯"
 
 [node name="Slot3Button" type="Button" parent="Center/SlotView/SlotsRow"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(220, 132)
+custom_minimum_size = Vector2(220, 216)
 layout_mode = 2
-theme_override_font_sizes/font_size = 18
+theme_override_font_sizes/font_size = 16
 theme_override_styles/disabled = SubResource("StyleBoxFlat_slot_disabled")
 theme_override_styles/focus = SubResource("StyleBoxFlat_slot_focus")
 theme_override_styles/hover = SubResource("StyleBoxFlat_slot_hover")

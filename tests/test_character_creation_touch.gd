@@ -124,6 +124,18 @@ func _run() -> void:
 		_check_tappable(pair[0], pair[1])
 	check(create_btn.disabled, "Create button disabled before slot select")
 
+	# ---------- 빈 슬롯: 스프라이트 미리보기는 숨기고 + 표시를 보여 준다 ----------
+	var slot1_portrait = slot1.find_child("SlotPortrait1", true, false)
+	var slot2_portrait = slot2.find_child("SlotPortrait2", true, false)
+	var slot3_portrait = slot3.find_child("SlotPortrait3", true, false)
+	check(slot1_portrait != null and slot2_portrait != null and slot3_portrait != null, "Each slot card has a CharacterPortrait sprite preview child")
+	for p in [slot1_portrait, slot2_portrait, slot3_portrait]:
+		check(p != null and not p.visible, "Empty slot hides its sprite preview")
+		check(p != null and p.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Slot sprite preview ignores the mouse so it never blocks slot taps")
+		check(p != null and p.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST, "Slot sprite preview uses nearest-neighbor filtering for crisp pixels")
+	var slot1_empty_mark: Label = slot1.find_child("SlotEmptyMark1", true, false) as Label
+	check(slot1_empty_mark != null and slot1_empty_mark.visible and slot1_empty_mark.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Empty slot shows a clean + placeholder that ignores touches")
+
 	await _tap_control(slot1)
 	check(main._selected_slot == 0, "Tapping Slot1Button selects slot 1 via touch")
 	check(not create_btn.disabled and delete_btn.disabled, "Empty slot: create enabled, delete disabled")
@@ -266,6 +278,20 @@ func _run() -> void:
 	check(created.get("class", "") == "mage" and created.get("gender", "") == "male", "Created character saved as male mage")
 	check(main.get_node("%StatusLabel").text.contains("생성 완료"), "Status label shows creation result")
 	check(slot1.text.contains("터치테스트"), "Slot 1 button shows new character")
+	# ---------- 슬롯 카드 안 캐릭터 SD 도트 스프라이트 미리보기 ----------
+	check(slot1_portrait != null and slot1_portrait.visible, "Occupied slot shows a character sprite preview inside the card")
+	check(slot1_portrait != null and slot1_portrait.base_sprite_name() == "base_mage_male", "Slot preview layers the character's class/gender base sprite (base_mage_male) (%s)" % (slot1_portrait.base_sprite_name() if slot1_portrait != null else "<null>"))
+	check(slot1_portrait != null and slot1_portrait.hair_sprite_name() == "hair_m_buzz", "Slot preview layers the character's hair sprite (hair_m_buzz) (%s)" % (slot1_portrait.hair_sprite_name() if slot1_portrait != null else "<null>"))
+	check(slot1_portrait != null and slot1_portrait.hair_color == "black", "Slot preview uses the character's hair color (%s)" % (slot1_portrait.hair_color if slot1_portrait != null else "<null>"))
+	check(slot1_portrait != null and slot1_portrait.size.x >= 64.0 and slot1_portrait.size.y >= 64.0, "Slot preview sprite is big enough to read (%s)" % (str(slot1_portrait.size) if slot1_portrait != null else "<null>"))
+	check(slot1_portrait != null and slot1.get_global_rect().encloses(slot1_portrait.get_global_rect()), "Slot preview sits inside the slot card")
+	check(slot1_empty_mark != null and not slot1_empty_mark.visible, "Occupied slot hides the + placeholder")
+	check(slot2_portrait != null and not slot2_portrait.visible, "Empty slot 2 keeps its sprite preview hidden")
+	var slot1_preview_center: Vector2 = slot1_portrait.get_global_rect().get_center() if slot1_portrait != null else Vector2.ZERO
+	check(slot1_portrait != null and _hit_test(root, slot1_preview_center) == slot1, "Touch over the slot sprite preview still hits the slot button (%s)" % _hit_label(slot1))
+	await _tap(slot1_preview_center)
+	check(main._selected_slot == 0, "Tapping right on the slot sprite preview selects the slot")
+	check((slot1_portrait != null and slot1_portrait.get_global_rect().size.x <= 128.0), "Slot preview draws the 128px sprite region without overflowing the card")
 
 	# ---------- 슬롯 화면 복귀 후 삭제 다이얼로그 — 실제 터치 ----------
 	await _tap_control(slot1)
@@ -282,6 +308,8 @@ func _run() -> void:
 	await _tap_control(confirm_delete_btn)
 	check(not main.get_node("%DeleteConfirm").visible and gs.character_in_slot(0).is_empty(), "Touch on Delete confirms deletion")
 	check(slot1.text.contains("빈 슬롯"), "Slot 1 back to empty")
+	check(slot1_portrait != null and not slot1_portrait.visible, "Deleting the character hides the slot sprite preview again")
+	check(slot1_empty_mark != null and slot1_empty_mark.visible, "Deleting the character restores the + placeholder")
 
 	# ---------- 두 번째 캐릭터 생성 → 뒤로가기 버튼 터치 ----------
 	await _tap_control(slot1)

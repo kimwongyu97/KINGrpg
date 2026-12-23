@@ -6,6 +6,9 @@ extends Control
 ## (direction, 길이 0 또는 1)을 내보내고, 손을 떼면 그 즉시 0이 된다. (가속 · 관성 · 미끄러짐 없음)
 
 signal direction_changed(dir: Vector2)
+## 조이스틱을 잡은 손가락과 다른 손가락이 조이스틱 영역 안을 짧게 탭했을 때 — 화면 좌표.
+## (조이스틱이 다른 손가락을 뺏지 않고, 그 아래 월드의 NPC·모험가 선택으로 넘긴다.)
+signal secondary_tap(screen_pos: Vector2)
 
 const STICK_RADIUS := 64.0
 ## 중심에서 약 19px — 스틱을 살짝 스치는 손떨림으로 캐릭터가 스르르 미끄러지지 않게 넉넉히 잡는다.
@@ -19,6 +22,8 @@ var active: bool = false
 var _origin: Vector2 = Vector2.ZERO
 var _knob: Vector2 = Vector2.ZERO
 var _touch_index: int = -1
+var _secondary_touch_index: int = -1
+var _secondary_touch_start: Vector2 = Vector2.ZERO
 
 
 func _ready() -> void:
@@ -49,6 +54,7 @@ static func snap_direction(raw: Vector2) -> Vector2:
 func reset() -> void:
 	active = false
 	_touch_index = -1
+	_secondary_touch_index = -1
 	_knob = Vector2.ZERO
 	_set_direction(Vector2.ZERO)
 	queue_redraw()
@@ -56,13 +62,22 @@ func reset() -> void:
 
 ## 화면 어디서 손을 떼더라도(조이스틱 영역 밖 · 모달 위) 놓친 해제 이벤트를 반드시 잡는다.
 func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		if not event.pressed and event.index == _secondary_touch_index:
+			# 조이스틱 영역 안에서 누른 다른 손가락의 해제 — 짧은 탭이면 조이스틱 아래 월드 탭으로 넘긴다.
+			# (_gui_input 은 놓친 해제를 못 받을 수 있어 _input 에서 화면 좌표로 마무리한다.)
+			_secondary_touch_index = -1
+			if event.position.distance_to(_secondary_touch_start) <= 32.0:
+				secondary_tap.emit(event.position)
 	if not active:
 		return
 	if event is InputEventScreenTouch:
 		if not event.pressed and event.index == _touch_index:
 			_end()
 	elif event is InputEventMouseButton:
-		if event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
+		# 실제 마우스(터치 에뮬레이션 device=-1 이 아닌) 로 잡은 경우에만 마우스 해제로 끝낸다.
+		# 터치로 잡은 조이스틱은 해당 손가락 ScreenTouch 해제로만 끝낸다.
+		if event.button_index == MOUSE_BUTTON_LEFT and not event.pressed and _touch_index < 0:
 			_end()
 
 
@@ -78,21 +93,40 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed:
-				_begin(event.position)
-			else:
+				# 아직 잡은 손가락이 없을 때만 시작한다 (에뮬레이션 마우스가 먼저 와도 ScreenTouch 가 index 를 물려받는다).
+				if _touch_index < 0 and not active:
+					_begin(event.position)
+			elif active and _touch_index < 0:
 				_end()
 			accept_event()
 	elif event is InputEventMouseMotion:
-		if active and (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+		if active and _touch_index < 0 and (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
 			_move(event.position)
 			accept_event()
 	elif event is InputEventScreenTouch:
-		if event.pressed and _touch_index < 0:
-			_touch_index = event.index
-			_begin(event.position)
-		elif not event.pressed and event.index == _touch_index:
-			_end()
-		accept_event()
+		if event.pressed:
+			if _touch_index < 0 and not active:
+				# 조이스틱 영역에 처음 닿은 손가락을 주인 손가락으로 잡는다.
+				_touch_index = event.index
+				_begin(event.position)
+				accept_event()
+			elif active and _touch_index < 0:
+				# 터치 에뮬레이션 마우스가 먼저 조이스틱을 열었으면 이 손가락의 index 를 기록한다.
+				_touch_index = event.index
+				accept_event()
+			elif event.index == _touch_index:
+				_begin(event.position)
+				accept_event()
+			else:
+				# 다른 손가락은 조이스틱을 뺏지 않는다 — 이 영역 안에서 짧은 탭이면 _input 의 해제 처리에서
+				# 조이스틱 아래 월드 탭(secondary_tap)으로 넘긴다.
+				if _secondary_touch_index < 0:
+					_secondary_touch_index = event.index
+					_secondary_touch_start = get_global_transform() * event.position
+		else:
+			if event.index == _touch_index:
+				_end()
+				accept_event()
 	elif event is InputEventScreenDrag:
 		# 조이스틱을 잡은 손가락(index)의 드래그만 따른다 — 다른 손가락이 스틱을 끌지 못하게.
 		if active and event.index == _touch_index:
