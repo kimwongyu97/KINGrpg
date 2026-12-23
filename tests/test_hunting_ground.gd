@@ -719,7 +719,7 @@ func _run() -> void:
 
 	var player = hunting.player_actor()
 	check(player != null and player.is_player and player.nameplate_text() == "원규" and player.roleplate_text() == "[워리어]", "Player actor uses the active GameSession character")
-	check(player.base_sprite_name() == "base_warrior_male" and player.hair_sprite_name() == "hair_m_shortcut", "Player layers base_warrior_male + hair_m_shortcut")
+	check(player.base_sprite_name() == "base_male_underwear" and player.hair_sprite_name() == "hair_m_shortcut", "Player layers base_male_underwear + hair_m_shortcut")
 	check(player.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST, "Player actor uses NEAREST")
 	check(hunting.is_walkable(player.position), "Player spawns on a walkable tile (%s)" % str(player.position))
 	var portals: Array = hunting.portal_actors()
@@ -2329,9 +2329,9 @@ func _run() -> void:
 	var rd = rival_by_account.get("acc_doni", null)
 	check(rh != null and rm != null and rd != null, "Rivals are keyed by real account ids (acc_harin · acc_minsu · acc_doni)")
 	if rh != null and rm != null and rd != null:
-		check(rh.base_sprite_name() == "base_ranger_female" and rh.hair_sprite_name() == "hair_f_ponytail" and rh.hair_color == "black", "접속하린 = ranger female + hair_f_ponytail black")
-		check(rm.base_sprite_name() == "base_warrior_male" and rm.hair_sprite_name() == "hair_m_shortcut" and rm.hair_color == "brown", "접속민수 = warrior male + hair_m_shortcut brown")
-		check(rd.base_sprite_name() == "base_mage_female" and rd.hair_sprite_name() == "hair_f_wave" and rd.hair_color == "white", "접속도니 = mage female + hair_f_wave white")
+		check(rh.base_sprite_name() == "base_female_underwear" and rh.hair_sprite_name() == "hair_f_ponytail" and rh.hair_color == "black", "접속하린 = female underwear base + hair_f_ponytail black")
+		check(rm.base_sprite_name() == "base_male_underwear" and rm.hair_sprite_name() == "hair_m_shortcut" and rm.hair_color == "brown", "접속민수 = male underwear base + hair_m_shortcut brown")
+		check(rd.base_sprite_name() == "base_female_underwear" and rd.hair_sprite_name() == "hair_f_wave" and rd.hair_color == "white", "접속도니 = female underwear base + hair_f_wave white")
 		check(rh.rival_level == 12 and rm.rival_level == 8 and rd.rival_level == 15, "Rival levels come from each real player's level (12 · 8 · 15)")
 		check(rh.roleplate_text() == "[Lv.12 레인저]" and rm.roleplate_text() == "[Lv.8 워리어]" and rd.roleplate_text() == "[Lv.15 메이지]", "Roleplates show [Lv.N 직업] from real players (%s / %s / %s)" % [rh.roleplate_text(), rm.roleplate_text(), rd.roleplate_text()])
 		check(rh.nameplate_title_color() == Color(1.0, 1.0, 1.0, 1.0), "Normal real rival nameplate is white")

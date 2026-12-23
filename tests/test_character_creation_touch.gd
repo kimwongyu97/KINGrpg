@@ -208,6 +208,7 @@ func _run() -> void:
 		"base_warrior_male", "base_warrior_female",
 		"base_ranger_male", "base_ranger_female",
 		"base_mage_male", "base_mage_female",
+		"base_male_underwear", "base_female_underwear",
 		"hair_m_shortcut", "hair_m_buzz", "hair_m_perm", "hair_m_part",
 		"hair_f_bob", "hair_f_long", "hair_f_ponytail", "hair_f_wave",
 	]
@@ -215,32 +216,32 @@ func _run() -> void:
 		var sprite_path: String = "res://assets/sprites/%s.png" % sprite_name
 		check(ResourceLoader.exists(sprite_path) and load(sprite_path) is Texture2D, "Sprite texture loads: %s" % sprite_name)
 	check(preview.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST, "CharacterPreview uses nearest-neighbor texture filter for crisp pixels")
-	check(preview.base_sprite_name() == "base_novice_male", "Before class pick, preview shows novice male base sprite")
+	check(preview.base_sprite_name() == "base_male_underwear", "Before class pick, preview shows the male underwear default base body")
 	await _tap_control(buttons["WarriorButton"])
 	check(main._selected_class == "warrior" and preview.current_class == "warrior", "Touch on WarriorButton selects warrior")
-	check(preview.base_sprite_name() == "base_warrior_male" and preview.hair_sprite_name() == "hair_m_shortcut", "Warrior male preview layers base_warrior_male + hair_m_shortcut")
+	check(preview.base_sprite_name() == "base_male_underwear" and preview.hair_sprite_name() == "hair_m_shortcut", "Warrior male preview layers base_male_underwear + hair_m_shortcut")
 	check(preview_label.text == "워리어 · 검", "Preview label updates to 워리어 · 검")
 	check(not buttons["ConfirmButton"].disabled and not buttons["ResetStatsButton"].disabled, "Confirm/Reset enabled after class picked")
 	check(not buttons["StrPlusButton"].disabled and buttons["StrMinusButton"].disabled, "Stat + enabled (10 pt), stat - still disabled at base")
 
 	await _tap_control(buttons["RangerButton"])
 	check(main._selected_class == "ranger" and preview.current_class == "ranger" and preview_label.text == "레인저 · 활", "Touch on RangerButton selects ranger")
-	check(preview.base_sprite_name() == "base_ranger_male", "Ranger male preview uses base_ranger_male")
+	check(preview.base_sprite_name() == "base_male_underwear", "Ranger male preview uses base_male_underwear")
 	await _tap_control(buttons["MageButton"])
 	check(main._selected_class == "mage" and preview.current_class == "mage" and preview_label.text == "메이지 · 지팡이", "Touch on MageButton selects mage")
-	check(preview.base_sprite_name() == "base_mage_male", "Mage male preview uses base_mage_male")
+	check(preview.base_sprite_name() == "base_male_underwear", "Mage male preview uses base_male_underwear")
 
 	# ---------- 성별 · 헤어 스타일 · 머리색 — 실제 터치 ----------
 	await _tap_control(buttons["FemaleButton"])
 	check(main._selected_gender == "female" and preview.gender == "female", "Touch on FemaleButton selects female")
 	check(buttons["FemaleButton"].button_pressed and not buttons["MaleButton"].button_pressed, "Female toggle is pressed")
-	check(preview.base_sprite_name() == "base_mage_female" and preview.hair_sprite_name() == "hair_f_bob", "Female mage preview uses base_mage_female + hair_f_bob")
+	check(preview.base_sprite_name() == "base_female_underwear" and preview.hair_sprite_name() == "hair_f_bob", "Female mage preview uses base_female_underwear + hair_f_bob")
 	check(buttons["HairStyle1Button"].text == "보브 컷" and buttons["HairStyle4Button"].text == "글램 웨이브", "Female hair styles shown: 보브 컷 ... 글램 웨이브")
 	await _tap_control(buttons["HairStyle4Button"])
 	check(preview.hair_style == "wave" and preview.hair_sprite_name() == "hair_f_wave", "Touch on HairStyle4Button selects wave (hair_f_wave overlay)")
 	await _tap_control(buttons["MaleButton"])
 	check(main._selected_gender == "male" and preview.gender == "male", "Touch on MaleButton selects male back")
-	check(preview.base_sprite_name() == "base_mage_male" and preview.hair_sprite_name() == "hair_m_shortcut", "Male mage preview uses base_mage_male + hair_m_shortcut")
+	check(preview.base_sprite_name() == "base_male_underwear" and preview.hair_sprite_name() == "hair_m_shortcut", "Male mage preview uses base_male_underwear + hair_m_shortcut")
 	check(buttons["HairStyle1Button"].text == "댄디 숏컷" and buttons["HairStyle2Button"].text == "버즈 컷", "Male hair styles shown: 댄디 숏컷 · 버즈 컷")
 	await _tap_control(buttons["HairStyle2Button"])
 	check(preview.hair_style == "buzz" and preview.hair_sprite_name() == "hair_m_buzz", "Touch on HairStyle2Button selects buzz (hair_m_buzz overlay)")
@@ -280,7 +281,7 @@ func _run() -> void:
 	check(slot1.text.contains("터치테스트"), "Slot 1 button shows new character")
 	# ---------- 슬롯 카드 안 캐릭터 SD 도트 스프라이트 미리보기 ----------
 	check(slot1_portrait != null and slot1_portrait.visible, "Occupied slot shows a character sprite preview inside the card")
-	check(slot1_portrait != null and slot1_portrait.base_sprite_name() == "base_mage_male", "Slot preview layers the character's class/gender base sprite (base_mage_male) (%s)" % (slot1_portrait.base_sprite_name() if slot1_portrait != null else "<null>"))
+	check(slot1_portrait != null and slot1_portrait.base_sprite_name() == "base_male_underwear", "Slot preview layers the character's gender base body (base_male_underwear) (%s)" % (slot1_portrait.base_sprite_name() if slot1_portrait != null else "<null>"))
 	check(slot1_portrait != null and slot1_portrait.hair_sprite_name() == "hair_m_buzz", "Slot preview layers the character's hair sprite (hair_m_buzz) (%s)" % (slot1_portrait.hair_sprite_name() if slot1_portrait != null else "<null>"))
 	check(slot1_portrait != null and slot1_portrait.hair_color == "black", "Slot preview uses the character's hair color (%s)" % (slot1_portrait.hair_color if slot1_portrait != null else "<null>"))
 	check(slot1_portrait != null and slot1_portrait.size.x >= 64.0 and slot1_portrait.size.y >= 64.0, "Slot preview sprite is big enough to read (%s)" % (str(slot1_portrait.size) if slot1_portrait != null else "<null>"))

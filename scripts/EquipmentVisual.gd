@@ -1,47 +1,36 @@
 class_name EquipmentVisual
 extends RefCounted
 
-## KINGrpg v14 — 장착 장비 외형 오버레이 (도트 픽셀 아트).
+## KINGrpg v15 — AI 도트 장비 외형 레이어 (PNG 텍스처 합성).
 ##
-## 캐릭터 스프라이트(128×128 논리 좌표) 위에 무기 · 보조 · 투구 · 갑옷을 장비 티어별로 직접 그린다.
-##  · Tier 0 (Lv.1~5):  허름한 천/가죽 튜닉 · 나무/녹슨 무기 · 작은 나무 방패/구식 화살통/투명 유리 보주
-##  · Tier 1 (Lv.10):   조금 더 갖춰진 철제/가죽 아머 · 사냥꾼 망토/어깨패드 · 깔끔한 무기/보조
-##  · Tier 2 (Lv.20):   기사단/윈드/아케인 세트 (투구 깃털·뿔장식, 망토, 빛나는 검/장궁/룬 지팡이)
-##  · Tier 3 (Lv.30~48): 정예/황금/마력 오라 세트 (화려한 투구·어깨갑주·망토·빛나는 무기 이펙트)
+## 캐릭터 스프라이트(128×128 · 64×64 논리 도트 2×2 블록) 위에 장비별 투명 PNG 레이어를
+## 그대로 겹쳐 그린다. 코드로 사각형을 그리던 v14 오버레이는 전부 제거했다.
+##
+## 레이어 파일: res://assets/sprites/equip/equip_<slot>_<class>_t<tier>_<gender>.png
+##  · slot:   armor(갑옷) · helmet(투구) · offhand(보조) · weapon(무기)
+##  · class:  warrior · ranger · mage
+##  · tier:   0(Lv.1~5 허름) · 1(Lv.10) · 2(Lv.20) · 3(Lv.30+)
+##  · gender: male · female
+## 성별 파일이 없으면 성별 없는 equip_<slot>_<class>_t<tier>.png 로 폴백하고,
+## 둘 다 없으면 그 부위는 그리지 않는다(안전).
 ##
 ## 시각 티어는 착용 아이템의 요구 레벨(req_level)에서 나온다: Lv.1~5 → 0 · Lv.10 → 1 · Lv.20 → 2 · Lv.30+ → 3.
+## 기본 바디는 성별 공용 속옷 바디(base_male_underwear / base_female_underwear)를 쓰고,
+## 그 위에 헤어 오버레이 → 갑옷 → 투구 → 보조 → 무기 순서로 합성한다.
 ## TownActor · CharacterPreview · CharacterPortrait 가 모두 이 파일의 draw_overlays() 를 공유한다.
 
+const SPRITE_DIR := "res://assets/sprites/"
+const EQUIP_DIR := "res://assets/sprites/equip/"
 const SPRITE_SIZE := 128.0
+## 요약·정규화 대상이 되는 보이는 4부위.
 const VISIBLE_SLOTS := ["weapon", "offhand", "helmet", "armor"]
+## 실제로 그리는 순서 — 갑옷(망토·몸통) → 투구 → 보조 → 무기 (헤어는 호출부가 먼저 그린다).
+const DRAW_ORDER := ["armor", "helmet", "offhand", "weapon"]
+## 직업별 장비 레이어가 존재하는 직업.
+const CLASS_KEYS := ["warrior", "ranger", "mage"]
 
-## 직업별 티어 팔레트 — main(천/가죽/판금), trim(테두리), metal(금속/광택), accent(포인트), glow(오라).
-const PALETTES := {
-	"warrior": {
-		0: {"main": Color(0.50, 0.38, 0.27, 1.0), "trim": Color(0.34, 0.25, 0.17, 1.0), "metal": Color(0.60, 0.58, 0.52, 1.0), "accent": Color(0.42, 0.36, 0.3, 1.0)},
-		1: {"main": Color(0.52, 0.56, 0.66, 1.0), "trim": Color(0.32, 0.36, 0.48, 1.0), "metal": Color(0.80, 0.84, 0.92, 1.0), "accent": Color(0.72, 0.2, 0.18, 1.0)},
-		2: {"main": Color(0.56, 0.66, 0.86, 1.0), "trim": Color(0.26, 0.36, 0.62, 1.0), "metal": Color(0.9, 0.95, 1.0, 1.0), "accent": Color(0.9, 0.24, 0.22, 1.0), "glow": Color(0.55, 0.8, 1.0, 0.42)},
-		3: {"main": Color(0.82, 0.64, 0.22, 1.0), "trim": Color(0.55, 0.16, 0.12, 1.0), "metal": Color(1.0, 0.93, 0.62, 1.0), "accent": Color(1.0, 0.32, 0.24, 1.0), "glow": Color(1.0, 0.84, 0.32, 0.5)},
-	},
-	"ranger": {
-		0: {"main": Color(0.36, 0.5, 0.3, 1.0), "trim": Color(0.28, 0.34, 0.2, 1.0), "metal": Color(0.62, 0.5, 0.32, 1.0), "accent": Color(0.5, 0.36, 0.22, 1.0)},
-		1: {"main": Color(0.3, 0.52, 0.36, 1.0), "trim": Color(0.42, 0.3, 0.18, 1.0), "metal": Color(0.72, 0.62, 0.42, 1.0), "accent": Color(0.86, 0.78, 0.5, 1.0)},
-		2: {"main": Color(0.34, 0.62, 0.58, 1.0), "trim": Color(0.2, 0.4, 0.46, 1.0), "metal": Color(0.82, 0.96, 0.9, 1.0), "accent": Color(0.94, 0.92, 0.7, 1.0), "glow": Color(0.5, 0.95, 0.8, 0.4)},
-		3: {"main": Color(0.24, 0.5, 0.34, 1.0), "trim": Color(0.78, 0.62, 0.2, 1.0), "metal": Color(0.98, 0.94, 0.6, 1.0), "accent": Color(0.9, 0.85, 0.4, 1.0), "glow": Color(0.55, 1.0, 0.55, 0.45)},
-	},
-	"mage": {
-		0: {"main": Color(0.44, 0.36, 0.56, 1.0), "trim": Color(0.32, 0.26, 0.42, 1.0), "metal": Color(0.68, 0.72, 0.9, 1.0), "accent": Color(0.56, 0.7, 0.9, 1.0)},
-		1: {"main": Color(0.42, 0.32, 0.66, 1.0), "trim": Color(0.3, 0.2, 0.48, 1.0), "metal": Color(0.72, 0.8, 1.0, 1.0), "accent": Color(0.5, 0.82, 1.0, 1.0)},
-		2: {"main": Color(0.36, 0.3, 0.78, 1.0), "trim": Color(0.22, 0.16, 0.5, 1.0), "metal": Color(0.82, 0.9, 1.0, 1.0), "accent": Color(0.55, 0.95, 1.0, 1.0), "glow": Color(0.5, 0.75, 1.0, 0.42)},
-		3: {"main": Color(0.5, 0.24, 0.72, 1.0), "trim": Color(0.85, 0.66, 0.24, 1.0), "metal": Color(1.0, 0.94, 0.66, 1.0), "accent": Color(0.78, 0.92, 1.0, 1.0), "glow": Color(0.75, 0.55, 1.0, 0.5)},
-	},
-	"novice": {
-		0: {"main": Color(0.5, 0.52, 0.6, 1.0), "trim": Color(0.36, 0.38, 0.48, 1.0), "metal": Color(0.72, 0.74, 0.82, 1.0), "accent": Color(0.5, 0.62, 0.86, 1.0)},
-		1: {"main": Color(0.48, 0.56, 0.72, 1.0), "trim": Color(0.32, 0.4, 0.58, 1.0), "metal": Color(0.82, 0.86, 0.94, 1.0), "accent": Color(0.62, 0.76, 1.0, 1.0)},
-		2: {"main": Color(0.46, 0.6, 0.84, 1.0), "trim": Color(0.28, 0.42, 0.66, 1.0), "metal": Color(0.9, 0.94, 1.0, 1.0), "accent": Color(0.72, 0.88, 1.0, 1.0), "glow": Color(0.6, 0.82, 1.0, 0.4)},
-		3: {"main": Color(0.72, 0.64, 0.36, 1.0), "trim": Color(0.5, 0.32, 0.18, 1.0), "metal": Color(1.0, 0.94, 0.66, 1.0), "accent": Color(1.0, 0.82, 0.42, 1.0), "glow": Color(1.0, 0.86, 0.4, 0.46)},
-	},
-}
+## 텍스처 캐시 — key: 리소스 경로, value: Texture2D 또는 null(없음).
+static var _texture_cache: Dictionary = {}
 
 
 ## 요구 레벨 → 외형 티어. Lv.1~5 → 0 · Lv.10 → 1 · Lv.20 → 2 · Lv.30 이상 → 3.
@@ -111,314 +100,124 @@ static func max_tier(visual: Dictionary) -> int:
 	return best
 
 
-static func palette_for(class_id: String, tier: int) -> Dictionary:
-	var cls: String = class_id if PALETTES.has(class_id) else "novice"
-	var pal: Dictionary = PALETTES[cls]
-	return pal.get(clampi(tier, 0, 3), pal[0])
+## 성별 문자열을 male / female 로 정규화한다.
+static func gender_key(gender_id: String) -> String:
+	return "female" if gender_id == "female" else "male"
 
 
-## 스프라이트 128 좌표계의 픽셀 사각형을 그린다.
-static func _px(canvas: CanvasItem, sprite_rect: Rect2, x: float, y: float, w: float, h: float, color: Color) -> void:
-	var s: float = sprite_rect.size.x / SPRITE_SIZE
-	canvas.draw_rect(Rect2(sprite_rect.position + Vector2(x, y) * s, Vector2(w, h) * s), color)
+## 직업 문자열 → 장비 레이어 직업 키. 노비스·알 수 없는 값은 warrior 레이어로 폴백한다.
+static func class_key(class_id: String) -> String:
+	if CLASS_KEYS.has(class_id):
+		return class_id
+	var from_visual: String = class_id
+	if from_visual == "novice" or from_visual == "":
+		return "warrior"
+	return "warrior"
 
 
-## 장착 장비 오버레이 전체를 그린다.
+## 직업·성별이 확정된 장비 외형 요약에서 직업 키를 찾는다 — 인자 class_id 우선, 없으면 visual["class"].
+static func resolve_class(class_id: String, visual: Dictionary) -> String:
+	var cls: String = class_id
+	if cls == "" or not CLASS_KEYS.has(cls):
+		cls = str(visual.get("class", ""))
+	if CLASS_KEYS.has(cls):
+		return cls
+	return "warrior"
+
+
+## 플레이어 캐릭터의 기본 바디(속옷) 스프라이트 이름 — 맨손 · 속옷 차림 기본 바디.
+static func base_body_sprite_name(gender_id: String) -> String:
+	return "base_%s_underwear" % gender_key(gender_id)
+
+
+## 레이어 스프라이트 리소스 이름 (예: equip_armor_warrior_t2_male).
+static func layer_sprite_name(slot: String, class_id: String, tier: int, gender_id: String) -> String:
+	return "equip_%s_%s_t%d_%s" % [slot, class_key(class_id), clampi(tier, 0, 3), gender_key(gender_id)]
+
+
+## 레이어 텍스처 리소스 경로 목록 — 성별 전용 → 성별 공용(유니섹스) 순서.
+static func layer_candidate_paths(slot: String, class_id: String, tier: int, gender_id: String) -> Array:
+	return [
+		EQUIP_DIR + layer_sprite_name(slot, class_id, tier, gender_id) + ".png",
+		EQUIP_DIR + "equip_%s_%s_t%d.png" % [slot, class_key(class_id), clampi(tier, 0, 3)],
+	]
+
+
+## 슬롯·직업·티어·성별에 해당하는 장비 레이어 텍스처 (없으면 null).
+static func texture_for(slot: String, class_id: String, tier: int, gender_id: String) -> Texture2D:
+	if tier < 0 or not VISIBLE_SLOTS.has(slot):
+		return null
+	for path in layer_candidate_paths(slot, class_id, tier, gender_id):
+		if _texture_cache.has(path):
+			var cached = _texture_cache[path]
+			if cached != null:
+				return cached
+			continue
+		var tex: Texture2D = null
+		if ResourceLoader.exists(path):
+			tex = load(path) as Texture2D
+		_texture_cache[path] = tex
+		if tex != null:
+			return tex
+	return null
+
+
+## 존재하는 레이어의 리소스 경로 (테스트 · 검증용). 없으면 "".
+static func texture_path_for(slot: String, class_id: String, tier: int, gender_id: String) -> String:
+	if tier < 0 or not VISIBLE_SLOTS.has(slot):
+		return ""
+	for path in layer_candidate_paths(slot, class_id, tier, gender_id):
+		if ResourceLoader.exists(path):
+			return path
+	return ""
+
+
+## 지금 그려야 할 장비 레이어 목록(그리는 순서). 각 항목: {"slot", "tier", "sprite", "path"}.
 ## visual 예: {"weapon": 2, "offhand": 1, "helmet": 2, "armor": 2}
-static func draw_overlays(canvas: CanvasItem, sprite_rect: Rect2, class_id: String, visual: Dictionary) -> void:
+static func layers_for(class_id: String, visual: Dictionary, gender_id: String = "male") -> Array:
+	var out: Array = []
+	if visual.is_empty():
+		return out
+	var cls: String = resolve_class(class_id, visual)
+	for slot_key in DRAW_ORDER:
+		if not visual.has(slot_key):
+			continue
+		var tier: int = int(visual[slot_key])
+		if tier < 0:
+			continue
+		var path: String = texture_path_for(slot_key, cls, tier, gender_id)
+		if path == "":
+			continue
+		out.append({
+			"slot": slot_key,
+			"tier": clampi(tier, 0, 3),
+			"sprite": layer_sprite_name(slot_key, cls, tier, gender_id),
+			"path": path,
+		})
+	return out
+
+
+## 갑옷(상의)을 입었는지 — 없으면 속옷 기본 바디가 그대로 보인다.
+static func has_armor(visual: Dictionary) -> bool:
+	return visual.has("armor") and int(visual["armor"]) >= 0
+
+
+## 무기를 들었는지 — 없으면 맨손(무기 레이어를 그리지 않는다).
+static func has_weapon(visual: Dictionary) -> bool:
+	return visual.has("weapon") and int(visual["weapon"]) >= 0
+
+
+## 장착 장비 PNG 레이어를 스프라이트 사각형에 순서대로 합성한다.
+## visual 예: {"weapon": 2, "offhand": 1, "helmet": 2, "armor": 2}
+static func draw_overlays(canvas: CanvasItem, sprite_rect: Rect2, class_id: String, visual: Dictionary, gender_id: String = "male") -> void:
 	if visual.is_empty():
 		return
-	var cls: String = class_id if class_id != "" else str(visual.get("class", ""))
-	if cls == "" or not PALETTES.has(cls):
-		cls = "novice"
-	var armor_tier: int = int(visual.get("armor", -1))
-	var helmet_tier: int = int(visual.get("helmet", -1))
-	var weapon_tier: int = int(visual.get("weapon", -1))
-	var offhand_tier: int = int(visual.get("offhand", -1))
-	# 1) 망토 (Tier 1 이상 갑옷 — Tier 2+ 는 더 길고 화려하게)
-	if armor_tier >= 1:
-		_draw_cape(canvas, sprite_rect, cls, armor_tier)
-	# 2) 갑옷 (몸통 · 어깨 · 허리)
-	if armor_tier >= 0:
-		_draw_armor(canvas, sprite_rect, cls, armor_tier)
-	# 3) 투구 (머리 위)
-	if helmet_tier >= 0:
-		_draw_helmet(canvas, sprite_rect, cls, helmet_tier)
-	# 4) 보조 장비 (왼쪽 손 — 방패/화살통/보주)
-	if offhand_tier >= 0:
-		_draw_offhand(canvas, sprite_rect, cls, offhand_tier)
-	# 5) 무기 (오른쪽 손 — 검/활/지팡이)
-	if weapon_tier >= 0:
-		_draw_weapon(canvas, sprite_rect, cls, weapon_tier)
+	for layer in layers_for(class_id, visual, gender_id):
+		var tex: Texture2D = texture_for(str(layer["slot"]), resolve_class(class_id, visual), int(layer["tier"]), gender_id)
+		if tex != null:
+			canvas.draw_texture_rect(tex, sprite_rect, false)
 
 
-static func _draw_cape(canvas: CanvasItem, r: Rect2, cls: String, tier: int) -> void:
-	var pal: Dictionary = palette_for(cls, tier)
-	var main: Color = pal["main"]
-	var trim: Color = pal["trim"]
-	# 뒷등 망토 — 몸 뒤쪽(왼쪽)으로 살짝 펄럭이게 그린다.
-	if tier >= 2:
-		var glow: Color = pal.get("glow", Color(1, 1, 1, 0.3))
-		_px(canvas, r, 34, 68, 26, 38, Color(main.r, main.g, main.b, 0.55))
-		_px(canvas, r, 30, 72, 6, 30, Color(glow.r, glow.g, glow.b, 0.5))
-		_px(canvas, r, 38, 68, 22, 34, Color(main.r * 0.72, main.g * 0.72, main.b * 0.72, 0.95))
-		_px(canvas, r, 38, 98, 24, 5, trim)
-		_px(canvas, r, 40, 72, 3, 24, Color(main.r * 1.25, main.g * 1.25, main.b * 1.25, 0.8))
-	else:
-		# Tier 1 — 짧은 사냥꾼 망토 (어깨 뒤)
-		_px(canvas, r, 38, 68, 18, 20, Color(main.r * 0.7, main.g * 0.7, main.b * 0.7, 0.95))
-		_px(canvas, r, 38, 86, 20, 4, trim)
-
-
-static func _draw_armor(canvas: CanvasItem, r: Rect2, cls: String, tier: int) -> void:
-	var pal: Dictionary = palette_for(cls, tier)
-	var main: Color = pal["main"]
-	var trim: Color = pal["trim"]
-	var metal: Color = pal["metal"]
-	var accent: Color = pal["accent"]
-	var glow = pal.get("glow", null)
-	# Tier 2+ 오라
-	if glow != null:
-		_px(canvas, r, 40, 64, 52, 44, Color(glow.r, glow.g, glow.b, 0.16))
-	# 몸판 — 가슴 ~ 허리
-	if cls == "mage":
-		# 로브: 아래로 길게 흘러내리는 원피스형
-		_px(canvas, r, 50, 68, 32, 40, main)
-		_px(canvas, r, 46, 98, 40, 12, main)
-		_px(canvas, r, 46, 106, 40, 4, trim)
-		_px(canvas, r, 62, 70, 6, 40, trim)
-		_px(canvas, r, 64, 76, 4, 4, accent)
-		if tier >= 2:
-			_px(canvas, r, 44, 94, 6, 16, Color(main.r * 0.8, main.g * 0.8, main.b * 0.8, 1.0))
-			_px(canvas, r, 82, 94, 6, 16, Color(main.r * 0.8, main.g * 0.8, main.b * 0.8, 1.0))
-		if tier >= 3:
-			_px(canvas, r, 52, 100, 28, 3, metal)
-			_px(canvas, r, 66, 82, 8, 8, Color(glow.r, glow.g, glow.b, 0.85))
-	else:
-		# 튜닉/판금 상의
-		_px(canvas, r, 50, 68, 32, 32, main)
-		_px(canvas, r, 50, 100, 34, 6, trim)
-		# 어깨패드 — Tier 1+ 는 금속, Tier 2+ 는 뾰족하게
-		_px(canvas, r, 42, 68, 10, 12, trim if tier == 0 else metal)
-		_px(canvas, r, 86, 68, 10, 12, trim if tier == 0 else metal)
-		if tier >= 2:
-			_px(canvas, r, 40, 64, 12, 6, metal)
-			_px(canvas, r, 86, 64, 12, 6, metal)
-			_px(canvas, r, 40, 64, 4, 4, accent)
-			_px(canvas, r, 94, 64, 4, 4, accent)
-		if tier >= 3:
-			_px(canvas, r, 38, 60, 16, 5, metal)
-			_px(canvas, r, 84, 60, 16, 5, metal)
-			_px(canvas, r, 44, 58, 4, 4, accent)
-			_px(canvas, r, 90, 58, 4, 4, accent)
-		# 가슴 장식 / 벨트
-		if tier >= 1:
-			_px(canvas, r, 58, 76, 16, 4, metal if tier >= 2 else trim)
-			_px(canvas, r, 52, 94, 28, 5, trim)
-			_px(canvas, r, 62, 93, 8, 7, metal)
-		if tier >= 2:
-			_px(canvas, r, 64, 78, 4, 14, accent)
-			_px(canvas, r, 54, 70, 4, 24, Color(main.r * 1.3, main.g * 1.3, main.b * 1.3, 0.9))
-		if tier >= 3:
-			_px(canvas, r, 44, 72, 4, 28, Color(glow.r, glow.g, glow.b, 0.7))
-			_px(canvas, r, 90, 72, 4, 28, Color(glow.r, glow.g, glow.b, 0.7))
-
-
-static func _draw_helmet(canvas: CanvasItem, r: Rect2, cls: String, tier: int) -> void:
-	var pal: Dictionary = palette_for(cls, tier)
-	var main: Color = pal["main"]
-	var trim: Color = pal["trim"]
-	var metal: Color = pal["metal"]
-	var accent: Color = pal["accent"]
-	var glow = pal.get("glow", null)
-	if cls == "mage":
-		# 마법모자 — 뾰족한 원뿔 + 챙
-		_px(canvas, r, 40, 26, 48, 6, trim)
-		_px(canvas, r, 54, 20, 22, 8, main)
-		_px(canvas, r, 58, 12, 14, 10, main)
-		_px(canvas, r, 62, 4, 8, 10, main)
-		_px(canvas, r, 44, 24, 40, 3, main)
-		_px(canvas, r, 64, 24, 6, 6, accent)
-		if tier >= 2:
-			_px(canvas, r, 62, 2, 8, 4, metal)
-			_px(canvas, r, 50, 20, 30, 3, accent)
-		if tier >= 3:
-			_px(canvas, r, 44, 26, 40, 3, metal)
-			_px(canvas, r, 60, 8, 12, 4, Color(glow.r, glow.g, glow.b, 0.8))
-	elif cls == "ranger":
-		# 가죽 두건/모자 — 머리 윗부분 + 짧은 챙
-		_px(canvas, r, 40, 22, 48, 14, main)
-		_px(canvas, r, 38, 32, 54, 5, trim)
-		_px(canvas, r, 36, 35, 10, 4, trim)
-		_px(canvas, r, 58, 20, 14, 4, trim if tier == 0 else metal)
-		if tier >= 2:
-			_px(canvas, r, 60, 12, 4, 10, accent)
-			_px(canvas, r, 66, 10, 4, 12, accent)
-			_px(canvas, r, 72, 12, 4, 10, accent)
-		if tier >= 3:
-			_px(canvas, r, 42, 22, 44, 3, metal)
-			_px(canvas, r, 54, 26, 20, 4, Color(glow.r, glow.g, glow.b, 0.75))
-	else:
-		# 철제/판금 투구 — 돔 + 챙 + 볼가드
-		_px(canvas, r, 44, 22, 42, 10, main)
-		_px(canvas, r, 40, 28, 50, 8, main)
-		_px(canvas, r, 36, 32, 58, 5, trim)
-		_px(canvas, r, 38, 36, 8, 14, main)
-		_px(canvas, r, 84, 36, 8, 14, main)
-		_px(canvas, r, 64, 20, 4, 14, metal)
-		if tier >= 1:
-			_px(canvas, r, 42, 26, 46, 3, metal)
-			_px(canvas, r, 62, 34, 8, 6, metal)
-		if tier >= 2:
-			# 깃털/뿔장식
-			_px(canvas, r, 36, 16, 5, 12, accent)
-			_px(canvas, r, 88, 16, 5, 12, accent)
-			_px(canvas, r, 30, 10, 6, 8, metal)
-			_px(canvas, r, 93, 10, 6, 8, metal)
-		if tier >= 3:
-			# 황금 왕관 뿔 + 오라
-			_px(canvas, r, 38, 30, 54, 3, metal)
-			_px(canvas, r, 46, 10, 5, 14, metal)
-			_px(canvas, r, 78, 10, 5, 14, metal)
-			_px(canvas, r, 62, 8, 6, 16, metal)
-			_px(canvas, r, 64, 14, 2, 6, accent)
-			if glow != null:
-				_px(canvas, r, 44, 14, 42, 4, Color(glow.r, glow.g, glow.b, 0.6))
-
-
-static func _draw_offhand(canvas: CanvasItem, r: Rect2, cls: String, tier: int) -> void:
-	var pal: Dictionary = palette_for(cls, tier)
-	var main: Color = pal["main"]
-	var trim: Color = pal["trim"]
-	var metal: Color = pal["metal"]
-	var accent: Color = pal["accent"]
-	var glow = pal.get("glow", null)
-	if cls == "warrior":
-		# 방패 — 왼쪽 손. Tier 0 작은 나무 → Tier 3 커다란 황금 테두리
-		var w: float = 12.0 + 3.0 * float(tier)
-		var h: float = 14.0 + 4.0 * float(tier)
-		var x: float = 44.0 - w
-		var y: float = 82.0 - h * 0.5
-		_px(canvas, r, x, y, w, h, main)
-		_px(canvas, r, x + 2.0, y + 2.0, w - 4.0, h - 4.0, Color(main.r * 0.78, main.g * 0.78, main.b * 0.78, 1.0))
-		_px(canvas, r, x, y, w, 2.0, metal if tier >= 1 else trim)
-		_px(canvas, r, x, y + h - 2.0, w, 2.0, metal if tier >= 1 else trim)
-		_px(canvas, r, x + w * 0.5 - 2.0, y + h * 0.5 - 2.0, 4.0, 4.0, accent)
-		if tier >= 2:
-			_px(canvas, r, x - 2.0, y - 2.0, w + 4.0, 2.0, metal)
-			_px(canvas, r, x - 2.0, y + h, w + 4.0, 2.0, metal)
-		if tier >= 3 and glow != null:
-			_px(canvas, r, x - 4.0, y - 4.0, w + 8.0, h + 8.0, Color(glow.r, glow.g, glow.b, 0.35))
-			_px(canvas, r, x + w * 0.5 - 3.0, y + h * 0.3, 6.0, 6.0, metal)
-	elif cls == "ranger":
-		# 등 뒤 화살통 — 왼쪽 어깨 뒤, 화살촉이 위로 솟는다
-		var x: float = 34.0 - 2.0 * float(tier)
-		var y: float = 62.0 - 2.0 * float(tier)
-		var w: float = 10.0 + 2.0 * float(tier)
-		var h: float = 24.0 + 3.0 * float(tier)
-		_px(canvas, r, x, y, w, h, trim if tier == 0 else main)
-		_px(canvas, r, x + 1.0, y + 2.0, w - 2.0, h - 4.0, Color(main.r * 0.75, main.g * 0.75, main.b * 0.75, 1.0))
-		_px(canvas, r, x, y, w, 3.0, metal if tier >= 1 else trim)
-		# 화살 3·4·5발
-		var arrows: int = 3 + tier
-		for i in range(arrows):
-			var ax: float = x + 1.0 + float(i) * ((w - 2.0) / float(maxi(arrows - 1, 1)))
-			_px(canvas, r, ax, y - 6.0, 2.0, 7.0, metal if tier >= 1 else accent)
-			_px(canvas, r, ax - 1.0, y - 8.0, 4.0, 2.0, accent)
-		if tier >= 2 and glow != null:
-			_px(canvas, r, x - 2.0, y - 4.0, w + 4.0, h + 8.0, Color(glow.r, glow.g, glow.b, 0.25))
-		if tier >= 3:
-			_px(canvas, r, x, y + h - 4.0, w, 4.0, metal)
-	else:
-		# 보주 — 왼쪽 손 위에 둥둥 뜬 구슬
-		var size: float = 10.0 + 2.0 * float(tier)
-		var x: float = 34.0 - size * 0.5
-		var y: float = 72.0 - size * 0.5
-		if glow != null:
-			_px(canvas, r, x - 3.0, y - 3.0, size + 6.0, size + 6.0, Color(glow.r, glow.g, glow.b, 0.32))
-		_px(canvas, r, x, y, size, size, main if tier > 0 else Color(0.76, 0.9, 1.0, 0.8))
-		_px(canvas, r, x + size * 0.5 - 1.0, y + 1.0, 2.0, size - 2.0, trim)
-		_px(canvas, r, x + 1.0, y + size * 0.5 - 1.0, size - 2.0, 2.0, trim)
-		_px(canvas, r, x + 2.0, y + 2.0, 3.0, 3.0, Color(1, 1, 1, 0.9))
-		if tier >= 1:
-			_px(canvas, r, x + size * 0.5 - 2.0, y + size * 0.5 - 2.0, 4.0, 4.0, accent)
-		if tier >= 3:
-			_px(canvas, r, x - 1.0, y - 1.0, size + 2.0, 2.0, metal)
-			_px(canvas, r, x - 1.0, y + size - 1.0, size + 2.0, 2.0, metal)
-
-
-static func _draw_weapon(canvas: CanvasItem, r: Rect2, cls: String, tier: int) -> void:
-	var pal: Dictionary = palette_for(cls, tier)
-	var main: Color = pal["main"]
-	var trim: Color = pal["trim"]
-	var metal: Color = pal["metal"]
-	var accent: Color = pal["accent"]
-	var glow = pal.get("glow", null)
-	if cls == "ranger":
-		# 활 — 오른손에 세로로 든 곡궁
-		var top: float = 56.0 - 4.0 * float(tier)
-		var bottom: float = 98.0 + 2.0 * float(tier)
-		var x: float = 98.0 + 2.0 * float(tier)
-		var wood: Color = trim if tier == 0 else main
-		# 활채 (위·아래로 휘는 곡선)
-		_px(canvas, r, x, top, 3, 8, wood)
-		_px(canvas, r, x + 3, top + 8, 3, 12, wood)
-		_px(canvas, r, x + 6, top + 20, 3, (bottom - top - 32.0), wood)
-		_px(canvas, r, x + 3, bottom - 12, 3, 12, wood)
-		_px(canvas, r, x, bottom - 8, 3, 8, wood)
-		# 활시위
-		_px(canvas, r, x + 1, top + 2, 1.5, bottom - top - 4, Color(0.95, 0.95, 1.0, 0.8))
-		# 손잡이 그립
-		_px(canvas, r, x + 4, 82, 6, 6, accent)
-		if tier >= 1:
-			_px(canvas, r, x, top - 2, 6, 4, metal)
-			_px(canvas, r, x, bottom - 2, 6, 4, metal)
-		if tier >= 2:
-			_px(canvas, r, x + 5, top + 16, 5, 6, accent)
-			_px(canvas, r, x + 5, bottom - 20, 5, 6, accent)
-		if tier >= 3 and glow != null:
-			_px(canvas, r, x - 2, top, 12, bottom - top, Color(glow.r, glow.g, glow.b, 0.28))
-			_px(canvas, r, x + 2, 80, 10, 10, metal)
-	elif cls == "mage":
-		# 지팡이 — 세로 기둥 + 끝의 수정 구슬
-		var x: float = 98.0
-		var top: float = 40.0 - 3.0 * float(tier)
-		_px(canvas, r, x, top + 10.0, 4, 92.0 - top, trim if tier == 0 else main)
-		_px(canvas, r, x, top + 10.0, 4, 4, metal if tier >= 1 else trim)
-		# 수정/보주
-		var orb: float = 8.0 + 2.0 * float(tier)
-		if glow != null:
-			_px(canvas, r, x + 2.0 - orb * 0.5 - 3.0, top - orb * 0.5 - 3.0, orb + 6.0, orb + 6.0, Color(glow.r, glow.g, glow.b, 0.4))
-		_px(canvas, r, x + 2.0 - orb * 0.5, top - orb * 0.5, orb, orb, main if tier > 0 else Color(0.72, 0.9, 1.0, 0.85))
-		_px(canvas, r, x + 2.0 - orb * 0.5 + 2.0, top - orb * 0.5 + 2.0, 3.0, 3.0, Color(1, 1, 1, 0.95))
-		if tier >= 2:
-			_px(canvas, r, x - 2.0, top + 14.0, 8.0, 4.0, metal)
-			_px(canvas, r, x - 2.0, 92.0, 8.0, 4.0, metal)
-		if tier >= 3:
-			_px(canvas, r, x + 2.0 - orb * 0.5, top - orb * 0.5, orb, 2.0, metal)
-			_px(canvas, r, x + 2.0 - orb * 0.5, top + orb * 0.5 - 2.0, orb, 2.0, metal)
-	else:
-		# 검 — 오른손에 치켜든 세로 검
-		var x: float = 98.0
-		var top: float = 44.0 - 6.0 * float(tier)
-		var blade: Color = metal if tier >= 1 else Color(0.62, 0.6, 0.52, 1.0)
-		var blade_edge: Color = accent if tier >= 2 else Color(0.85, 0.86, 0.9, 1.0)
-		if tier >= 2 and glow != null:
-			_px(canvas, r, x - 4.0, top - 2.0, 12.0, 46.0, Color(glow.r, glow.g, glow.b, 0.3))
-		# 검날
-		_px(canvas, r, x, top, 6.0, 4.0, blade)
-		_px(canvas, r, x, top + 4.0, 6.0, 34.0 + 4.0 * float(tier), blade)
-		_px(canvas, r, x + 5.0, top + 4.0, 1.5, 34.0 + 4.0 * float(tier), blade_edge)
-		# 가드
-		_px(canvas, r, x - 5.0, 82.0, 16.0, 3.0, metal if tier >= 1 else trim)
-		if tier >= 2:
-			_px(canvas, r, x - 5.0, 80.0, 3.0, 7.0, metal)
-			_px(canvas, r, x + 8.0, 80.0, 3.0, 7.0, metal)
-		# 손잡이
-		_px(canvas, r, x + 1.0, 85.0, 4.0, 9.0, trim)
-		_px(canvas, r, x + 1.0, 93.0, 4.0, 3.0, accent)
-		if tier >= 1:
-			_px(canvas, r, x, top, 6.0, 3.0, accent)
-		if tier >= 3:
-			_px(canvas, r, x - 2.0, top - 2.0, 10.0, 2.0, metal)
-			_px(canvas, r, x + 2.0, 76.0, 2.0, 8.0, accent)
+## 텍스처 캐시 비우기 (테스트용).
+static func clear_cache() -> void:
+	_texture_cache.clear()

@@ -2,7 +2,7 @@ class_name CharacterPortrait
 extends Control
 
 ## HUD 캐릭터 배지 · 인벤토리(장비창) 중앙용 초상화.
-## CharacterPreview 와 같은 기본 바디 + 헤어 오버레이 틴트 레이어를 TEXTURE_FILTER_NEAREST 로 그린다.
+## CharacterPreview 와 같은 맨손 · 속옷 기본 바디 + 헤어 오버레이 + 장비 PNG 레이어를 TEXTURE_FILTER_NEAREST 로 그린다.
 
 const SPRITE_SIZE := 128
 const SPRITE_DIR := "res://assets/sprites/"
@@ -62,8 +62,7 @@ func set_equipment_visual(visual: Dictionary) -> void:
 
 
 func base_sprite_name() -> String:
-	var class_part: String = class_id if class_id != "" else "novice"
-	return "base_%s_%s" % [class_part, gender]
+	return EquipmentVisual.base_body_sprite_name(gender)
 
 
 func hair_sprite_name() -> String:
@@ -112,4 +111,4 @@ func _draw() -> void:
 	if hair_tex != null:
 		draw_texture_rect(hair_tex, rect, false)
 	if not equip_visual.is_empty():
-		EquipmentVisual.draw_overlays(self, rect, class_id, equip_visual)
+		EquipmentVisual.draw_overlays(self, rect, class_id, equip_visual, gender)

@@ -12,6 +12,7 @@
 > v0.10 변경: **사냥터 PK(10% 피해) · 빨강/갈색 닉네임 페널티** 구현 — 사냥터 라이벌 모험가 · PK 피해 = 원시 공격력의 10% · PK 킬 시 빨간 닉네임(1시간 · 몬스터 EXP -30%) · 빨간 상태로 사망 시 갈색 닉네임(사망 시점부터 1시간 · 몬스터 EXP -50%) · 마을은 안전 지대 · 자동사냥은 몬스터만 (17번)
 > v0.11 변경: **가짜 AI 모험가 전면 제거 · Supabase 온라인 접속자(presence) 동기화** — 마을·사냥터의 시뮬레이션 AI 모험가(검성민수 · 궁수하린 · 법사도니 · 초보영수)를 모두 삭제하고, 실제로 접속 중인 유저만 같은 맵(map_id)에 표시 · 위치 보간 이동 · 실제 닉네임/직업/성별/헤어/레벨/PK 상태 그대로 반영 · `supabase/online_presence.sql`(테이블 + RPC 3종) · SQL 미설치 시 404/PGRST202 는 조용히 무시(봇 0명) (15·17·18번)
 > v0.12 변경: **Supabase Realtime WebSocket(Phoenix Channel v1) 0.1초 실시간 동기화** — 마을·사냥터 같은 맵 토픽(`realtime:kingrpg:<map_id>`)에 `phx_join` → 100ms 이동 `broadcast move` · `chat` 말풍선/채팅 · `pk_hit` PvP 피해 · `leave` 즉시 퇴장 · `presence_state`/`presence_diff`(joins·leaves) · 25초 heartbeat · 맵 전환 시 `phx_leave`→새 토픽 `phx_join` · 끊기면 자동 재연결 + 기존 HTTP 폴링(1.5초)으로 폴백 · 실시간 중 HTTP 업서트는 10초 백업 (18번)
+> v0.15 변경: **맨손·속옷 기본 바디 + AI 도트 장비 PNG 레이어** — v14 의 `draw_rect` 장비 오버레이를 전면 삭제하고, `base_male_underwear` · `base_female_underwear`(민머리·맨손·속옷 기본 바디) 위에 헤어 틴트 → 갑옷 → 투구 → 보조 → 무기 순서로 투명 PNG 픽셀아트 레이어(`assets/sprites/equip/equip_<slot>_<class>_t<tier>_<gender>.png` · 3직업 × 4부위 × 4티어 × 남/여 = 96장)를 `Texture2D` 로 합성한다. 무기를 빼면 맨손, 갑옷을 빼면 속옷 기본 바디가 그대로 드러난다(20번).
 > v0.13 변경: **9칸 장비(방패·화살통·보주 + 벨트) 풀세트 · TWOM 강화 공식 · 상점/드랍 · 화염저항 · 구역 5레벨 재밸런스** — 9칸 장비(무기·보조·투구·갑옷·장갑·신발·반지·목걸이·벨트), 직업별 보조 라벨(방패/화살통/보주), 요구 레벨 단계(5·10·20·30·40·48), 5등급 색 아키텍처, 상점 normal(Lv.1·5) vs 드랍 uncommon(Lv.10), 대장장이 강화 확률표와 TWOM 스케일링·실패 시 증발, 장신구 화염저항과 법사 PK 화염저항 감소(5·16·17번).
 > v0.14 변경: **직업 전용 6전투부위 · 티어별 캐릭터 장비 외형 · 장신구 제작 · 일러스트 월드맵** — 모든 전투 장비(무기·보조·투구·갑옷·장갑·신발)를 직업 전용(class_req)으로 정리하고, 상점 normal 등급을 Lv.1·5·10·20·30·40·48 7티어(6부위 × 3직업 = 126종)로 확장(같은 티어의 uncommon 드랍 장비보다 항상 약함). 보스 전용 uncommon 드랍 — 왕슬라임 Lv.5, 황금 돼지 Lv.5+Lv.10, 대왕 멧돼지 Lv.10(36종 · 모든 드랍 테이블에서 장신구 제거 · 잡몹은 재료/물약만). 반지·목걸이·벨트는 대장장이 [제작] 탭의 `CRAFT_RECIPES`/`craft_item()`으로 몬스터 재료 + 골드를 소모해 제작 전용. 장착한 무기·보조·투구·갑옷의 req_level에서 외형 티어 0~3을 계산해 `EQUIPMENT VISUAL` 도트 오버레이를 TownActor·CharacterPreview·CharacterPortrait에 직접 그리고, 프레즌스 `char_data.equip_visual`로 온라인 접속자에게도 동기화. FieldMapModal을 일러스트 월드맵(`world_map.png`) + 구역 핀 + 1·2·3 서브존 퀵 칩 UI로 재설계(19번).
 > v0.13 변경: **9칸 장비(방패·화살통·보주 + 벨트) 풀세트 · TWOM 강화 공식 · 상점/드랍 · 화염저항 · 구역 5레벨 재밸런스** — 9칸 장비(무기·보조·투구·갑옷·장갑·신발·반지·목걸이·벨트), 직업별 보조 라벨(방패/화살통/보주), 요구 레벨 단계(5·10·20·30·40·48), 5등급 색 아키텍처, 상점 normal(Lv.1·5) vs 드랍 uncommon(Lv.10), 대장장이 강화 확률표와 TWOM 스케일링·실패 시 증발, 장신구 화염저항과 법사 PK 화염저항 감소(5·16·17번).
@@ -633,3 +634,46 @@
 - `tests/test_hunting_ground.gd` — 잡몹 장비 드랍 0 · 드랍 장신구 0 · 보스별 Lv.5/Lv.10 구성(왕슬라임 18/0 · 황금 돼지 18/18 · 대왕 멧돼지 0/18) · 36종 = 18+18 · `roll_loot` 실제 굴림 · 같은 티어/부위/직업에서 상점 normal < 드랍 uncommon · 월드맵 서브존 칩 `[2]` → 돼지 서식지 2(zone 5) 입장.
 - `tests/test_cloud_save.gd` — 6부위 × 3직업 × 7티어 normal 카탈로그 · 6부위 × 3직업 × Lv.5/Lv.10 uncommon 카탈로그 · 상점 등급 규칙 갱신.
 - 전체 4개 헤드리스 스위트 — **2,780건 · 0 failures** (character_creation 261 · cloud 436 · town 1,036 · hunting 1,047).
+
+## 20. v15 — 맨손·속옷 기본 바디 · AI 도트 장비 PNG 레이어 (프로토타입 구현)
+
+### 20.1 기본 바디 — 맨손 · 속옷 차림 (남/여)
+
+- 플레이어 · 다른 모험가 · 라이벌 캐릭터의 기본 바디를 **`assets/sprites/base_male_underwear.png`**(맨손 · 맨가슴 · 흰 사각팬티 · 맨발)와 **`assets/sprites/base_female_underwear.png`**(맨손 · 흰 캐미솔 상의 · 흰 삼각팬티 · 맨발)로 교체했다. AI 이미지 생성(`images --edit`)으로 뽑은 2등신 치비 픽셀아트를 64×64 논리 도트(128×128 · 2×2 블록)로 정리한 것이다.
+- 머리 · 얼굴 · 목(논리 y 0~36)은 기존 클래스 바디(`base_novice_*`)와 **픽셀 단위로 동일**하게 유지해, 헤어 오버레이 8종 × 색상 3종이 틈 없이 딱 맞는다.
+- 기본 바디 이름은 성별로 정해진다 — `EquipmentVisual.base_body_sprite_name(gender)` → `base_male_underwear` / `base_female_underwear`.
+  - **플레이어 · 다른 모험가 · 라이벌**(`TownActor.base_sprite_name()` · `CharacterPreview` · `CharacterPortrait`): 항상 속옷 기본 바디 위에 헤어와 장비 PNG 레이어를 합성한다.
+  - **NPC · 포탈**(`is_npc` / `is_portal`): 기존 직업 옷차림 바디(`base_<class>_<gender>` 8종)를 그대로 쓴다.
+  - 캐릭터 생성 미리보기(`CharacterPreview`)도 맨손 · 속옷 기본 바디 + 헤어로 바뀌었다(맨손에 속옷차림이 기본 캐릭터 셋팅).
+
+### 20.2 장비 PNG 레이어 — 3직업 × 4부위 × 4티어 × 남/여 = 96장
+
+- 파일 경로: **`assets/sprites/equip/equip_<slot>_<class>_t<tier>_<gender>.png`** (128×128 RGBA · 64×64 논리 도트 2×2 블록 · 투명 배경 · 1px 어두운 외곽선 · 플랫 셀 셰이딩 · 알파 0/255 이진값).
+  - `slot`: `armor`(갑옷) · `helmet`(투구) · `offhand`(보조 — 전사 방패 · 레인저 화살통 · 메이지 보주) · `weapon`(무기 — 전사 검 · 레인저 활 · 메이지 지팡이)
+  - `class`: `warrior` · `ranger` · `mage` / `tier`: 0(Lv.1~5 허름) · 1(Lv.10) · 2(Lv.20) · 3(Lv.30+) / `gender`: `male` · `female`
+- 모든 레이어는 같은 성별 기본 바디의 64×64 논리 좌표계(머리 · 어깨 · 손 · 발 고정)에 정렬되어 있어, 어떤 조합으로 입혀도 어긋나지 않는다.
+- 티어 디자인 요약:
+  | 직업 | Tier 0 (Lv.1~5) | Tier 1 (Lv.10) | Tier 2 (Lv.20) | Tier 3 (Lv.30+) |
+  | --- | --- | --- | --- | --- |
+  | 워리어 | 헤진 갈색 천·가죽 튜닉 · 낡은 가죽 모자 · 작은 나무 방패 · 녹슨 단검 | 철제 흉갑 · 철 나사 투구 · 둥근 나무+철 방패 · 강철 브로드소드 | 청은 기사 판금 + 붉은 망토 · 붉은 깃털 투구 · 청은 카이트 방패 · 빛나는 기사검 | 황금 왕실 판금 + 진홍 망토 · 황금 왕관 투구(날개·루비) · 황금 카이트 방패 · 황금 대검 |
+  | 레인저 | 헤진 가죽 조끼 + 둔탁한 초록 튜닉 · 가죽 모자 · 낡은 화살통 · 나무 단궁 | 숲초록 가죽 갑옷(가죽 스트랩 X · 어깨패드) · 초록 두건 · 가죽 화살통 · 리커브 활 | 청록 윈드 세트 + 초록 망토 · 초록 깃털 두건 · 청록 화살통 · 청록 장궁 | 황금·에메랄드 윈드 로드 갑옷 + 긴 초록 망토 · 황금 서클릿 + 초록 깃털 · 황금 화살통 · 황금 대궁 |
+  | 메이지 | 빛바랜 회보라 견습 로브(밧줄 벨트 · 누더기 밑단) · 흐느적 마법모자 · 유리 보주 · 나무 지팡이 | 보라 학자 로브(라벤더 트림) · 보라 고깔모자 · 푸른 보주 · 수정 지팡이 | 남보라 아케인 로브(금실 별 · 숄더 케이프 · 금테) · 남보라 마법모자(초승달) · 룬 링 보주 · 룬 지팡이 | 보라 황금 대마법사 로브(화이트골드 숄더 맨틀 · 금빛 룬 · 보라 오라) · 별 보석 마법모자 + 금빛 고리 · 보라 황금 보주 · 성광 지팡이 |
+- 제작 방식: 기본 바디 2장과 **워리어 갑옷 T0~T3(남/여) + 레인저 갑옷 T2(남/여)** 는 `images --edit`(AI 이미지 편집)로 생성한 1024×1024 원본(마젠타 배경 · 16px 블록 = 64 논리 격자)을 차분(diff) 추출해 만들었고, 나머지 88장(레인저 갑옷 T0·T1·T3, 메이지 로브 T0~T3, 투구 24, 무기 24, 보조 24)은 같은 64×64 논리 도트 규격 · 같은 외곽선 색(42, 29, 46) · 플랫 셀 셰이딩으로 생성 파이프라인(`.retro_work/v15/`)에서 픽셀아트로 제작했다.
+
+### 20.3 합성 구조 (`scripts/EquipmentVisual.gd` 재작성)
+
+- **`draw_rect` 장비 오버레이 전면 삭제** — v14 의 `_draw_cape` · `_draw_armor` · `_draw_helmet` · `_draw_offhand` · `_draw_weapon` · `PALETTES` 를 모두 제거하고, `draw_overlays(canvas, sprite_rect, class_id, visual, gender)` 가 `Texture2D` 레이어를 `draw_texture_rect()` 로 겹쳐 그린다.
+- 그리는 순서: **기본 바디 → 헤어(틴트) → `armor`(갑옷) → `helmet`(투구) → `offhand`(보조) → `weapon`(무기)** (`EquipmentVisual.DRAW_ORDER`). 투구는 헤어 위에 덮여 그려지고, 무기 · 보조는 장착한 경우에만 그린다.
+- 슬롯이 비면(티어 없음) 그 레이어를 그리지 않는다:
+  - `weapon` 없음 → **맨손**(무기 텍스처 없음) · `armor` 없음 → **속옷 기본 바디**가 그대로 보임 · `helmet` / `offhand` 없음 → 해당 레이어 없음
+- 텍스처 조회: `texture_for(slot, class_id, tier, gender)` · `texture_path_for(...)` — 성별 전용 파일이 없으면 성별 공용(`equip_<slot>_<class>_t<tier>.png`)으로 폴백하고, 둘 다 없으면 null(그리지 않음). 결과는 `static var _texture_cache` 에 캐시.
+- 직업 매핑: `resolve_class(class_id, visual)` — `warrior/ranger/mage` 는 그대로, `novice`·빈 값·미지 값은 `warrior` 레이어로 폴백. `EquipmentVisual.has_armor(visual)` · `has_weapon(visual)` · `layers_for(class_id, visual, gender)` · `base_body_sprite_name(gender)` 헬퍼 추가.
+- 연동: `TownActor._draw()`(걷기 · 공격 모션과 같은 변환 아래에서 합성) · `CharacterPreview._draw()` · `CharacterPortrait._draw()` 가 모두 같은 `draw_overlays()` 를 공유한다. 프레즌스 `char_data.equip_visual` 동기화(요약 · 정규화)는 v14 그대로다.
+
+### 20.4 검증
+
+- `tests/test_town_scene.gd` (v15 추가 16건) — 96개 장비 레이어 PNG 전부가 128×128 `Texture2D` 로 로드되고 티어끼리 서로 다름(실제 픽셀 · 투명 알파 포함) · 기본 바디 2종 128×128 · 풀장착 시 weapon+armor+helmet+offhand 4레이어 · **무기 해제 → 맨손(무기 레이어 없음)** · **갑옷 해제 → 갑옷 레이어 없음 + `base_male_underwear` 기본 바디** · 헬멧·보조까지 해제 시 장비 레이어 0장(맨손 · 속옷) · 성별/직업 매핑 · 경로 규칙.
+- 기본 바디 이름 단언 갱신 — 플레이어 · HUD/가방 초상화 · 온라인 접속자 · 사냥터 라이벌 · 캐릭터 생성 미리보기: `base_<class>_<gender>` → `base_<gender>_underwear` (NPC 4명은 기존 `base_<class>_<gender>` 유지).
+- 전체 4개 헤드리스 스위트 — **2,800건 · 0 failures** (character_creation 263 · cloud 436 · town 1,054 · hunting 1,047).
+- 미리보기: `/workspace/downloads/KINGrpg_v15_preview.png` (기본 바디 · 헤어 밀착 · 남/여 3직업 × 4티어 풀장착 · 장착/해제 상태 비교).
+

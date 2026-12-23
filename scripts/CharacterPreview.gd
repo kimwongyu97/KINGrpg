@@ -3,14 +3,14 @@ extends Control
 
 ## KINGrpg 캐릭터 미리보기 — 클래식 메이플스토리(오즈)·아이모 레퍼런스풍 2등신 SD 도트 스프라이트.
 ## 128x128 논리 픽셀 아트 스프라이트(1px = 1도트 · 1px 순수 검정 외곽선 · 2~3톤 플랫 셀 셰이딩 ·
-## 기본 바디 + 직업별 무기) 위에 헤어 오버레이를 얹고, 헤어 색상(검은색 · 흰색 · 갈색)에 맞춰
-## 헤어 레이어를 HairTint 팔레트로 다시 칠한다. (단순 modulate 곱셈은 검은 외곽선·머리 결이
-## 그대로 남아 밝은 머리에서도 검은 머리 광택처럼 보였기 때문)
+## 맨손 · 속옷 기본 바디) 위에 헤어 오버레이를 얹고, 헤어 색상(검은색 · 흰색 · 갈색)에 맞춰
+## 헤어 레이어를 HairTint 팔레트로 다시 칠한다. 장착 장비는 AI 도트 PNG 레이어(갑옷 · 투구 · 보조 · 무기)를
+## 기본 바디 + 헤어 위에 그대로 합성한다 (scripts/EquipmentVisual.gd).
 ## 머리가 전체 키의 약 56~60%(2등신 치비)로 크고, 몸통 · 팔 · 다리는 아주 짧고 앙증맞다.
 ## 모든 바디는 같은 우측 3/4 방향을 보고, 같은 성별의 바디는 머리 · 얼굴 픽셀이 동일해 어떤 헤어 오버레이든 머리에 딱 맞는다.
 ## TEXTURE_FILTER_NEAREST 로 정수배 확대해 도트 픽셀을 또렷하게 유지하고,
 ## 은은한 직업별 후광 · 둥실거리는 대기 모션 · 반짝임을 그린다.
-## - 직업: 워리어(검) · 레인저(활) · 메이지(지팡이) · 직업 선택 전에는 노비스
+## - 직업: 워리어(검) · 레인저(활) · 메이지(지팡이) — 직업 선택 전에는 노비스(후광 색만 다름·기본 바디는 속옷)
 ## - 성별: 남성 / 여성 (기본 바디 스프라이트가 다르다)
 ## - 헤어: 남성 4종(댄디 숏컷 · 버즈 컷 · 볼륨 펌 · 애즈 펌) / 여성 4종(보브 컷 · 실키 롱 · 하이 포니테일 · 글램 웨이브)
 ## - 헤어 색상: 검은색 · 흰색 · 갈색 3종
@@ -89,10 +89,9 @@ func set_equipment_visual(visual: Dictionary) -> void:
 	queue_redraw()
 
 
-## 현재 선택(직업 · 성별)에 맞는 기본 바디 스프라이트 이름.
+## 현재 선택(성별)에 맞는 기본 바디 스프라이트 이름 — 맨손 · 속옷 기본 바디.
 func base_sprite_name() -> String:
-	var class_part: String = current_class if ACCENTS.has(current_class) and current_class != "" else "novice"
-	return "base_%s_%s" % [class_part, gender]
+	return EquipmentVisual.base_body_sprite_name(gender)
 
 
 ## 현재 선택(성별 · 헤어 스타일)에 맞는 헤어 오버레이 스프라이트 이름.
@@ -191,7 +190,7 @@ func _draw() -> void:
 	var sprite_origin := origin + Vector2(0.0, bob_step * float(scale_factor))
 	var sprite_rect := Rect2(sprite_origin, Vector2(sprite_px, sprite_px))
 
-	# 4) 기본 바디 스프라이트 (직업 무기 포함)
+	# 4) 기본 바디 스프라이트 (맨손 · 속옷 기본 바디)
 	var base_tex: Texture2D = _sprite_texture(base_sprite_name())
 	if base_tex != null:
 		draw_texture_rect(base_tex, sprite_rect, false)
@@ -201,9 +200,9 @@ func _draw() -> void:
 	if hair_tex != null:
 		draw_texture_rect(hair_tex, sprite_rect, false)
 
-	# 5-b) 장착 장비 도트 오버레이 (무기 · 보조 · 투구 · 갑옷 티어별 외형)
+	# 5-b) 장착 장비 PNG 레이어 (갑옷 · 투구 · 보조 · 무기 티어별 외형)
 	if not equip_visual.is_empty():
-		EquipmentVisual.draw_overlays(self, sprite_rect, current_class, equip_visual)
+		EquipmentVisual.draw_overlays(self, sprite_rect, current_class, equip_visual, gender)
 
 	# 6) 직업 색 반짝임
 	var sparkle_size: float = maxf(2.0, floor(sprite_px * 0.022))

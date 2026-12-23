@@ -339,7 +339,7 @@ func _run() -> void:
 
 	var player = town.player_actor()
 	check(player != null and player.is_player, "Player actor is set up")
-	check(player.base_sprite_name() == "base_warrior_male", "Player layers base_warrior_male (got %s)" % player.base_sprite_name())
+	check(player.base_sprite_name() == "base_male_underwear", "Player layers base_male_underwear (got %s)" % player.base_sprite_name())
 	check(player.hair_sprite_name() == "hair_m_shortcut", "Player layers hair_m_shortcut overlay (got %s)" % player.hair_sprite_name())
 	var brown: Color = gs.hair_color_value("brown")
 	var expected_tint := Color(minf(brown.r * 1.30, 1.0), minf(brown.g * 1.30, 1.0), minf(brown.b * 1.30, 1.0), 1.0)
@@ -351,10 +351,10 @@ func _run() -> void:
 	check(player.nameplate_text() == "원규", "Player nameplate shows nickname 원규")
 	check(player.roleplate_text() == "[워리어]", "Player roleplate shows [워리어]")
 	check(town.is_walkable(player.position), "Player spawns on a walkable tile (%s)" % str(player.position))
-	for sprite_name in ["base_warrior_male", "hair_m_shortcut", "base_ranger_female", "hair_f_ponytail", "base_mage_female", "hair_f_wave", "base_warrior_male", "hair_m_buzz"]:
+	for sprite_name in ["base_male_underwear", "base_female_underwear", "base_warrior_male", "hair_m_shortcut", "base_ranger_female", "hair_f_ponytail", "base_mage_female", "hair_f_wave", "base_warrior_male", "hair_m_buzz"]:
 		var path: String = "res://assets/sprites/%s.png" % sprite_name
 		check(ResourceLoader.exists(path) and load(path) is Texture2D, "SD sprite texture loads: %s" % sprite_name)
-	var player_base_tex = load("res://assets/sprites/base_warrior_male.png")
+	var player_base_tex = load("res://assets/sprites/base_male_underwear.png")
 	check(player_base_tex != null and player_base_tex.get_size() == Vector2(128.0, 128.0), "Player base sprite is 128x128")
 
 	# --- 헤어 팔레트 재칠 — 갈색/흰색 머리에 검은 머리 광택이 섞이지 않는다 ---
@@ -428,7 +428,7 @@ func _run() -> void:
 	check(mp_bar != null and int(mp_bar.max_value) == 75 and int(mp_bar.value) == 75, "HUD MP bar shows 75/75 (MP 7 → 40 + 35)")
 	check(mp_label != null and mp_label.text == "75/75", "HUD MP label text 75/75")
 	check(gold_label != null and gold_label.text.contains("5,000"), "HUD gold counter shows 5,000 G")
-	check(hud_portrait != null and hud_portrait.base_sprite_name() == "base_warrior_male" and hud_portrait.hair_sprite_name() == "hair_m_shortcut", "HUD portrait layers base_warrior_male + hair_m_shortcut")
+	check(hud_portrait != null and hud_portrait.base_sprite_name() == "base_male_underwear" and hud_portrait.hair_sprite_name() == "hair_m_shortcut", "HUD portrait layers base_male_underwear + hair_m_shortcut")
 	check(_find(town, "BackButton") == null, "Old BackButton is removed from the top HUD")
 	check(_find(town, "BagButton") == null, "Old BagButton is removed from the top HUD")
 	check(_find(town, "StatsButton") == null, "Old StatsButton is removed from the top HUD")
@@ -520,10 +520,10 @@ func _run() -> void:
 		check(actor.roleplate_text().begins_with("[") and actor.roleplate_text().ends_with("]"), "%s roleplate shows [직업]" % actor.nameplate_text())
 		check(actor.online_level == int(data["level"]) and actor.remote_account_id == str(data["account_id"]), "%s keeps its real level %d and account id" % [actor.nameplate_text(), int(data["level"])])
 	check(combos.size() == 4, "Real online players use 4 distinct class/gender/hair combinations")
-	check(partners["acc_minsu"].base_sprite_name() == "base_warrior_male" and partners["acc_minsu"].hair_sprite_name() == "hair_m_shortcut", "온라인민수 = warrior male + hair_m_shortcut")
-	check(partners["acc_harin"].base_sprite_name() == "base_ranger_female" and partners["acc_harin"].hair_sprite_name() == "hair_f_ponytail", "온라인하린 = ranger female + hair_f_ponytail")
-	check(partners["acc_doni"].base_sprite_name() == "base_mage_female" and partners["acc_doni"].hair_sprite_name() == "hair_f_wave", "온라인도니 = mage female + hair_f_wave")
-	check(partners["acc_youngsu"].base_sprite_name() == "base_warrior_male" and partners["acc_youngsu"].hair_sprite_name() == "hair_m_buzz", "온라인영수 = warrior male + hair_m_buzz")
+	check(partners["acc_minsu"].base_sprite_name() == "base_male_underwear" and partners["acc_minsu"].hair_sprite_name() == "hair_m_shortcut", "온라인민수 = male underwear base + hair_m_shortcut")
+	check(partners["acc_harin"].base_sprite_name() == "base_female_underwear" and partners["acc_harin"].hair_sprite_name() == "hair_f_ponytail", "온라인하린 = female underwear base + hair_f_ponytail")
+	check(partners["acc_doni"].base_sprite_name() == "base_female_underwear" and partners["acc_doni"].hair_sprite_name() == "hair_f_wave", "온라인도니 = female underwear base + hair_f_wave")
+	check(partners["acc_youngsu"].base_sprite_name() == "base_male_underwear" and partners["acc_youngsu"].hair_sprite_name() == "hair_m_buzz", "온라인영수 = male underwear base + hair_m_buzz")
 	# 닉네임 색 — 실제 접속자의 PK 상태(빨강/갈색)를 그대로 반영한다.
 	check(partners["acc_minsu"].nameplate_title_color() == Color(1.0, 1.0, 1.0, 1.0), "Normal online player nameplate in Town is white")
 	check(partners["acc_doni"].pk_status == "red" and partners["acc_doni"].nameplate_title_color() == Color(1.0, 0.24, 0.24, 1.0), "Red-status online player nameplate is bright red")
@@ -961,7 +961,7 @@ func _run() -> void:
 	var helmet_icon: TextureRect = equip_slots[2].get_node_or_null("EquipIcon_helmet") as TextureRect
 	check(helmet_icon != null and not helmet_icon.visible, "Empty helmet slot hides its item icon")
 	var bag_portrait = _find(town, "BagPortrait")
-	check(bag_portrait != null and bag_portrait.base_sprite_name() == "base_warrior_male" and bag_portrait.hair_sprite_name() == "hair_m_shortcut", "Inventory modal center portrait layers the player's SD sprite")
+	check(bag_portrait != null and bag_portrait.base_sprite_name() == "base_male_underwear" and bag_portrait.hair_sprite_name() == "hair_m_shortcut", "Inventory modal center portrait layers the player's SD sprite")
 	var bag_gold_label: Label = _find(town, "BagGoldLabel")
 	check(bag_gold_label != null and bag_gold_label.text.contains("5,000"), "Inventory modal gold shows 5,000 G (%s)" % (bag_gold_label.text if bag_gold_label != null else "<null>"))
 	var bag_count_label: Label = _find(town, "BagCountLabel")
@@ -1913,6 +1913,64 @@ func _run() -> void:
 	check(harin_actor != null and int(harin_actor.equip_visual.get("weapon", -1)) == 3 and int(harin_actor.equip_visual.get("armor", -1)) == 3 and harin_actor.equipment_visual_tier() == 3, "v14: online player equip_visual from presence char_data renders on their TownActor (%s)" % (str(harin_actor.equip_visual) if harin_actor != null else "<null>"))
 	var presence_cd: Dictionary = town._presence_char_data(gs.active_character())
 	check(typeof(presence_cd.get("equip_visual", null)) == TYPE_DICTIONARY and int(presence_cd["equip_visual"].get("weapon", -1)) == 3 and int(presence_cd["equip_visual"].get("armor", -1)) == 2, "v14: _presence_char_data includes the lightweight equip_visual summary (%s)" % str(presence_cd.get("equip_visual", null)))
+
+	# --- v15: AI 도트 장비 PNG 레이어(갑옷·투구·보조·무기) + 맨손·속옷 기본 바디 ---
+	# 1) 3직업 × 4부위 × 4티어 × 남/여 = 96개 레이어 PNG 가 모두 128×128 텍스처로 로드되고 티어끼리 서로 다르다
+	# EquipmentVisual.gd 는 GameSession 오토로드를 참조하므로 런타임에 로드한다 (테스트 스크립트 컴파일 시점 오토로드 미등록 방지)
+	var v15_ev: Script = load("res://scripts/EquipmentVisual.gd")
+	var v15_layers_ok: bool = true
+	var v15_checked: int = 0
+	var v15_nonempty_ok: bool = true
+	for v15_class in ["warrior", "ranger", "mage"]:
+		for v15_slot in ["armor", "helmet", "weapon", "offhand"]:
+			var v15_tier_textures: Array = []
+			for v15_tier in range(4):
+				for v15_gender in ["male", "female"]:
+					var v15_path: String = v15_ev.texture_path_for(str(v15_slot), str(v15_class), v15_tier, str(v15_gender))
+					var v15_tex: Texture2D = v15_ev.texture_for(str(v15_slot), str(v15_class), v15_tier, str(v15_gender))
+					if v15_path == "" or v15_tex == null or v15_tex.get_size() != Vector2(128.0, 128.0):
+						v15_layers_ok = false
+					else:
+						var v15_img: Image = v15_tex.get_image()
+						if v15_img == null or v15_img.get_used_rect().size.x <= 0 or not v15_img.detect_alpha():
+							v15_nonempty_ok = false
+					v15_checked += 1
+				var v15_male_tex: Texture2D = v15_ev.texture_for(str(v15_slot), str(v15_class), v15_tier, "male")
+				if v15_male_tex != null and v15_tier_textures.has(v15_male_tex):
+					v15_layers_ok = false
+				if v15_male_tex != null:
+					v15_tier_textures.append(v15_male_tex)
+	check(v15_layers_ok and v15_checked == 96, "v15: all 96 equipment layer PNGs (3 classes × 4 slots × 4 tiers × 2 genders) load as distinct 128x128 textures (checked %d)" % v15_checked)
+	check(v15_nonempty_ok, "v15: every equipment layer PNG has transparent pixels + drawn pixels (real transparent pixel-art sprite)")
+	var v15_base_m: Texture2D = load("res://assets/sprites/base_male_underwear.png")
+	var v15_base_f: Texture2D = load("res://assets/sprites/base_female_underwear.png")
+	check(v15_base_m != null and v15_base_m.get_size() == Vector2(128.0, 128.0) and v15_base_f != null and v15_base_f.get_size() == Vector2(128.0, 128.0), "v15: base_male_underwear / base_female_underwear are 128x128 base bodies")
+	# 2) 맨손: weapon 슬롯을 비우면 무기 레이어를 그리지 않는다 (무기 텍스처 없음)
+	var v15_player = town.player_actor()
+	check(v15_player != null and v15_ev.has_weapon(v15_player.equip_visual) and v15_ev.has_armor(v15_player.equip_visual), "v15: player starts with weapon + armor layers visible (%s)" % str(v15_player.equip_visual))
+	var v15_layers_before: Array = v15_ev.layers_for(str(v15_player.class_id), v15_player.equip_visual, v15_player.gender)
+	var v15_slots_before: Array = v15_layers_before.map(func(l): return str(l["slot"]))
+	check(v15_slots_before.has("weapon") and v15_slots_before.has("armor") and v15_slots_before.has("helmet") and v15_slots_before.has("offhand"), "v15: fully equipped player draws weapon + armor + helmet + offhand PNG layers (%s)" % str(v15_slots_before))
+	check(gs.unequip_slot("weapon"), "v15: unequip weapon succeeds")
+	town._refresh_hud()
+	var v15_layers_no_weapon: Array = v15_ev.layers_for(str(v15_player.class_id), v15_player.equip_visual, v15_player.gender)
+	var v15_slots_no_weapon: Array = v15_layers_no_weapon.map(func(l): return str(l["slot"]))
+	check(not v15_ev.has_weapon(v15_player.equip_visual) and not v15_slots_no_weapon.has("weapon"), "v15: unequipping weapon → unarmed (no weapon texture/overlay drawn) (%s)" % str(v15_slots_no_weapon))
+	check(v15_layers_no_weapon.size() == v15_layers_before.size() - 1, "v15: unequipping weapon removes exactly the weapon layer")
+	# 3) 속옷 기본 바디: armor 슬롯을 비우면 갑옷 레이어가 사라지고 속옷 기본 바디가 드러난다
+	check(gs.unequip_slot("armor"), "v15: unequip armor succeeds")
+	town._refresh_hud()
+	var v15_layers_no_armor: Array = v15_ev.layers_for(str(v15_player.class_id), v15_player.equip_visual, v15_player.gender)
+	var v15_slots_no_armor: Array = v15_layers_no_armor.map(func(l): return str(l["slot"]))
+	check(not v15_ev.has_armor(v15_player.equip_visual) and not v15_slots_no_armor.has("armor"), "v15: unequipping armor → no armor texture drawn (%s)" % str(v15_slots_no_armor))
+	check(v15_player.base_sprite_name() == "base_male_underwear" and v15_player.base_sprite_name() == v15_ev.base_body_sprite_name(v15_player.gender), "v15: unequipping armor shows the underwear base body (%s)")
+	check(gs.unequip_slot("helmet") and gs.unequip_slot("offhand"), "v15: unequip helmet and offhand succeed")
+	town._refresh_hud()
+	check(v15_ev.layers_for(str(v15_player.class_id), v15_player.equip_visual, v15_player.gender).is_empty(), "v15: fully unequipped player draws zero equipment layers — bare-hands underwear base body (%s)" % str(v15_player.equip_visual))
+	# 4) 성별 기본 바디 이름 + 직업 매핑
+	check(v15_ev.base_body_sprite_name("female") == "base_female_underwear" and v15_ev.base_body_sprite_name("male") == "base_male_underwear", "v15: base body sprite names map by gender (base_male_underwear / base_female_underwear)")
+	check(v15_ev.resolve_class("", {"class": "ranger"}) == "ranger" and v15_ev.resolve_class("novice", {}) == "warrior", "v15: class resolution falls back from visual.class then warrior for novice")
+	check(v15_ev.texture_path_for("armor", "warrior", 2, "female").ends_with("equip_armor_warrior_t2_female.png"), "v15: armor texture path is per class × tier × gender (%s)" % v15_ev.texture_path_for("armor", "warrior", 2, "female"))
 
 	# --- v14 테스트용 상태 원복 (이후 거래 테스트에 영향 없게) ---
 	gs.active_character()["level"] = v14_saved_level

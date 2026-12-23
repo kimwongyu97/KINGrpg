@@ -519,7 +519,12 @@ func accent_color() -> Color:
 	return ACCENTS.get(class_id, ACCENTS[""])
 
 
+## NPC · 포탈은 직업별 옷차림 기본 스프라이트(base_<class>_<gender>)를 쓰고,
+## 플레이어 · 다른 모험가 · 라이벌은 맨손 · 속옷 기본 바디(base_<gender>_underwear) 위에
+## 헤어와 장비 PNG 레이어(갑옷 · 투구 · 보조 · 무기)를 합성한다.
 func base_sprite_name() -> String:
+	if not is_npc and not is_portal and not is_monster:
+		return EquipmentVisual.base_body_sprite_name(gender)
 	var class_part: String = class_id if ACCENTS.has(class_id) and class_id != "" else "novice"
 	return "base_%s_%s" % [class_part, gender]
 
@@ -1057,9 +1062,9 @@ func _draw() -> void:
 	var hair_tex: Texture2D = hair_texture()
 	if hair_tex != null:
 		draw_texture_rect(hair_tex, sprite_rect, false, sprite_mod)
-	# 장착 장비 도트 오버레이 — 무기 · 보조 · 투구 · 갑옷을 티어별 외형으로 덧그린다.
+	# 장착 장비 PNG 레이어 — 갑옷 · 투구 · 보조 · 무기를 티어별 외형으로 겹친다 (없는 부위는 그리지 않음).
 	if not equip_visual.is_empty():
-		EquipmentVisual.draw_overlays(self, sprite_rect, class_id, equip_visual)
+		EquipmentVisual.draw_overlays(self, sprite_rect, class_id, equip_visual, gender)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	# 직업별 무기 공격 모션 (검 휘두름 · 활 겨눔/시위 · 지팡이 시전)
