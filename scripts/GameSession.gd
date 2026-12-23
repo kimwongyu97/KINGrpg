@@ -1,11 +1,27 @@
 extends Node
 
+const CloudSaveScript := preload("res://scripts/CloudSave.gd")
+
 ## KINGrpg 세션 상태 (자동 로드).
 ## 타이틀에서 고른 로그인 모드와 계정당 3칸 캐릭터 슬롯을 보관한다.
 ## 게스트 모드는 데이터를 저장하지 않으므로 앱이 종료되면 모두 초기화된다.
 
+signal cloud_login_finished(result: Dictionary)
+signal cloud_status_changed(status: String)
+
 const MODE_GUEST := "guest"
-const MODE_GOOGLE := "google"
+const MODE_CLOUD := "cloud"
+const MODE_GOOGLE := "cloud"  # 이전 이름 호환용
+
+const STATUS_GUEST := "guest"
+const STATUS_IDLE := "idle"
+const STATUS_SAVING := "saving"
+const STATUS_SAVED := "saved"
+const STATUS_ERROR := "error"
+const STATUS_OFFLINE := "offline"
+const ACCOUNT_MIN_LENGTH := 2
+const ACCOUNT_MAX_LENGTH := 20
+const PASSWORD_MIN_LENGTH := 4
 const SLOT_COUNT := 3
 const STAT_BONUS_POINTS := 10
 const NICKNAME_MAX_LENGTH := 10
@@ -161,10 +177,24 @@ var active_slot: int = -1
 var trade_partners: Dictionary = {}
 var _next_uid: int = 1
 
+var cloud: Node = null
+var account_id: String = ""
+var pass_hash: String = ""
+var cloud_status: String = STATUS_GUEST
+var _pending_login_account: String = ""
+var _pending_login_hash: String = ""
+
 
 func _ready() -> void:
 	while characters.size() < SLOT_COUNT:
 		characters.append({})
+	cloud = CloudSaveScript.new()
+	cloud.name = "CloudSave"
+	add_child(cloud)
+	cloud.login_finished.connect(_on_cloud_login_finished)
+	cloud.save_finished.connect(_on_cloud_save_finished)
+	cloud.status_changed.connect(_on_cloud_status_changed)
+	cloud_status = STATUS_GUEST if is_guest() else STATUS_IDLE
 
 
 func is_guest() -> bool:
@@ -173,8 +203,194 @@ func is_guest() -> bool:
 
 func mode_label() -> String:
 	if login_mode == MODE_GUEST:
-		return "게스트 모드 (저장 안 됨)"
-	return "구글 로그인"
+		return "게스트 (저장 X)"
+	if not account_id.is_empty():
+		return "☁️ 계정: %s" % account_id
+	return "☁️ 클라우드 로그인"
+
+
+func cloud_status_text() -> String:
+	if is_guest():
+		return "저장 안 됨"
+	match cloud_status:
+		STATUS_SAVING:
+			return "☁️ 저장 중..."
+		STATUS_SAVED:
+			return "☁️ 저장됨"
+		STATUS_ERROR:
+			return "☁️ 저장 실패"
+		STATUS_OFFLINE:
+			return "☁️ 오프라인"
+		_:
+			return "☁️ 연결됨"
+
+
+func normalize_account_id(raw: String) -> String:
+	return raw.strip_edges().to_lower()
+
+
+func _is_allowed_account_char(ch: String) -> bool:
+	if ch.length() != 1:
+		return false
+	var code: int = ch.unicode_at(0)
+	if code >= 48 and code <= 57:
+		return true
+	if code >= 65 and code <= 90:
+		return true
+	if code >= 97 and code <= 122:
+		return true
+	# 한글 음절(가~힣)과 한글 자모
+	if code >= 0xAC00 and code <= 0xD7A3:
+		return true
+	if code >= 0x3131 and code <= 0x318E:
+		return true
+	return false
+
+
+func account_error_message(raw: String) -> String:
+	var account: String = normalize_account_id(raw)
+	if account.is_empty():
+		return "아이디를 입력해 주세요."
+	if account.length() < ACCOUNT_MIN_LENGTH or account.length() > ACCOUNT_MAX_LENGTH:
+		return "아이디는 한글·영문·숫자 2~20자여야 합니다."
+	for i in range(account.length()):
+		if not _is_allowed_account_char(account.substr(i, 1)):
+			return "아이디는 한글·영문·숫자만 입력할 수 있습니다."
+	return ""
+
+
+func password_error_message(password: String) -> String:
+	if password.is_empty():
+		return "비밀번호를 입력해 주세요."
+	if password.length() < PASSWORD_MIN_LENGTH:
+		return "비밀번호는 4자 이상 입력해 주세요."
+	return ""
+
+
+func hash_password(account: String, password: String) -> String:
+	var normalized: String = normalize_account_id(account)
+	return ("kingrpg:%s:%s" % [normalized, password]).sha256_text()
+
+
+func last_account_id() -> String:
+	if cloud == null:
+		return ""
+	return str(cloud.last_account_id())
+
+
+## 타이틀 화면에서 호출 — 입력 검증 후 Supabase 로그인/자동가입 요청을 시작한다.
+func start_cloud_login(account: String, password: String) -> Dictionary:
+	var account_error: String = account_error_message(account)
+	if account_error != "":
+		return {"ok": false, "error": account_error}
+	var password_error: String = password_error_message(password)
+	if password_error != "":
+		return {"ok": false, "error": password_error}
+	if cloud == null:
+		return {"ok": false, "error": "네트워크 오류 — 다시 시도해 주세요."}
+	var normalized: String = normalize_account_id(account)
+	var hashed: String = hash_password(normalized, password)
+	_pending_login_account = normalized
+	_pending_login_hash = hashed
+	cloud.request_login(normalized, hashed)
+	return {"ok": true}
+
+
+func cancel_cloud_login() -> void:
+	_pending_login_account = ""
+	_pending_login_hash = ""
+	if cloud != null:
+		cloud.cancel_login()
+
+
+func has_offline_backup(account: String, password: String) -> bool:
+	if cloud == null:
+		return false
+	if account_error_message(account) != "" or password_error_message(password) != "":
+		return false
+	var normalized: String = normalize_account_id(account)
+	return cloud.local_cache_matches(normalized, hash_password(normalized, password))
+
+
+## 네트워크가 끊겼을 때 이전에 이 기기에 저장된 백업으로 바로 시작한다.
+func start_offline_login(account: String, password: String) -> Dictionary:
+	var account_error: String = account_error_message(account)
+	if account_error != "":
+		return {"ok": false, "error": account_error}
+	var password_error: String = password_error_message(password)
+	if password_error != "":
+		return {"ok": false, "error": password_error}
+	if cloud == null:
+		return {"ok": false, "error": "로컬 백업을 불러올 수 없습니다."}
+	var normalized: String = normalize_account_id(account)
+	var hashed: String = hash_password(normalized, password)
+	if not cloud.local_cache_matches(normalized, hashed):
+		return {"ok": false, "error": "이 계정의 로컬 백업이 없거나 비밀번호가 달라 불러올 수 없습니다."}
+	var cache: Dictionary = cloud.read_local_cache()
+	if not import_save_data(cache.get("save_data", {})):
+		return {"ok": false, "error": "로컬 백업 데이터가 손상되었습니다."}
+	login_mode = MODE_CLOUD
+	account_id = normalized
+	pass_hash = hashed
+	cloud.write_last_account(account_id)
+	_set_cloud_status(STATUS_OFFLINE)
+	return {"ok": true, "account_id": account_id}
+
+
+func _on_cloud_login_finished(result: Dictionary) -> void:
+	if not bool(result.get("ok", false)):
+		_pending_login_account = ""
+		_pending_login_hash = ""
+		cloud_login_finished.emit(result)
+		return
+	var loaded_data = result.get("save_data", {})
+	var normalized: String = _pending_login_account
+	var hashed: String = _pending_login_hash
+	_pending_login_account = ""
+	_pending_login_hash = ""
+	login_mode = MODE_CLOUD
+	account_id = normalized
+	pass_hash = hashed
+	var imported_ok: bool = typeof(loaded_data) == TYPE_DICTIONARY and import_save_data(loaded_data)
+	if not imported_ok:
+		characters = [{}, {}, {}]
+		active_slot = -1
+		trade_partners = {}
+		_next_uid = 1
+	if cloud != null:
+		cloud.write_last_account(account_id)
+	_set_cloud_status(STATUS_SAVED)
+	cloud_login_finished.emit({
+		"ok": true,
+		"created": bool(result.get("created", false)),
+		"account_id": account_id,
+		"imported": imported_ok,
+	})
+
+
+func _on_cloud_save_finished(result: Dictionary) -> void:
+	var saved_account: String = str(result.get("account_id", account_id))
+	if bool(result.get("ok", false)) and not is_guest() and saved_account == account_id and cloud != null:
+		cloud.mark_cache_synced(account_id)
+
+
+func _on_cloud_status_changed(status: String) -> void:
+	_set_cloud_status(status)
+
+
+func _set_cloud_status(status: String) -> void:
+	cloud_status = status
+	cloud_status_changed.emit(status)
+
+
+## 로그인 중이며 게스트가 아닐 때만 클라우드 저장을 요청한다.
+func sync_to_cloud() -> bool:
+	if is_guest() or account_id.is_empty() or pass_hash.is_empty() or cloud == null:
+		return false
+	var data: Dictionary = export_save_data()
+	cloud.write_local_cache(account_id, pass_hash, data)
+	cloud.request_save(account_id, pass_hash, data)
+	return true
 
 
 func character_in_slot(slot_index: int) -> Dictionary:
@@ -320,6 +536,7 @@ func create_character(slot_index: int, nickname: String, gender: String, class_i
 		"class": class_id,
 		"stats": saved_stats,
 	}
+	sync_to_cloud()
 	return true
 
 
@@ -329,6 +546,7 @@ func delete_slot(slot_index: int) -> bool:
 	if character_in_slot(slot_index).is_empty():
 		return false
 	characters[slot_index] = {}
+	sync_to_cloud()
 	return true
 
 
@@ -338,6 +556,153 @@ func reset_session(mode: String) -> void:
 	active_slot = -1
 	trade_partners = {}
 	_next_uid = 1
+	_pending_login_account = ""
+	_pending_login_hash = ""
+	if mode != MODE_CLOUD:
+		account_id = ""
+		pass_hash = ""
+	if cloud != null:
+		cloud.cancel_login()
+	_set_cloud_status(STATUS_GUEST if mode == MODE_GUEST else STATUS_IDLE)
+
+
+## 클라우드 저장용 전체 데이터 — 모든 캐릭터 슬롯의 장비·가방·골드·스탯·가방 칸 수를 포함한다.
+func export_save_data() -> Dictionary:
+	var slots: Array = []
+	for i in range(SLOT_COUNT):
+		slots.append(character_in_slot(i).duplicate(true))
+	return {
+		"version": 1,
+		"slots": slots,
+	}
+
+
+## 클라우드(JSON)에서 받은 데이터를 세션으로 복원한다. 숫자는 JSON 특성상 float 일 수 있어 정수로 정규화한다.
+func import_save_data(data: Dictionary) -> bool:
+	if data.is_empty():
+		characters = [{}, {}, {}]
+		active_slot = -1
+		trade_partners = {}
+		_next_uid = 1
+		return true
+	var slots_source = data.get("slots", null)
+	if typeof(slots_source) != TYPE_ARRAY:
+		return false
+	var normalized_slots: Array = [{}, {}, {}]
+	var source_size: int = slots_source.size()
+	for i in range(mini(SLOT_COUNT, source_size)):
+		var entry = slots_source[i]
+		if typeof(entry) == TYPE_DICTIONARY and not entry.is_empty():
+			normalized_slots[i] = _normalize_loaded_character(entry)
+	characters = normalized_slots
+	active_slot = -1
+	trade_partners = {}
+	_next_uid = 1
+	var max_uid: int = _max_saved_uid()
+	if max_uid > _next_uid:
+		_next_uid = max_uid
+	for i in range(SLOT_COUNT):
+		var character: Dictionary = character_in_slot(i)
+		if not character.is_empty():
+			ensure_game_data(character)
+	return true
+
+
+func _normalize_loaded_character(raw: Dictionary) -> Dictionary:
+	var character: Dictionary = _normalize_saved_value(raw)
+	for key in ["name", "gender", "hair_style", "hair_color", "class"]:
+		character[key] = str(character.get(key, ""))
+	for key in ["level", "exp", "hp", "max_hp", "mana", "max_mana", "gold", "bag_capacity"]:
+		if character.has(key):
+			character[key] = int(character[key])
+	if not character.has("mana") and character.has("mp"):
+		character["mana"] = int(character["mp"])
+	if not character.has("max_mana") and character.has("max_mp"):
+		character["max_mana"] = int(character["max_mp"])
+	var stats_source = character.get("stats", {})
+	var stats: Dictionary = stats_source if typeof(stats_source) == TYPE_DICTIONARY else {}
+	var normalized_stats: Dictionary = {}
+	for stat_key in stats:
+		normalized_stats[str(stat_key)] = int(stats[stat_key])
+	var defaults: Dictionary = default_stats_for(str(character.get("class", "")))
+	for stat_key in STAT_ORDER:
+		if not normalized_stats.has(stat_key):
+			normalized_stats[stat_key] = int(defaults.get(stat_key, BASE_STAT_VALUE))
+	character["stats"] = normalized_stats
+
+	var equipment_source = character.get("equipment", {})
+	var equipment: Dictionary = {}
+	if typeof(equipment_source) == TYPE_DICTIONARY:
+		for slot_key in EQUIP_SLOTS:
+			var item = equipment_source.get(slot_key, null)
+			if typeof(item) == TYPE_DICTIONARY and not item.is_empty():
+				equipment[slot_key] = _normalize_saved_item(item)
+			else:
+				equipment[slot_key] = null
+		for extra_key in equipment_source:
+			if not equipment.has(str(extra_key)):
+				equipment[str(extra_key)] = _normalize_saved_value(equipment_source[extra_key])
+	else:
+		for slot_key in EQUIP_SLOTS:
+			equipment[slot_key] = null
+	character["equipment"] = equipment
+
+	var inventory_source = character.get("inventory", [])
+	var inventory: Array = []
+	if typeof(inventory_source) == TYPE_ARRAY:
+		for entry in inventory_source:
+			if typeof(entry) == TYPE_DICTIONARY and not entry.is_empty():
+				inventory.append(_normalize_saved_item(entry))
+	character["inventory"] = inventory
+	return character
+
+
+func _normalize_saved_item(raw: Dictionary) -> Dictionary:
+	var item: Dictionary = _normalize_saved_value(raw)
+	item["id"] = str(item.get("id", ""))
+	item["uid"] = int(item.get("uid", 0))
+	item["count"] = int(item.get("count", 1))
+	return item
+
+
+func _normalize_saved_value(value):
+	match typeof(value):
+		TYPE_FLOAT:
+			if is_equal_approx(float(value), round(float(value))):
+				return int(value)
+			return value
+		TYPE_DICTIONARY:
+			var out: Dictionary = {}
+			for key in value.keys():
+				out[str(key)] = _normalize_saved_value(value[key])
+			return out
+		TYPE_ARRAY:
+			var out_array: Array = []
+			for entry in value:
+				out_array.append(_normalize_saved_value(entry))
+			return out_array
+		_:
+			return value
+
+
+func _max_saved_uid() -> int:
+	var max_uid: int = 1
+	for i in range(SLOT_COUNT):
+		var character: Dictionary = character_in_slot(i)
+		if character.is_empty():
+			continue
+		var inventory = character.get("inventory", [])
+		if typeof(inventory) == TYPE_ARRAY:
+			for item in inventory:
+				if typeof(item) == TYPE_DICTIONARY:
+					max_uid = maxi(max_uid, int(item.get("uid", 0)))
+		var equipment = character.get("equipment", {})
+		if typeof(equipment) == TYPE_DICTIONARY:
+			for slot_key in equipment:
+				var item = equipment[slot_key]
+				if typeof(item) == TYPE_DICTIONARY:
+					max_uid = maxi(max_uid, int(item.get("uid", 0)))
+	return max_uid
 
 
 ## ---------------------------------------------------------------------------
@@ -363,6 +728,7 @@ func enter_game(slot_index: int) -> bool:
 	if not set_active_slot(slot_index):
 		return false
 	ensure_game_data(active_character())
+	sync_to_cloud()
 	return true
 
 
@@ -551,6 +917,7 @@ func expand_bag_capacity(step: int = BAG_EXPANSION_STEP) -> bool:
 	if current >= MAX_BAG_CAPACITY:
 		return false
 	character["bag_capacity"] = mini(MAX_BAG_CAPACITY, current + maxi(step, 1))
+	sync_to_cloud()
 	return true
 
 
@@ -587,6 +954,7 @@ func use_item(uid: int) -> Dictionary:
 		remaining = 0
 	else:
 		item["count"] = remaining
+	sync_to_cloud()
 	return {
 		"ok": true,
 		"error": "",
@@ -637,6 +1005,7 @@ func equip_item(uid: int) -> bool:
 	if typeof(previous) == TYPE_DICTIONARY and not previous.is_empty():
 		inventory.append(previous)
 	equipment[slot_key] = item
+	sync_to_cloud()
 	return true
 
 
@@ -649,6 +1018,7 @@ func unequip_slot(slot_key: String) -> bool:
 		return false
 	equipment[slot_key] = null
 	active_inventory().append(item)
+	sync_to_cloud()
 	return true
 
 
@@ -666,6 +1036,7 @@ func buy_item(item_id: String) -> Dictionary:
 		return {"ok": false, "error": "가방이 가득 찼습니다. (최대 %d칸)" % active_bag_capacity()}
 	character["gold"] = int(character.get("gold", 0)) - price
 	_add_item_to_list(active_inventory(), item_id, 1)
+	sync_to_cloud()
 	return {"ok": true, "error": "", "price": price}
 
 
@@ -717,6 +1088,7 @@ func execute_trade(partner_name: String, my_gold_offer: int, my_uids: Array, par
 		_append_item_to_list(my_inventory, item)
 	character["gold"] = int(character.get("gold", 0)) - my_gold_offer + partner_gold_offer
 	partner["gold"] = int(partner.get("gold", 0)) - partner_gold_offer + my_gold_offer
+	sync_to_cloud()
 	return {
 		"ok": true,
 		"error": "",

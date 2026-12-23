@@ -116,6 +116,8 @@ var _chat_log: RichTextLabel = null
 var _chat_edit: LineEdit = null
 var _chat_send_button: Button = null
 var _chat_history: Array = []
+var _account_badge_label: Label = null
+var _cloud_status_label: Label = null
 
 # --- 모달 ---
 var _open_overlay: Control = null
@@ -210,6 +212,7 @@ func _ready() -> void:
 	_build_collision_rects()
 
 	GameSession.ensure_active_character()
+	GameSession.cloud_status_changed.connect(_on_cloud_status_changed)
 	var character: Dictionary = GameSession.active_character()
 
 	_camera = get_node_or_null("Camera2D") as Camera2D
@@ -665,6 +668,37 @@ func _build_hud() -> void:
 	_back_button.pressed.connect(_on_back_pressed)
 	bottom_row.add_child(_back_button)
 
+	# --- 오른쪽 위: 계정 배지 · 클라우드 저장 상태 ---
+	var cloud_badge := PanelContainer.new()
+	cloud_badge.name = "CloudBadge"
+	cloud_badge.anchor_left = 1.0
+	cloud_badge.anchor_right = 1.0
+	cloud_badge.offset_left = -222.0
+	cloud_badge.offset_top = 12.0
+	cloud_badge.offset_right = -12.0
+	cloud_badge.offset_bottom = 88.0
+	cloud_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cloud_badge.add_theme_stylebox_override("panel", _stylebox(Color(0.07, 0.09, 0.18, 0.9), Color(0.5, 0.58, 0.8, 0.65), 2, 14, 8.0, 6.0))
+	_hud_root.add_child(cloud_badge)
+
+	var cloud_box := VBoxContainer.new()
+	cloud_box.add_theme_constant_override("separation", 2)
+	cloud_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cloud_badge.add_child(cloud_box)
+
+	_account_badge_label = _make_label(GameSession.mode_label(), 13, C_GOLD)
+	_account_badge_label.name = "AccountBadgeLabel"
+	_account_badge_label.clip_text = true
+	_account_badge_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_account_badge_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cloud_box.add_child(_account_badge_label)
+
+	_cloud_status_label = _make_label(GameSession.cloud_status_text(), 13, C_TEXT_DIM)
+	_cloud_status_label.name = "CloudStatusLabel"
+	_cloud_status_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cloud_box.add_child(_cloud_status_label)
+	_refresh_cloud_ui()
+
 	# --- 오른쪽 위: 가방/장비 · 스탯 · 마을 안내 버튼 ---
 	var menu_box := VBoxContainer.new()
 	menu_box.name = "MenuButtons"
@@ -803,6 +837,7 @@ func _refresh_hud() -> void:
 	_gold_label.text = "🪙 %s G" % _format_gold(GameSession.active_gold())
 	if _portrait != null:
 		_portrait.set_character_data(character)
+	_refresh_cloud_ui()
 
 
 func _append_chat(line: String) -> void:
@@ -846,7 +881,19 @@ func send_chat(text: String) -> void:
 
 func _on_back_pressed() -> void:
 	_close_all_modals()
+	GameSession.sync_to_cloud()
 	get_tree().call_deferred("change_scene_to_file", MAIN_SCENE)
+
+
+func _refresh_cloud_ui() -> void:
+	if _account_badge_label != null:
+		_account_badge_label.text = GameSession.mode_label()
+	if _cloud_status_label != null:
+		_cloud_status_label.text = GameSession.cloud_status_text()
+
+
+func _on_cloud_status_changed(_status: String) -> void:
+	_refresh_cloud_ui()
 
 
 # ---------------------------------------------------------------------------

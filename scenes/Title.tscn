@@ -1,4 +1,4 @@
-[gd_scene load_steps=11 format=3]
+[gd_scene load_steps=13 format=3]
 
 [ext_resource type="Script" path="res://scripts/Title.gd" id="1_title"]
 
@@ -126,6 +126,38 @@ content_margin_top = 32.0
 content_margin_right = 36.0
 content_margin_bottom = 32.0
 
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_input"]
+bg_color = Color(0.145098, 0.176471, 0.290196, 1)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.501961, 0.560784, 0.760784, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 18.0
+content_margin_top = 12.0
+content_margin_right = 18.0
+content_margin_bottom = 12.0
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_input_focus"]
+bg_color = Color(0.160784, 0.196078, 0.32549, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(0.960784, 0.788235, 0.337255, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+content_margin_left = 18.0
+content_margin_top = 12.0
+content_margin_right = 18.0
+content_margin_bottom = 12.0
+
 [sub_resource type="Theme" id="Theme_title"]
 Button/colors/font_color = Color(0.933333, 0.941176, 0.976471, 1)
 Button/colors/font_focus_color = Color(1, 1, 1, 1)
@@ -206,9 +238,9 @@ horizontal_alignment = 1
 custom_minimum_size = Vector2(0, 40)
 layout_mode = 2
 
-[node name="GoogleLoginButton" type="Button" parent="Center/Menu"]
+[node name="CloudLoginButton" type="Button" parent="Center/Menu"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(520, 96)
+custom_minimum_size = Vector2(560, 96)
 layout_mode = 2
 size_flags_horizontal = 4
 theme_override_colors/font_color = Color(0.0666667, 0.0784314, 0.141176, 1)
@@ -218,7 +250,7 @@ theme_override_colors/font_pressed_color = Color(0.0666667, 0.0784314, 0.141176,
 theme_override_styles/hover = SubResource("StyleBoxFlat_google_hover")
 theme_override_styles/normal = SubResource("StyleBoxFlat_google_normal")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_google_pressed")
-text = "구글로 로그인 (Google)"
+text = "☁️ 계정 로그인 (클라우드 저장)"
 
 [node name="GuestButton" type="Button" parent="Center/Menu"]
 unique_name_in_owner = true
@@ -242,10 +274,10 @@ horizontal_alignment = 1
 layout_mode = 2
 theme_override_colors/font_color = Color(0.470588, 0.513726, 0.639216, 1)
 theme_override_font_sizes/font_size = 18
-text = "v0.2.0 · Godot 4.3 · Android"
+text = "v0.3.0 · Godot 4.3 · Android"
 horizontal_alignment = 1
 
-[node name="GoogleNotice" type="Control" parent="."]
+[node name="CloudLogin" type="Control" parent="."]
 unique_name_in_owner = true
 visible = false
 layout_mode = 1
@@ -255,7 +287,7 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="Dim" type="ColorRect" parent="GoogleNotice"]
+[node name="Dim" type="ColorRect" parent="CloudLogin"]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -264,7 +296,7 @@ grow_horizontal = 2
 grow_vertical = 2
 color = Color(0, 0, 0, 0.68)
 
-[node name="Center" type="CenterContainer" parent="GoogleNotice"]
+[node name="Center" type="CenterContainer" parent="CloudLogin"]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
@@ -272,37 +304,112 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 
-[node name="Panel" type="PanelContainer" parent="GoogleNotice/Center"]
-custom_minimum_size = Vector2(620, 0)
+[node name="Panel" type="PanelContainer" parent="CloudLogin/Center"]
+custom_minimum_size = Vector2(640, 0)
 layout_mode = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_dialog")
 
-[node name="Content" type="VBoxContainer" parent="GoogleNotice/Center/Panel"]
+[node name="Content" type="VBoxContainer" parent="CloudLogin/Center/Panel"]
 layout_mode = 2
-theme_override_constants/separation = 26
+theme_override_constants/separation = 18
 
-[node name="Header" type="Label" parent="GoogleNotice/Center/Panel/Content"]
+[node name="Header" type="Label" parent="CloudLogin/Center/Panel/Content"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.960784, 0.788235, 0.337255, 1)
 theme_override_font_sizes/font_size = 34
-text = "구글 로그인"
+text = "☁️ 클라우드 계정"
 horizontal_alignment = 1
 
-[node name="Message" type="Label" parent="GoogleNotice/Center/Panel/Content"]
+[node name="Message" type="Label" parent="CloudLogin/Center/Panel/Content"]
 custom_minimum_size = Vector2(540, 0)
 layout_mode = 2
-theme_override_font_sizes/font_size = 26
-text = "구글 로그인 연동 준비 중입니다.\n(Firebase · Play Console 연결 후 클라우드 저장 지원)"
+theme_override_colors/font_color = Color(0.654902, 0.709804, 0.847059, 1)
+theme_override_font_sizes/font_size = 20
+text = "없는 아이디는 자동가입됩니다.\n캐릭터·장비·골드가 계정에 저장됩니다."
 horizontal_alignment = 1
 autowrap_mode = 3
 
-[node name="GoogleNoticeCloseButton" type="Button" parent="GoogleNotice/Center/Panel/Content"]
-unique_name_in_owner = true
-custom_minimum_size = Vector2(260, 76)
+[node name="AccountLabel" type="Label" parent="CloudLogin/Center/Panel/Content"]
 layout_mode = 2
-size_flags_horizontal = 4
-theme_override_font_sizes/font_size = 28
-text = "닫기"
+theme_override_font_sizes/font_size = 22
+text = "아이디"
+
+[node name="AccountIdEdit" type="LineEdit" parent="CloudLogin/Center/Panel/Content"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 64)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.94, 0.95, 1, 1)
+theme_override_colors/font_placeholder_color = Color(0.6, 0.66, 0.8, 0.75)
+theme_override_colors/caret_color = Color(0.960784, 0.788235, 0.337255, 1)
+theme_override_font_sizes/font_size = 26
+theme_override_styles/focus = SubResource("StyleBoxFlat_input_focus")
+theme_override_styles/normal = SubResource("StyleBoxFlat_input")
+placeholder_text = "한글·영문·숫자 2~20자"
+max_length = 20
+
+[node name="PasswordLabel" type="Label" parent="CloudLogin/Center/Panel/Content"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "비밀번호"
+
+[node name="PasswordEdit" type="LineEdit" parent="CloudLogin/Center/Panel/Content"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 64)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.94, 0.95, 1, 1)
+theme_override_colors/font_placeholder_color = Color(0.6, 0.66, 0.8, 0.75)
+theme_override_colors/caret_color = Color(0.960784, 0.788235, 0.337255, 1)
+theme_override_font_sizes/font_size = 26
+theme_override_styles/focus = SubResource("StyleBoxFlat_input_focus")
+theme_override_styles/normal = SubResource("StyleBoxFlat_input")
+placeholder_text = "4자 이상"
+max_length = 64
+secret = true
+
+[node name="LoginStatusLabel" type="Label" parent="CloudLogin/Center/Panel/Content"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(540, 44)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.72, 0.8, 0.96, 1)
+theme_override_font_sizes/font_size = 20
+text = ""
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 3
+
+[node name="Buttons" type="HBoxContainer" parent="CloudLogin/Center/Panel/Content"]
+layout_mode = 2
+theme_override_constants/separation = 18
+alignment = 1
+
+[node name="CloudCancelButton" type="Button" parent="CloudLogin/Center/Panel/Content/Buttons"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(190, 70)
+layout_mode = 2
+theme_override_font_sizes/font_size = 24
+text = "취소"
+
+[node name="CloudSubmitButton" type="Button" parent="CloudLogin/Center/Panel/Content/Buttons"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(320, 70)
+layout_mode = 2
+theme_override_colors/font_color = Color(0.0666667, 0.0784314, 0.141176, 1)
+theme_override_colors/font_focus_color = Color(0.0666667, 0.0784314, 0.141176, 1)
+theme_override_colors/font_hover_color = Color(0.0666667, 0.0784314, 0.141176, 1)
+theme_override_colors/font_pressed_color = Color(0.0666667, 0.0784314, 0.141176, 1)
+theme_override_font_sizes/font_size = 24
+theme_override_styles/hover = SubResource("StyleBoxFlat_google_hover")
+theme_override_styles/normal = SubResource("StyleBoxFlat_google_normal")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_google_pressed")
+text = "로그인 / 시작하기"
+
+[node name="OfflineBackupButton" type="Button" parent="CloudLogin/Center/Panel/Content"]
+unique_name_in_owner = true
+visible = false
+custom_minimum_size = Vector2(0, 58)
+layout_mode = 2
+theme_override_font_sizes/font_size = 21
+text = "오프라인 백업으로 시작"
 
 [node name="GuestConfirm" type="Control" parent="."]
 unique_name_in_owner = true

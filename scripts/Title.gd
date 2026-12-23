@@ -1,44 +1,157 @@
 extends Control
 
 ## KINGrpg 타이틀(로그인) 화면.
-## - 구글로 로그인: 연동 준비 중 안내 모달
+## - ☁️ 계정 로그인: 아이디 + 비밀번호로 Supabase 로그인/자동가입 후 클라우드 세이브를 불러온다
 ## - 게스트로 시작: 저장 안 됨 확인 모달 → 확인 시 캐릭터 슬롯(Main) 화면으로 이동
+## - 마지막으로 로그인한 아이디는 user://kingrpg_prefs.json 에 기억해 자동 입력한다
 
 const MAIN_SCENE := "res://scenes/Main.tscn"
+const COLOR_STATUS_NORMAL := Color(0.72, 0.8, 0.96, 1.0)
+const COLOR_STATUS_ERROR := Color(1.0, 0.56, 0.56, 1.0)
+const COLOR_STATUS_OK := Color(0.58, 0.92, 0.7, 1.0)
 
-@onready var _google_button: Button = %GoogleLoginButton
+@onready var _cloud_button: Button = %CloudLoginButton
 @onready var _guest_button: Button = %GuestButton
-@onready var _google_notice: Control = %GoogleNotice
-@onready var _google_close_button: Button = %GoogleNoticeCloseButton
+@onready var _cloud_login: Control = %CloudLogin
+@onready var _account_edit: LineEdit = %AccountIdEdit
+@onready var _password_edit: LineEdit = %PasswordEdit
+@onready var _login_status_label: Label = %LoginStatusLabel
+@onready var _cloud_cancel_button: Button = %CloudCancelButton
+@onready var _cloud_submit_button: Button = %CloudSubmitButton
+@onready var _offline_backup_button: Button = %OfflineBackupButton
 @onready var _guest_confirm: Control = %GuestConfirm
 @onready var _guest_cancel_button: Button = %GuestCancelButton
 @onready var _guest_ok_button: Button = %GuestConfirmButton
 
+var _login_busy: bool = false
+
 
 func _ready() -> void:
-	_google_button.pressed.connect(_on_google_pressed)
+	_cloud_button.pressed.connect(_on_cloud_pressed)
 	_guest_button.pressed.connect(_on_guest_pressed)
-	_google_close_button.pressed.connect(_close_dialogs)
+	_cloud_cancel_button.pressed.connect(_close_dialogs)
+	_cloud_submit_button.pressed.connect(_on_cloud_submit_pressed)
+	_offline_backup_button.pressed.connect(_on_offline_backup_pressed)
+	_account_edit.text_submitted.connect(_on_cloud_text_submitted)
+	_password_edit.text_submitted.connect(_on_cloud_text_submitted)
 	_guest_cancel_button.pressed.connect(_close_dialogs)
 	_guest_ok_button.pressed.connect(_on_guest_confirmed)
-	_google_notice.visible = false
+	_cloud_login.visible = false
 	_guest_confirm.visible = false
+	_offline_backup_button.visible = false
+	_login_status_label.text = ""
+	_cloud_submit_button.disabled = false
+
+	var remembered: String = GameSession.last_account_id()
+	if not remembered.is_empty():
+		_account_edit.text = remembered
+
+	GameSession.cloud_login_finished.connect(_on_cloud_login_finished)
 
 
-func _on_google_pressed() -> void:
+func _on_cloud_pressed() -> void:
 	_guest_confirm.visible = false
-	_google_notice.visible = true
-	print("KINGrpg: google login requested (not linked yet)")
+	_cloud_login.visible = true
+	_offline_backup_button.visible = false
+	_login_busy = false
+	_cloud_submit_button.disabled = false
+	_password_edit.text = ""
+	if _account_edit.text.strip_edges().is_empty():
+		_set_login_status("아이디와 비밀번호를 입력해 주세요.", COLOR_STATUS_NORMAL)
+		_account_edit.grab_focus.call_deferred()
+	else:
+		_set_login_status("최근 아이디가 자동 입력되었습니다. 비밀번호를 입력해 주세요.", COLOR_STATUS_NORMAL)
+		_password_edit.grab_focus.call_deferred()
+	print("KINGrpg: cloud login panel opened")
 
 
 func _on_guest_pressed() -> void:
-	_google_notice.visible = false
+	if _cloud_login.visible and _login_busy:
+		GameSession.cancel_cloud_login()
+	_cloud_login.visible = false
 	_guest_confirm.visible = true
 
 
 func _close_dialogs() -> void:
-	_google_notice.visible = false
+	if _cloud_login.visible and _login_busy:
+		GameSession.cancel_cloud_login()
+	_cloud_login.visible = false
+	_login_busy = false
+	_cloud_submit_button.disabled = false
 	_guest_confirm.visible = false
+
+
+func _on_cloud_text_submitted(_text: String) -> void:
+	if _cloud_login.visible:
+		_on_cloud_submit_pressed()
+
+
+func _set_login_status(text: String, color: Color) -> void:
+	_login_status_label.text = text
+	_login_status_label.add_theme_color_override("font_color", color)
+
+
+func _show_login_error(message: String) -> void:
+	_login_busy = false
+	_cloud_submit_button.disabled = false
+	_offline_backup_button.visible = false
+	_set_login_status(message, COLOR_STATUS_ERROR)
+
+
+func _on_cloud_submit_pressed() -> void:
+	if _login_busy:
+		return
+	var account_text: String = _account_edit.text
+	var account_error: String = GameSession.account_error_message(account_text)
+	if account_error != "":
+		_show_login_error(account_error)
+		_account_edit.grab_focus.call_deferred()
+		return
+	var password_text: String = _password_edit.text
+	var password_error: String = GameSession.password_error_message(password_text)
+	if password_error != "":
+		_show_login_error(password_error)
+		_password_edit.grab_focus.call_deferred()
+		return
+
+	_login_busy = true
+	_cloud_submit_button.disabled = true
+	_offline_backup_button.visible = false
+	_set_login_status("연결 중...", COLOR_STATUS_NORMAL)
+	var started: Dictionary = GameSession.start_cloud_login(account_text, password_text)
+	if not bool(started.get("ok", false)):
+		_show_login_error(str(started.get("error", "로그인에 실패했습니다.")))
+		return
+	print("KINGrpg: cloud login requested (%s)" % GameSession.normalize_account_id(account_text))
+
+
+func _on_cloud_login_finished(result: Dictionary) -> void:
+	if not _cloud_login.visible:
+		return
+	_login_busy = false
+	_cloud_submit_button.disabled = false
+	if bool(result.get("ok", false)):
+		_set_login_status("로그인 완료! 캐릭터 화면으로 이동합니다.", COLOR_STATUS_OK)
+		_offline_backup_button.visible = false
+		print("KINGrpg: cloud login success (%s, created=%s)" % [str(result.get("account_id", "")), str(result.get("created", false))])
+		get_tree().call_deferred("change_scene_to_file", MAIN_SCENE)
+		return
+	var error_code: String = str(result.get("error_code", ""))
+	var message: String = str(result.get("message", "로그인에 실패했습니다."))
+	_show_login_error(message)
+	if error_code == "network_error" and GameSession.has_offline_backup(_account_edit.text, _password_edit.text):
+		_offline_backup_button.visible = true
+	print("KINGrpg: cloud login failed (%s)" % error_code)
+
+
+func _on_offline_backup_pressed() -> void:
+	var started: Dictionary = GameSession.start_offline_login(_account_edit.text, _password_edit.text)
+	if not bool(started.get("ok", false)):
+		_show_login_error(str(started.get("error", "로컬 백업을 불러올 수 없습니다.")))
+		return
+	_set_login_status("로컬 백업으로 시작합니다.", COLOR_STATUS_OK)
+	print("KINGrpg: offline backup session started (%s)" % str(started.get("account_id", "")))
+	get_tree().call_deferred("change_scene_to_file", MAIN_SCENE)
 
 
 func _on_guest_confirmed() -> void:
@@ -48,6 +161,6 @@ func _on_guest_confirmed() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel") and (_google_notice.visible or _guest_confirm.visible):
+	if event.is_action_pressed("ui_cancel") and (_cloud_login.visible or _guest_confirm.visible):
 		_close_dialogs()
 		get_viewport().set_input_as_handled()

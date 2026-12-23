@@ -24,6 +24,7 @@ const TOWN_SCENE := "res://scenes/Town.tscn"
 @onready var _delete_cancel_button: Button = %DeleteCancelButton
 @onready var _delete_confirm_button: Button = %DeleteConfirmButton
 @onready var _mode_badge_label: Label = %ModeBadgeLabel
+@onready var _cloud_status_label: Label = %CloudStatusLabel
 @onready var _class_header: Label = %ClassHeader
 @onready var _preview: CharacterPreview = %CharacterPreview
 @onready var _preview_label: Label = %PreviewLabel
@@ -54,7 +55,8 @@ var _remaining_points: int = 0
 
 
 func _ready() -> void:
-	_mode_badge_label.text = GameSession.mode_label()
+	_refresh_cloud_ui()
+	GameSession.cloud_status_changed.connect(_on_cloud_status_changed)
 
 	for i in range(GameSession.SLOT_COUNT):
 		var slot_button: Button = get_node("%Slot" + str(i + 1) + "Button")
@@ -335,7 +337,17 @@ func _on_class_back_pressed() -> void:
 
 
 func _on_title_pressed() -> void:
+	GameSession.sync_to_cloud()
 	get_tree().change_scene_to_file(TITLE_SCENE)
+
+
+func _refresh_cloud_ui() -> void:
+	_mode_badge_label.text = GameSession.mode_label()
+	_cloud_status_label.text = GameSession.cloud_status_text()
+
+
+func _on_cloud_status_changed(_status: String) -> void:
+	_refresh_cloud_ui()
 
 
 func _open_class_view() -> void:

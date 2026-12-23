@@ -1188,7 +1188,25 @@ layout_mode = 2
 mouse_filter = 2
 theme_override_colors/font_color = Color(0.960784, 0.788235, 0.337255, 0.92)
 theme_override_font_sizes/font_size = 18
-text = "게스트 모드 (저장 안 됨)"
+text = "게스트 (저장 X)"
+
+[node name="CloudStatusLabel" type="Label" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -360.0
+offset_top = 24.0
+offset_right = -24.0
+offset_bottom = 62.0
+grow_horizontal = 0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.654902, 0.709804, 0.847059, 1)
+theme_override_font_sizes/font_size = 18
+text = "저장 안 됨"
+horizontal_alignment = 2
+vertical_alignment = 1
 
 [node name="DeleteConfirm" type="Control" parent="."]
 unique_name_in_owner = true
