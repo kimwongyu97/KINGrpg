@@ -5,9 +5,10 @@ extends Node2D
 ## - NPC 4명(잡화상인 · 대장장이 · 거래소 관리인 · 사냥터 포탈) + 다른 모험가 4명(검성민수 · 궁수하린 · 법사도니 · 초보영수)
 ## - 다른 모험가 터치 → 1:1 거래 신청 / 정보 보기
 ## - 1:1 거래 모달: 골드 입력 · 아이템 올리기 · 잠금(Lock) · 거래 확정(Confirm) → GameSession 에서 실제 교환
-## - 상단 HUD(캐릭터 배지 · Lv · HP/MP · 골드 · ← 캐릭터 선택), 가방/장비 · 스탯 · 마을 안내 모달, 하단 채팅
+## - 상단 HUD(캐릭터 배지 · Lv · HP/MP · 골드 · ☰ 메뉴), 통합 메뉴 모달(🎒 가방 · 📊 스탯 · 📖 도감 · ⚙️ 안내·설정 탭), 하단 채팅
 
 const MAIN_SCENE := "res://scenes/Main.tscn"
+const TITLE_SCENE := "res://scenes/Title.tscn"
 const MAP_SIZE := Vector2(1600.0, 1600.0)
 const WORLD_SCALE := 1.5625  # 1024 레퍼런스 좌표 → 1600 월드 좌표
 const PLAYER_SPEED := 285.0
@@ -125,10 +126,8 @@ var _hp_label: Label = null
 var _mp_bar: ProgressBar = null
 var _mp_label: Label = null
 var _gold_label: Label = null
-var _back_button: Button = null
-var _bag_button: Button = null
-var _stats_button: Button = null
-var _guide_button: Button = null
+## 상단 HUD 유일한 메뉴 버튼(☰ 메뉴) — 가방·스탯·도감·안내·설정을 한 메뉴 모달의 탭으로 묶는다.
+var _menu_button: Button = null
 var _joystick: VirtualJoystick = null
 var _action_pad: Control = null
 var _talk_button: Button = null
@@ -144,8 +143,19 @@ var _cloud_status_label: Label = null
 
 # --- 모달 ---
 var _open_overlay: Control = null
-var _bag_modal: Control = null
-var _bag_close_button: Button = null
+# 통합 메뉴 모달(☰ 메뉴) — 탭: 가방 · 스탯 · 도감 · 안내·설정
+var _menu_modal: Control = null
+var _menu_close_button: Button = null
+var _menu_tab_buttons: Dictionary = {}
+var _menu_tab_pages: Dictionary = {}
+var _active_menu_tab: String = "bag"
+var _bag_tab: Control = null
+var _stats_tab: Control = null
+var _codex_tab: Control = null
+var _settings_tab: Control = null
+var _back_to_select_button: Button = null
+var _logout_button: Button = null
+var _logout_note_label: Label = null
 var _bag_gold_label: Label = null
 var _bag_count_label: Label = null
 var _bag_stats_label: Label = null
@@ -170,13 +180,9 @@ var _bag_expand_slot: Button = null
 var _bag_expand_button: Button = null
 var _bag_expand_notice_label: Label = null
 
-var _stats_modal: Control = null
-var _stats_close_button: Button = null
 var _stats_header_label: Label = null
 var _stat_value_labels: Dictionary = {}
-
-var _guide_modal: Control = null
-var _guide_close_button: Button = null
+var _guide_body_label: Label = null
 
 var _npc_dialog: Control = null
 var _npc_dialog_title: Label = null
@@ -889,12 +895,12 @@ func _make_bar(bar_name: String, fill_color: Color, track_color: Color, width: f
 
 
 func _build_hud() -> void:
-	# --- 상단 왼쪽: 캐릭터 배지 (초상화 · 닉네임 · Lv · HP/MP · 골드 · ← 캐릭터 선택) ---
+	# --- 상단 왼쪽: 캐릭터 배지 (초상화 · 닉네임 · Lv · HP/MP · 골드) ---
 	var badge := PanelContainer.new()
 	badge.name = "CharacterBadge"
 	badge.position = Vector2(12.0, 12.0)
-	badge.custom_minimum_size = Vector2(478.0, 190.0)
-	badge.size = Vector2(478.0, 190.0)
+	badge.custom_minimum_size = Vector2(478.0, 150.0)
+	badge.size = Vector2(478.0, 150.0)
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	badge.add_theme_stylebox_override("panel", _stylebox(Color(0.07, 0.09, 0.18, 0.9), Color(0.96, 0.79, 0.34, 0.75), 2, 16, 10.0, 8.0))
 	_hud_root.add_child(badge)
@@ -976,11 +982,6 @@ func _build_hud() -> void:
 	_gold_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bottom_row.add_child(_gold_label)
 
-	_back_button = _make_dark_button("BackButton", "← 캐릭터 선택", 18, Vector2(196.0, 48.0))
-	_back_button.pressed.connect(_on_back_pressed)
-	_enable_touch_fallback(_back_button, _on_back_pressed)
-	bottom_row.add_child(_back_button)
-
 	# --- 오른쪽 위: 계정 배지 · 클라우드 저장 상태 ---
 	var cloud_badge := PanelContainer.new()
 	cloud_badge.name = "CloudBadge"
@@ -1011,36 +1012,6 @@ func _build_hud() -> void:
 	_cloud_status_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cloud_box.add_child(_cloud_status_label)
 	_refresh_cloud_ui()
-
-	# --- 오른쪽 위: 가방/장비 · 스탯 · 마을 안내 버튼 ---
-	var menu_box := VBoxContainer.new()
-	menu_box.name = "MenuButtons"
-	menu_box.anchor_left = 1.0
-	menu_box.anchor_right = 1.0
-	menu_box.anchor_top = 0.0
-	menu_box.anchor_bottom = 0.0
-	menu_box.offset_left = -198.0
-	menu_box.offset_top = 214.0
-	menu_box.offset_right = -12.0
-	menu_box.offset_bottom = 446.0
-	menu_box.add_theme_constant_override("separation", 8)
-	menu_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud_root.add_child(menu_box)
-
-	_bag_button = _make_dark_button("BagButton", "🎒 가방/장비", 20, Vector2(186.0, 68.0))
-	_bag_button.pressed.connect(_on_bag_pressed)
-	_enable_touch_fallback(_bag_button, _on_bag_pressed)
-	menu_box.add_child(_bag_button)
-
-	_stats_button = _make_dark_button("StatsButton", "📊 스탯", 20, Vector2(186.0, 68.0))
-	_stats_button.pressed.connect(_on_stats_pressed)
-	_enable_touch_fallback(_stats_button, _on_stats_pressed)
-	menu_box.add_child(_stats_button)
-
-	_guide_button = _make_dark_button("GuideButton", "🗺️ 마을 안내", 20, Vector2(186.0, 68.0))
-	_guide_button.pressed.connect(_on_guide_pressed)
-	_enable_touch_fallback(_guide_button, _on_guide_pressed)
-	menu_box.add_child(_guide_button)
 
 	# --- 왼쪽 아래: 가상 조이스틱 (왼쪽 아래 사분면 아무 곳이나 터치) ---
 	_joystick = VirtualJoystick.new()
@@ -1113,13 +1084,31 @@ func _build_hud() -> void:
 
 	_build_action_pad()
 
-	_build_bag_modal()
-	_build_stats_modal()
-	_build_guide_modal()
+	_build_menu_modal()
 	_build_npc_dialog()
 	_build_player_menu()
 	_build_player_info_modal()
 	_build_trade_modal()
+	# 메뉴 버튼은 가장 마지막에 올려(z_index 200) 메뉴 모달이 열려 있어도 다시 눌러 닫을 수 있다.
+	_build_menu_button()
+
+
+## 상단 오른쪽의 유일한 메뉴 버튼(☰ 메뉴) — 탭형 메뉴 모달을 열고, 열려 있으면 다시 눌러 닫는다.
+func _build_menu_button() -> void:
+	_menu_button = _make_action_button("MenuButton", "☰ 메뉴", Vector2(150.0, 56.0), 21)
+	_menu_button.anchor_left = 1.0
+	_menu_button.anchor_right = 1.0
+	_menu_button.anchor_top = 0.0
+	_menu_button.anchor_bottom = 0.0
+	_menu_button.offset_left = -162.0
+	_menu_button.offset_top = 100.0
+	_menu_button.offset_right = -12.0
+	_menu_button.offset_bottom = 156.0
+	_menu_button.tooltip_text = "가방 · 스탯 · 도감 · 안내·설정"
+	_menu_button.z_index = 200
+	_menu_button.pressed.connect(_on_menu_pressed)
+	_enable_touch_fallback(_menu_button, _on_menu_pressed)
+	_hud_root.add_child(_menu_button)
 
 
 # ---------------------------------------------------------------------------
@@ -1285,6 +1274,24 @@ func _on_back_pressed() -> void:
 	get_tree().call_deferred("change_scene_to_file", MAIN_SCENE)
 
 
+## 안내·설정 탭의 [로그아웃] — 로그인 계정일 때만 자동 로그인을 지우고 타이틀로 돌아간다.
+func _on_logout_pressed() -> void:
+	if GameSession.is_guest():
+		return
+	_close_all_modals()
+	GameSession.logout()
+	get_tree().call_deferred("change_scene_to_file", TITLE_SCENE)
+
+
+func _refresh_settings_tab() -> void:
+	var guest: bool = GameSession.is_guest()
+	if _logout_button != null:
+		_logout_button.visible = not guest
+	if _logout_note_label != null:
+		_logout_note_label.visible = guest
+		_logout_note_label.text = "게스트 모드 — 이 플레이는 저장되지 않습니다."
+
+
 func _refresh_cloud_ui() -> void:
 	if _account_badge_label != null:
 		_account_badge_label.text = GameSession.mode_label()
@@ -1361,7 +1368,7 @@ func _show_overlay(overlay: Control) -> void:
 
 
 func _close_all_modals() -> void:
-	for overlay in [_bag_modal, _stats_modal, _guide_modal, _npc_dialog, _player_menu, _player_info_modal, _trade_modal]:
+	for overlay in [_menu_modal, _npc_dialog, _player_menu, _player_info_modal, _trade_modal]:
 		if overlay != null:
 			overlay.visible = false
 	_open_overlay = null
@@ -1381,16 +1388,158 @@ func active_overlay() -> Control:
 
 
 # ---------------------------------------------------------------------------
-# 가방 / 장비 모달 (〈아이모〉 스타일 9칸 장비 + 가방)
+# 통합 메뉴 모달(☰ 메뉴) — 탭: 🎒 가방 · 📊 스탯 · 📖 도감 · ⚙️ 안내·설정
 # ---------------------------------------------------------------------------
-func _build_bag_modal() -> void:
-	var built: Dictionary = _create_overlay("BagModal", C_LIGHT_BG, C_LIGHT_BORDER, 664.0)
-	_bag_modal = built["overlay"]
+const MENU_TABS := [
+	["bag", "🎒 가방"],
+	["stats", "📊 스탯"],
+	["codex", "📖 도감"],
+	["settings", "⚙️ 안내·설정"],
+]
+
+
+func _build_menu_modal() -> void:
+	var built: Dictionary = _create_overlay("MenuModal", C_DARK_BG, C_DARK_BORDER, 688.0)
+	_menu_modal = built["overlay"]
 	var content: VBoxContainer = built["content"]
 
-	var header: Dictionary = _make_header_row(content, "인벤토리", Color(0.14, 0.24, 0.48, 1.0), "BagCloseButton", true)
-	_bag_close_button = header["close"]
-	_bag_close_button.pressed.connect(_close_all_modals)
+	var dim: ColorRect = _menu_modal.find_child("Dim", true, false) as ColorRect
+	if dim != null:
+		dim.gui_input.connect(_on_menu_dim_gui_input)
+
+	var header: Dictionary = _make_header_row(content, "☰ 메뉴", C_GOLD, "MenuCloseButton")
+	_menu_close_button = header["close"]
+	_menu_close_button.pressed.connect(_close_all_modals)
+	_enable_touch_fallback(_menu_close_button, _close_all_modals)
+
+	var tab_row := HBoxContainer.new()
+	tab_row.name = "MenuTabRow"
+	tab_row.add_theme_constant_override("separation", 6)
+	content.add_child(tab_row)
+
+	_menu_tab_buttons.clear()
+	for entry in MENU_TABS:
+		var tab_id: String = str(entry[0])
+		var tab_button: Button = _make_dark_button("MenuTab_" + tab_id, str(entry[1]), 18, Vector2(0.0, 46.0))
+		tab_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tab_button.pressed.connect(_on_menu_tab_pressed.bind(tab_id))
+		_enable_touch_fallback(tab_button, _on_menu_tab_pressed.bind(tab_id))
+		tab_row.add_child(tab_button)
+		_menu_tab_buttons[tab_id] = tab_button
+
+	var tab_host := VBoxContainer.new()
+	tab_host.name = "MenuTabHost"
+	tab_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	tab_host.add_theme_constant_override("separation", 0)
+	content.add_child(tab_host)
+
+	_menu_tab_pages.clear()
+	_bag_tab = _build_bag_tab(tab_host)
+	_menu_tab_pages["bag"] = _bag_tab
+	_stats_tab = _build_stats_tab(tab_host)
+	_menu_tab_pages["stats"] = _stats_tab
+	_codex_tab = _build_codex_tab(tab_host)
+	_menu_tab_pages["codex"] = _codex_tab
+	_settings_tab = _build_settings_tab(tab_host)
+	_menu_tab_pages["settings"] = _settings_tab
+
+	_select_menu_tab("bag")
+
+
+func _on_menu_pressed() -> void:
+	if _menu_modal != null and _menu_modal.visible:
+		_close_all_modals()
+		return
+	open_menu_tab(_active_menu_tab)
+
+
+func open_menu_tab(tab_id: String = "bag") -> void:
+	if _menu_modal == null:
+		return
+	_show_overlay(_menu_modal)
+	_select_menu_tab(tab_id)
+
+
+func menu_active_tab() -> String:
+	return _active_menu_tab
+
+
+func _on_menu_tab_pressed(tab_id: String) -> void:
+	_select_menu_tab(tab_id)
+
+
+func _select_menu_tab(tab_id: String) -> void:
+	if not _menu_tab_pages.has(tab_id):
+		tab_id = "bag"
+	_active_menu_tab = tab_id
+	for key in _menu_tab_pages:
+		var page: Control = _menu_tab_pages[key]
+		if page != null:
+			page.visible = str(key) == tab_id
+	_style_menu_tabs()
+	match tab_id:
+		"bag":
+			_refresh_bag_modal()
+		"stats":
+			_refresh_stats_modal()
+		"settings":
+			_refresh_settings_tab()
+
+
+func _style_menu_tabs() -> void:
+	for key in _menu_tab_buttons:
+		var button: Button = _menu_tab_buttons[key]
+		if button == null:
+			continue
+		if str(key) == _active_menu_tab:
+			_style_menu_tab_active(button)
+		else:
+			_style_dark_button(button, 18)
+
+
+func _style_menu_tab_active(button: Button) -> void:
+	var base := Color(0.96, 0.79, 0.34, 0.95)
+	var border := Color(1.0, 0.93, 0.66, 1.0)
+	button.add_theme_stylebox_override("normal", _stylebox(base, border, 2, 12, 8.0, 6.0))
+	button.add_theme_stylebox_override("hover", _stylebox(base.lightened(0.12), border, 2, 12, 8.0, 6.0))
+	button.add_theme_stylebox_override("pressed", _stylebox(base.darkened(0.08), border, 3, 12, 8.0, 6.0))
+	button.add_theme_color_override("font_color", Color(0.12, 0.15, 0.28, 1.0))
+	button.add_theme_color_override("font_hover_color", Color(0.08, 0.1, 0.2, 1.0))
+	button.add_theme_color_override("font_pressed_color", Color(0.08, 0.1, 0.2, 1.0))
+
+
+func _on_menu_dim_gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			_close_all_modals()
+	elif event is InputEventScreenTouch:
+		if event.pressed:
+			_close_all_modals()
+
+
+func _make_menu_page(page_name: String, dark_card: bool = true) -> Array:
+	var page := PanelContainer.new()
+	page.name = page_name
+	page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	if dark_card:
+		page.add_theme_stylebox_override("panel", _stylebox(Color(0.1, 0.13, 0.25, 0.92), Color(0.5, 0.6, 0.85, 0.55), 2, 14, 12.0, 10.0))
+	else:
+		page.add_theme_stylebox_override("panel", _stylebox(C_LIGHT_BG, C_LIGHT_BORDER, 2, 14, 12.0, 10.0))
+	var body := VBoxContainer.new()
+	body.name = page_name + "Content"
+	body.add_theme_constant_override("separation", 8)
+	page.add_child(body)
+	return [page, body]
+
+
+# ---------------------------------------------------------------------------
+# 🎒 가방 탭 (〈아이모〉 스타일 9칸 장비 + 8×4 가방 + 아이템 정보 패널)
+# ---------------------------------------------------------------------------
+func _build_bag_tab(parent: VBoxContainer) -> Control:
+	var made: Array = _make_menu_page("BagTab", false)
+	var page: PanelContainer = made[0]
+	var content: VBoxContainer = made[1]
+	parent.add_child(page)
 
 	var gold_row := HBoxContainer.new()
 	gold_row.add_theme_constant_override("separation", 8)
@@ -1512,6 +1661,7 @@ func _build_bag_modal() -> void:
 	content.add_child(_bag_expand_notice_label)
 
 	_build_bag_item_info_panel(content)
+	return page
 
 
 func _build_bag_item_info_panel(parent: VBoxContainer) -> void:
@@ -1644,11 +1794,7 @@ func _make_equip_slot_button(index: int, min_size: Vector2) -> Button:
 
 
 func _on_bag_pressed() -> void:
-	_bag_selected = {}
-	if _bag_expand_notice_label != null:
-		_bag_expand_notice_label.visible = false
-	_refresh_bag_modal()
-	_show_overlay(_bag_modal)
+	open_menu_tab("bag")
 
 
 func _clear_container(container: Node) -> void:
@@ -1800,7 +1946,7 @@ func _on_bag_expand_pressed() -> void:
 
 
 func _refresh_bag_modal() -> void:
-	if _bag_modal == null:
+	if _bag_tab == null:
 		return
 	var character: Dictionary = GameSession.active_character()
 	if character.is_empty():
@@ -2033,14 +2179,15 @@ func _on_bag_info_action_pressed() -> void:
 # ---------------------------------------------------------------------------
 # 스탯 모달
 # ---------------------------------------------------------------------------
-func _build_stats_modal() -> void:
-	var built: Dictionary = _create_overlay("StatsModal", C_DARK_BG, C_DARK_BORDER, 580.0)
-	_stats_modal = built["overlay"]
-	var content: VBoxContainer = built["content"]
+func _build_stats_tab(parent: VBoxContainer) -> Control:
+	var made: Array = _make_menu_page("StatsTab", true)
+	var page: PanelContainer = made[0]
+	var content: VBoxContainer = made[1]
+	parent.add_child(page)
 
-	var header: Dictionary = _make_header_row(content, "📊 캐릭터 스탯", C_GOLD, "StatsCloseButton")
-	_stats_close_button = header["close"]
-	_stats_close_button.pressed.connect(_close_all_modals)
+	var title := _make_label("📊 캐릭터 스탯", 22, C_GOLD)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	content.add_child(title)
 
 	_stats_header_label = _make_label("", 19, C_TEXT_DIM)
 	_stats_header_label.name = "StatsHeaderLabel"
@@ -2050,6 +2197,7 @@ func _build_stats_modal() -> void:
 	var grid := GridContainer.new()
 	grid.name = "StatsGrid"
 	grid.columns = 2
+	grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	grid.add_theme_constant_override("h_separation", 26)
 	grid.add_theme_constant_override("v_separation", 10)
 	content.add_child(grid)
@@ -2074,20 +2222,15 @@ func _build_stats_modal() -> void:
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_child(note)
-
-	var footer_close := _make_dark_button("StatsFooterCloseButton", "닫기", 22, Vector2(200.0, 56.0))
-	footer_close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	footer_close.pressed.connect(_close_all_modals)
-	content.add_child(footer_close)
+	return page
 
 
 func _on_stats_pressed() -> void:
-	_refresh_stats_modal()
-	_show_overlay(_stats_modal)
+	open_menu_tab("stats")
 
 
 func _refresh_stats_modal() -> void:
-	if _stats_modal == null:
+	if _stats_tab == null:
 		return
 	var character: Dictionary = GameSession.active_character()
 	if character.is_empty():
@@ -2102,16 +2245,52 @@ func _refresh_stats_modal() -> void:
 
 
 # ---------------------------------------------------------------------------
-# 마을 안내 모달
+# 📖 도감 탭 — 사냥터 추가 전까지 깔끔한 자리 표시
 # ---------------------------------------------------------------------------
-func _build_guide_modal() -> void:
-	var built: Dictionary = _create_overlay("GuideModal", C_DARK_BG, C_DARK_BORDER, 600.0)
-	_guide_modal = built["overlay"]
-	var content: VBoxContainer = built["content"]
+func _build_codex_tab(parent: VBoxContainer) -> Control:
+	var made: Array = _make_menu_page("CodexTab", true)
+	var page: PanelContainer = made[0]
+	var body: VBoxContainer = made[1]
+	parent.add_child(page)
+	body.alignment = BoxContainer.ALIGNMENT_CENTER
 
-	var header: Dictionary = _make_header_row(content, "🗺️ 마을 안내", C_GOLD, "GuideCloseButton")
-	_guide_close_button = header["close"]
-	_guide_close_button.pressed.connect(_close_all_modals)
+	var title := _make_label("📖 도감", 30, C_GOLD)
+	title.name = "CodexTitle"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body.add_child(title)
+
+	var placeholder := _make_label("몬스터 · 아이템 도감 — 사냥터 추가 시 오픈!", 20, C_TEXT)
+	placeholder.name = "CodexPlaceholder"
+	placeholder.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	placeholder.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_child(placeholder)
+
+	var sub := _make_label("몬스터를 처치하고 아이템을 모으면 도감에 기록됩니다. (준비 중)", 16, C_TEXT_DIM)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_child(sub)
+	return page
+
+
+# ---------------------------------------------------------------------------
+# ⚙️ 안내·설정 탭 — 마을 안내 + 캐릭터 선택창으로 + 로그아웃
+# ---------------------------------------------------------------------------
+func _build_settings_tab(parent: VBoxContainer) -> Control:
+	var made: Array = _make_menu_page("SettingsTab", true)
+	var page: PanelContainer = made[0]
+	var content: VBoxContainer = made[1]
+	parent.add_child(page)
+
+	var guide_title := _make_label("🗺️ 마을 안내", 22, C_GOLD)
+	content.add_child(guide_title)
+
+	var scroll := ScrollContainer.new()
+	scroll.name = "GuideScroll"
+	scroll.custom_minimum_size = Vector2(0.0, 280.0)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	content.add_child(scroll)
 
 	var body_lines := [
 		"마을 광장 — KINGrpg 모험의 시작 마을",
@@ -2127,20 +2306,35 @@ func _build_guide_modal() -> void:
 		"🎯 [타겟] — 가까운 순서대로 대상을 바꿔 선택합니다. (터치로도 선택)",
 		"💬 아래 채팅창에 입력하면 머리 위에 말풍선이 뜹니다.",
 	]
-	var body := _make_label("\n".join(body_lines), 19, C_TEXT)
-	body.name = "GuideBody"
-	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.add_theme_constant_override("line_spacing", 6)
-	content.add_child(body)
+	_guide_body_label = _make_label("\n".join(body_lines), 18, C_TEXT)
+	_guide_body_label.name = "GuideBody"
+	_guide_body_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_guide_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_guide_body_label.add_theme_constant_override("line_spacing", 6)
+	scroll.add_child(_guide_body_label)
 
-	var footer_close := _make_dark_button("GuideFooterCloseButton", "닫기", 22, Vector2(200.0, 56.0))
-	footer_close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	footer_close.pressed.connect(_close_all_modals)
-	content.add_child(footer_close)
+	_logout_note_label = _make_label("게스트 모드 — 이 플레이는 저장되지 않습니다.", 15, C_TEXT_DIM)
+	_logout_note_label.name = "LogoutNoteLabel"
+	_logout_note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(_logout_note_label)
+
+	_back_to_select_button = _make_dark_button("BackToSelectButton", "← 캐릭터 선택창으로", 21, Vector2(0.0, 54.0))
+	_back_to_select_button.pressed.connect(_on_back_pressed)
+	_enable_touch_fallback(_back_to_select_button, _on_back_pressed)
+	content.add_child(_back_to_select_button)
+
+	_logout_button = _make_dark_button("LogoutButton", "로그아웃", 21, Vector2(0.0, 54.0))
+	_style_dark_button(_logout_button, 21, Color(0.42, 0.2, 0.24, 1.0), Color(0.92, 0.55, 0.58, 1.0))
+	_logout_button.pressed.connect(_on_logout_pressed)
+	_enable_touch_fallback(_logout_button, _on_logout_pressed)
+	content.add_child(_logout_button)
+
+	_refresh_settings_tab()
+	return page
 
 
 func _on_guide_pressed() -> void:
-	_show_overlay(_guide_modal)
+	open_menu_tab("settings")
 
 
 # ---------------------------------------------------------------------------
@@ -2248,7 +2442,7 @@ func _on_shop_buy_pressed(item_id: String) -> void:
 		_npc_dialog_status.add_theme_color_override("font_color", Color(0.58, 0.92, 0.7, 1.0))
 		_append_chat("[시스템] %s을(를) 구매했습니다. (-%s G)" % [str(info.get("name", item_id)), _format_gold(int(result.get("price", 0)))])
 		_refresh_hud()
-		if _bag_modal != null and _bag_modal.visible:
+		if _menu_modal != null and _menu_modal.visible:
 			_refresh_bag_modal()
 	else:
 		_npc_dialog_status.text = str(result.get("error", "구매할 수 없습니다."))

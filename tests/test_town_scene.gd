@@ -381,10 +381,7 @@ func _run() -> void:
 	var mp_bar = _find(town, "MPBar")
 	var mp_label: Label = _find(town, "MPLabel")
 	var gold_label: Label = _find(town, "GoldLabel")
-	var back_button: Button = _find(town, "BackButton")
-	var bag_button: Button = _find(town, "BagButton")
-	var stats_button: Button = _find(town, "StatsButton")
-	var guide_button: Button = _find(town, "GuideButton")
+	var menu_button: Button = _find(town, "MenuButton")
 	var chat_edit: LineEdit = _find(town, "ChatEdit")
 	var chat_send_button: Button = _find(town, "ChatSendButton")
 	var chat_log: RichTextLabel = _find(town, "ChatLog")
@@ -400,12 +397,18 @@ func _run() -> void:
 	check(mp_label != null and mp_label.text == "75/75", "HUD MP label text 75/75")
 	check(gold_label != null and gold_label.text.contains("5,000"), "HUD gold counter shows 5,000 G")
 	check(hud_portrait != null and hud_portrait.base_sprite_name() == "base_warrior_male" and hud_portrait.hair_sprite_name() == "hair_m_shortcut", "HUD portrait layers base_warrior_male + hair_m_shortcut")
-	check(back_button != null and back_button.text.contains("캐릭터 선택"), "← 캐릭터 선택 button exists")
-	_check_tappable(back_button, "BackButton")
-	_check_tappable(bag_button, "BagButton")
-	_check_tappable(stats_button, "StatsButton")
-	_check_tappable(guide_button, "GuideButton")
-	check(bag_button.text.contains("가방/장비") and stats_button.text.contains("스탯") and guide_button.text.contains("마을 안내"), "Side buttons labelled 가방/장비 · 스탯 · 마을 안내")
+	check(_find(town, "BackButton") == null, "Old BackButton is removed from the top HUD")
+	check(_find(town, "BagButton") == null, "Old BagButton is removed from the top HUD")
+	check(_find(town, "StatsButton") == null, "Old StatsButton is removed from the top HUD")
+	check(_find(town, "GuideButton") == null, "Old GuideButton is removed from the top HUD")
+	check(_find(town, "MenuButtons") == null, "Old side MenuButtons column is removed")
+	check(menu_button != null and menu_button.text.contains("메뉴"), "Single ☰ 메뉴 MenuButton exists on the top HUD")
+	_check_tappable(menu_button, "MenuButton")
+	var menu_rect: Rect2 = menu_button.get_global_rect()
+	check(menu_rect.position.x > 360.0 and menu_rect.end.y <= 220.0, "MenuButton sits compactly on the top-right (%s)" % str(menu_rect))
+	var badge_node: Control = _find(town, "CharacterBadge") as Control
+	check(badge_node != null and not badge_node.get_global_rect().intersects(menu_rect), "MenuButton does not overlap the character status badge")
+	check(badge_node != null and badge_node.get_global_rect().end.y <= 170.0, "Character status badge stays compact in the top bar (%s)" % (str(badge_node.get_global_rect()) if badge_node != null else "<null>"))
 	check(joystick != null and joystick.mouse_filter == Control.MOUSE_FILTER_STOP, "Virtual joystick exists and takes touch input")
 	var joy_rect: Rect2 = joystick.get_global_rect()
 	check(joy_rect.position.x <= 1.0 and joy_rect.position.y >= 600.0 and joy_rect.end.x >= 350.0 and joy_rect.end.y <= 1110.0, "Joystick covers the left-bottom quadrant area (%s)" % str(joy_rect))
@@ -814,11 +817,22 @@ func _run() -> void:
 	chat_edit.release_focus()
 
 	# =====================================================================
-	# 8) 가방/장비 모달 (〈아이모〉 스타일 9칸 장비 + 8×4 = 32칸 아이콘 가방 + 아이템 정보 패널)
+	# 8) 통합 메뉴 모달(☰ 메뉴) — 🎒 가방 탭 (〈아이모〉 스타일 9칸 장비 + 8×4 = 32칸 아이콘 가방 + 아이템 정보 패널)
 	# =====================================================================
-	await _tap_control(bag_button)
-	var bag_modal: Control = _find(town, "BagModal")
-	check(bag_modal != null and bag_modal.visible, "Tapping 가방/장비 opens the inventory modal")
+	await _tap_control(menu_button)
+	var menu_modal: Control = _find(town, "MenuModal")
+	var bag_tab: Control = _find(town, "BagTab")
+	var stats_tab: Control = _find(town, "StatsTab")
+	var codex_tab: Control = _find(town, "CodexTab")
+	var settings_tab: Control = _find(town, "SettingsTab")
+	var menu_close_button: Button = _find(town, "MenuCloseButton")
+	check(menu_modal != null and menu_modal.visible, "Tapping ☰ 메뉴 opens the unified MenuModal")
+	check(menu_close_button != null, "MenuModal has a ✕ close button")
+	check(bag_tab != null and bag_tab.is_visible_in_tree(), "MenuModal opens on the 가방 tab")
+	check(stats_tab != null and not stats_tab.is_visible_in_tree(), "Stats tab stays hidden until selected")
+	check(codex_tab != null and not codex_tab.is_visible_in_tree(), "Codex tab stays hidden until selected")
+	check(settings_tab != null and not settings_tab.is_visible_in_tree(), "Settings tab stays hidden until selected")
+	check(town.menu_active_tab() == "bag", "Active menu tab defaults to bag")
 	var equip_slots: Array = []
 	for i in range(9):
 		var slot_button: Button = _find(town, "EquipSlot%d" % i)
@@ -916,9 +930,9 @@ func _run() -> void:
 	check(gs.find_item_index(gs.active_inventory(), glove_uid) >= 0, "무쇠 장갑 stays in the bag until 장착하기 is pressed")
 	info_panel = _find(town, "BagItemInfoPanel")
 	check(info_panel != null and info_panel.visible, "Tapping a bag item opens the item info panel")
-	var bag_panel: Control = bag_modal.find_child("Panel", true, false) as Control
+	var bag_panel: Control = menu_modal.find_child("Panel", true, false) as Control
 	var bag_panel_rect: Rect2 = bag_panel.get_global_rect()
-	check(bag_panel_rect.position.x >= 0.0 and bag_panel_rect.position.y >= 0.0 and bag_panel_rect.end.x <= 720.5 and bag_panel_rect.end.y <= 1280.5, "Bag modal with item info panel fits inside 720x1280 (%s)" % str(bag_panel_rect))
+	check(bag_panel_rect.position.x >= 0.0 and bag_panel_rect.position.y >= 0.0 and bag_panel_rect.end.x <= 720.5 and bag_panel_rect.end.y <= 1280.5, "Menu modal with bag item info panel fits inside 720x1280 (%s)" % str(bag_panel_rect))
 	var info_name: Label = _find(town, "BagInfoNameLabel")
 	var info_tier: Label = _find(town, "BagInfoTierLabel")
 	var info_type: Label = _find(town, "BagInfoTypeLabel")
@@ -1071,39 +1085,79 @@ func _run() -> void:
 	gs.active_character()["bag_capacity"] = gs.DEFAULT_BAG_CAPACITY
 	town._refresh_bag_modal()
 
-	var bag_close_button: Button = _find(town, "BagCloseButton")
-	_check_tappable(bag_close_button, "BagCloseButton")
-	await _tap_control(bag_close_button)
-	check(not bag_modal.visible, "BagCloseButton closes the inventory modal")
+	_check_tappable(menu_close_button, "MenuCloseButton")
+	await _tap_control(menu_close_button)
+	check(not menu_modal.visible, "MenuCloseButton (✕) closes the unified MenuModal")
+	check(not bag_tab.is_visible_in_tree(), "Bag tab is hidden after closing the menu")
 
 	# =====================================================================
-	# 9) 스탯 모달 · 마을 안내 모달
+	# 9) 통합 메뉴 탭 전환 — 📊 스탯 · 📖 도감 · ⚙️ 안내·설정 + 닫기(✕ · 바깥 · 다시 ☰ 메뉴 · ESC)
 	# =====================================================================
-	await _tap_control(stats_button)
-	var stats_modal: Control = _find(town, "StatsModal")
-	check(stats_modal != null and stats_modal.visible, "Tapping 스탯 opens the stats modal")
+	await _tap_control(menu_button)
+	check(menu_modal.visible and bag_tab.is_visible_in_tree(), "Tapping ☰ 메뉴 reopens the menu on the bag tab")
+	await _tap_control(_find(town, "MenuTab_stats"))
+	check(stats_tab.is_visible_in_tree() and not bag_tab.is_visible_in_tree(), "Tapping 📊 스탯 switches the menu to the stats tab")
+	check(town.menu_active_tab() == "stats", "Active menu tab is stats (%s)" % town.menu_active_tab())
 	for pair in [["str", "12"], ["vit", "12"], ["int", "7"], ["dex", "7"], ["mp", "7"], ["luk", "7"]]:
 		var stat_label: Label = _find(town, "StatValue_" + str(pair[0]))
-		check(stat_label != null and stat_label.text == str(pair[1]), "Stats modal shows %s = %s" % [str(pair[0]), str(pair[1])])
+		check(stat_label != null and stat_label.text == str(pair[1]), "Stats tab shows %s = %s" % [str(pair[0]), str(pair[1])])
 	var stats_grid: GridContainer = _find(town, "StatsGrid")
-	check(stats_grid != null and stats_grid.get_child_count() == 6, "Stats modal lists all 6 stats (힘·체력·지능·민첩·마나·행운)")
+	check(stats_grid != null and stats_grid.get_child_count() == 6, "Stats tab lists all 6 stats (힘·체력·지능·민첩·마나·행운)")
 	var stats_texts: Array = []
 	for cell in stats_grid.get_children():
 		stats_texts.append(cell.get_child(0).text)
 	var stats_joined: String = " | ".join(stats_texts)
-	check(stats_joined.contains("힘") and stats_joined.contains("체력") and stats_joined.contains("지능") and stats_joined.contains("민첩") and stats_joined.contains("마나") and stats_joined.contains("행운"), "Stats modal labels 힘·체력·지능·민첩·마나·행운")
+	check(stats_joined.contains("힘") and stats_joined.contains("체력") and stats_joined.contains("지능") and stats_joined.contains("민첩") and stats_joined.contains("마나") and stats_joined.contains("행운"), "Stats tab labels 힘·체력·지능·민첩·마나·행운")
 	var stats_header: Label = _find(town, "StatsHeaderLabel")
-	check(stats_header != null and stats_header.text.contains("원규") and stats_header.text.contains("Lv.1"), "Stats modal header shows nickname and Lv.1")
-	await _tap_control(_find(town, "StatsCloseButton"))
-	check(not stats_modal.visible, "StatsCloseButton closes the stats modal")
+	check(stats_header != null and stats_header.text.contains("원규") and stats_header.text.contains("Lv.1"), "Stats tab header shows nickname and Lv.1")
 
-	await _tap_control(guide_button)
-	var guide_modal: Control = _find(town, "GuideModal")
+	await _tap_control(_find(town, "MenuTab_codex"))
+	check(codex_tab.is_visible_in_tree() and not stats_tab.is_visible_in_tree(), "Tapping 📖 도감 switches the menu to the codex tab")
+	check(town.menu_active_tab() == "codex", "Active menu tab is codex (%s)" % town.menu_active_tab())
+	var codex_placeholder: Label = _find(town, "CodexPlaceholder")
+	check(codex_placeholder != null and codex_placeholder.text.contains("몬스터 · 아이템 도감") and codex_placeholder.text.contains("사냥터 추가 시 오픈"), "Codex tab shows the placeholder preview (%s)" % (codex_placeholder.text if codex_placeholder != null else "<null>"))
+
+	await _tap_control(_find(town, "MenuTab_settings"))
+	check(settings_tab.is_visible_in_tree() and not codex_tab.is_visible_in_tree(), "Tapping ⚙️ 안내·설정 switches the menu to the settings tab")
+	check(town.menu_active_tab() == "settings", "Active menu tab is settings (%s)" % town.menu_active_tab())
 	var guide_body: Label = _find(town, "GuideBody")
-	check(guide_modal != null and guide_modal.visible, "Tapping 마을 안내 opens the guide modal")
-	check(guide_body != null and guide_body.text.contains("잡화상인") and guide_body.text.contains("사냥터 포탈") and guide_body.text.contains("1:1 거래"), "Guide modal lists NPCs and 1:1 trade")
-	await _tap_control(_find(town, "GuideCloseButton"))
-	check(not guide_modal.visible, "GuideCloseButton closes the guide modal")
+	check(guide_body != null and guide_body.text.contains("잡화상인") and guide_body.text.contains("사냥터 포탈") and guide_body.text.contains("1:1 거래"), "Settings tab lists town guide NPCs and 1:1 trade")
+	var back_to_select_button: Button = _find(town, "BackToSelectButton")
+	check(back_to_select_button != null and back_to_select_button.text.contains("캐릭터 선택창으로"), "Settings tab has 캐릭터 선택창으로 button (%s)" % (back_to_select_button.text if back_to_select_button != null else "<null>"))
+	_check_tappable(back_to_select_button, "BackToSelectButton")
+	var logout_button: Button = _find(town, "LogoutButton")
+	check(logout_button != null and logout_button.text == "로그아웃", "Settings tab has LogoutButton")
+	check(logout_button != null and not logout_button.visible, "LogoutButton is hidden for guest mode (not logged in)")
+
+	await _tap_control(_find(town, "MenuTab_bag"))
+	check(bag_tab.is_visible_in_tree() and not settings_tab.is_visible_in_tree() and town.menu_active_tab() == "bag", "Tapping 🎒 가방 switches back to the bag tab")
+
+	# 바깥(딤) 터치로 닫기
+	var menu_panel_rect: Rect2 = bag_panel.get_global_rect()
+	var outside_pos := Vector2(8.0, menu_panel_rect.get_center().y)
+	check(not menu_panel_rect.has_point(outside_pos), "Outside tap point sits outside the menu panel (%s)" % str(outside_pos))
+	await _tap(outside_pos)
+	check(not menu_modal.visible, "Tapping outside the menu panel closes the MenuModal")
+
+	# ☰ 메뉴 버튼을 다시 누르면 닫힌다
+	await _tap_control(menu_button)
+	check(menu_modal.visible, "☰ 메뉴 reopens the modal after outside-close")
+	await _tap_control(menu_button)
+	check(not menu_modal.visible, "Tapping ☰ 메뉴 again closes the MenuModal")
+
+	# ESC(ui_cancel)로 닫힌다
+	await _tap_control(menu_button)
+	check(menu_modal.visible, "☰ 메뉴 reopens the modal before the ESC check")
+	var esc_event := InputEventAction.new()
+	esc_event.action = "ui_cancel"
+	esc_event.pressed = true
+	Input.parse_input_event(esc_event)
+	await _wait(2)
+	check(not menu_modal.visible, "ESC (ui_cancel) closes the MenuModal")
+
+	await _tap_control(menu_button)
+	await _tap_control(menu_close_button)
+	check(not menu_modal.visible, "MenuCloseButton closes the MenuModal again")
 
 	# =====================================================================
 	# 9-b) 우측 대화하기 버튼 · 발밑 타겟 링 · 자동 타겟팅 · 자동 접근
@@ -1244,6 +1298,18 @@ func _run() -> void:
 	var stop_manual_pos: Vector2 = player.position
 	town._process(0.1)
 	check(player.position == stop_manual_pos and not town.is_auto_approaching(), "Releasing the joystick does not resume auto-approach")
+
+	# ☰ 메뉴를 열어도 자동 접근이 취소된다 (다른 모달과 같은 규칙)
+	player.position = Vector2(800.0, 1078.0)
+	town.clear_target()
+	town.step_player(Vector2.ZERO, 0.016)
+	await _tap_control(talk_button)
+	check(town.is_auto_approaching(), "Out-of-range 대화하기 starts auto-approach again for the menu-cancel check")
+	await _tap_control(menu_button)
+	check(menu_modal.visible, "☰ 메뉴 opens while auto-approaching")
+	check(not town.is_auto_approaching() and town.auto_approach_target() == null, "Opening the MenuModal cancels auto-approach")
+	await _tap_control(menu_close_button)
+	check(not menu_modal.visible, "Menu closes after the auto-approach cancel check")
 
 	# --- 자동 접근 완료 → 사거리 진입 시 상호작용 ---
 	_freeze_partners(town)
@@ -1392,6 +1458,31 @@ func _run() -> void:
 	town.clear_target()
 	player.position = Vector2(800.0, 1078.0)
 	town.set_process(true)
+	town._update_camera()
+	await _wait(2)
+
+	# --- 조이스틱을 잡은 채 둘째 손가락으로 [☰ 메뉴] 버튼 ---
+	_freeze_partners(town)
+	player.position = Vector2(800.0, 1078.0)
+	town.clear_target()
+	town._update_camera()
+	await _wait(2)
+	_touch_down(0, stick_origin)
+	await _wait(2)
+	check(joystick.active and joystick._touch_index == 0, "Finger 0 holds the joystick for the MenuButton multi-touch test")
+	var menu_center: Vector2 = menu_button.get_global_rect().get_center()
+	_touch_down(1, menu_center)
+	await _wait(2)
+	_touch_up(1, menu_center)
+	await _wait(2)
+	check(menu_modal != null and menu_modal.visible, "Second-finger tap on ☰ 메뉴 opens the MenuModal while the joystick is held")
+	check(bag_tab.is_visible_in_tree() and town.menu_active_tab() == "bag", "Multi-touch ☰ 메뉴 opens on the 가방 tab")
+	check(not joystick.active and joystick.direction == Vector2.ZERO, "Opening the menu resets the held joystick")
+	_touch_up(0, stick_drag_pos)
+	await _wait(2)
+	await _tap_control(menu_close_button)
+	check(not menu_modal.visible, "Menu closes after the MenuButton multi-touch test")
+	player.position = Vector2(800.0, 1078.0)
 	town._update_camera()
 	await _wait(2)
 
@@ -1563,10 +1654,11 @@ func _run() -> void:
 	check(partner.has_bubble() and partner.bubble_text().contains("거래"), "Partner speech bubble thanks after the trade (%s)" % partner.bubble_text())
 
 	# 거래 후 가방/장비 모달에도 반영되는지
-	await _tap_control(bag_button)
-	check(bag_modal.visible, "Bag modal reopens after trade")
+	await _tap_control(menu_button)
+	await _tap_control(_find(town, "MenuTab_bag"))
+	check(menu_modal.visible and bag_tab.is_visible_in_tree(), "Menu bag tab reopens after trade")
 	var bag_joined_after: String = _bag_grid_texts(bag_items_grid)
-	check(bag_joined_after.contains("+3 강철 검"), "Bag modal shows the received +3 강철 검")
+	check(bag_joined_after.contains("+3 강철 검"), "Bag tab shows the received +3 강철 검")
 	check(_find(town, "BagItemButton_%d" % glove_uid_2) == null, "Bag modal no longer has the traded 무쇠 장갑 slot (uid %d)" % glove_uid_2)
 	var glove_slots_after: int = 0
 	for child in bag_items_grid.get_children():
@@ -1583,16 +1675,19 @@ func _run() -> void:
 	if steel_slot_btn != null:
 		steel_enhance = steel_slot_btn.find_child("BagItemEnhance_%d" % int(steel_slot_btn.get_meta("uid")), true, false) as Label
 	check(steel_enhance != null and steel_enhance.text == "+3", "+3 강철 검 slot shows only its +3 enhancement badge (%s)" % (steel_enhance.text if steel_enhance != null else "<null>"))
-	check((_find(town, "BagGoldLabel") as Label).text.contains(expected_gold_text), "Bag modal gold reflects the trade")
-	await _tap_control(bag_close_button)
-	check(not bag_modal.visible, "Bag modal closes again")
+	check((_find(town, "BagGoldLabel") as Label).text.contains(expected_gold_text), "Bag tab gold reflects the trade")
+	await _tap_control(menu_close_button)
+	check(not menu_modal.visible, "Menu modal closes again")
 
 	# =====================================================================
-	# 13) ← 캐릭터 선택 → Main 화면으로 복귀
+	# 13) ⚙️ 안내·설정 탭의 [← 캐릭터 선택창으로] → Main 화면으로 복귀
 	# =====================================================================
-	await _tap_control(back_button)
+	await _tap_control(menu_button)
+	await _tap_control(_find(town, "MenuTab_settings"))
+	check(settings_tab.is_visible_in_tree(), "Settings tab opens for the 캐릭터 선택창으로 check")
+	await _tap_control(back_to_select_button)
 	await _wait(5)
-	check(current_scene != null and current_scene.name == "Main", "← 캐릭터 선택 returns to the character select scene (current=%s)" % (str(current_scene.name) if current_scene != null else "<null>"))
+	check(current_scene != null and current_scene.name == "Main", "← 캐릭터 선택창으로 returns to the character select scene (current=%s)" % (str(current_scene.name) if current_scene != null else "<null>"))
 
 	_finish()
 
