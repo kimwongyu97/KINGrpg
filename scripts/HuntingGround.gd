@@ -61,95 +61,95 @@ const RIVAL_KNOCKBACK_SPEED := 280.0
 const SPECIES := {
 	"slime_green": {
 		"name": "초록 슬라임", "sprite": "monster_slime_green", "tier": "기본",
-		"level": 2, "max_hp": 42, "atk": 7, "def": 1, "exp": 22, "gold": 10,
+		"level": 1, "max_hp": 96, "atk": 7, "def": 1, "exp": 22, "gold": 10,
 		"speed": 46.0, "scale": 1.0, "attack_interval": 1.7,
-		"drops": [{"id": "slime_gel", "chance": 0.5, "count": 1}, {"id": "potion_hp", "chance": 0.08, "count": 1}],
+		"drops": [{"id": "slime_gel", "chance": 0.5, "count": 1}, {"id": "potion_hp", "chance": 0.08, "count": 1}, {"id": "iron_helmet", "chance": 0.02, "count": 1}, {"id": "chain_armor", "chance": 0.02, "count": 1}],
 		"desc": "이끼 숲 입구의 평범한 몽글몽글 기본 슬라임.",
 	},
 	"slime_horn": {
 		"name": "뿔 슬라임", "sprite": "monster_slime_horn", "tier": "진화 1",
-		"level": 4, "max_hp": 74, "atk": 11, "def": 2, "exp": 40, "gold": 20,
+		"level": 2, "max_hp": 100, "atk": 11, "def": 2, "exp": 28, "gold": 16,
 		"speed": 52.0, "scale": 1.08, "attack_interval": 1.6,
-		"drops": [{"id": "blue_gel", "chance": 0.5, "count": 1}, {"id": "slime_gel", "chance": 0.25, "count": 1}, {"id": "potion_hp", "chance": 0.12, "count": 1}],
+		"drops": [{"id": "blue_gel", "chance": 0.5, "count": 1}, {"id": "slime_gel", "chance": 0.25, "count": 1}, {"id": "potion_hp", "chance": 0.12, "count": 1}, {"id": "steel_gauntlets", "chance": 0.03, "count": 1}, {"id": "light_battle_boots", "chance": 0.03, "count": 1}, {"id": "iron_helmet", "chance": 0.03, "count": 1}],
 		"desc": "뿔과 팔, 배 등껍질이 돋은 한 단계 진화한 슬라임.",
 	},
 	"slime_poison": {
 		"name": "독 슬라임", "sprite": "monster_slime_poison", "tier": "진화 1",
-		"level": 5, "max_hp": 86, "atk": 13, "def": 2, "exp": 50, "gold": 26,
+		"level": 3, "max_hp": 104, "atk": 13, "def": 2, "exp": 38, "gold": 22,
 		"speed": 48.0, "scale": 1.05, "attack_interval": 1.6,
-		"drops": [{"id": "poison_gel", "chance": 0.5, "count": 1}, {"id": "potion_hp", "chance": 0.14, "count": 1}],
+		"drops": [{"id": "poison_gel", "chance": 0.5, "count": 1}, {"id": "potion_hp", "chance": 0.14, "count": 1}, {"id": "knight_longsword", "chance": 0.02, "count": 1}, {"id": "wind_composite_bow", "chance": 0.02, "count": 1}, {"id": "rune_staff", "chance": 0.02, "count": 1}, {"id": "battle_belt", "chance": 0.03, "count": 1}],
 		"desc": "등가시와 독 방울을 단 진화 슬라임. 찡긋 웃는 얼굴이 수상하다.",
 	},
 	"slime_wing": {
 		"name": "날개 슬라임", "sprite": "monster_slime_wing", "tier": "진화 2",
-		"level": 8, "max_hp": 156, "atk": 20, "def": 4, "exp": 95, "gold": 55,
+		"level": 4, "max_hp": 168, "atk": 20, "def": 4, "exp": 60, "gold": 35,
 		"speed": 58.0, "scale": 1.2, "attack_interval": 1.5,
-		"drops": [{"id": "dark_gel", "chance": 0.55, "count": 1}, {"id": "poison_gel", "chance": 0.2, "count": 1}, {"id": "potion_mp", "chance": 0.12, "count": 1}],
+		"drops": [{"id": "dark_gel", "chance": 0.55, "count": 1}, {"id": "poison_gel", "chance": 0.2, "count": 1}, {"id": "potion_mp", "chance": 0.12, "count": 1}, {"id": "iron_helmet", "chance": 0.05, "count": 1}, {"id": "chain_armor", "chance": 0.05, "count": 1}, {"id": "steel_gauntlets", "chance": 0.05, "count": 1}, {"id": "light_battle_boots", "chance": 0.05, "count": 1}, {"id": "iron_kite_shield", "chance": 0.04, "count": 1}, {"id": "feather_quiver", "chance": 0.04, "count": 1}, {"id": "mana_crystal_orb", "chance": 0.04, "count": 1}, {"id": "ruby_ring", "chance": 0.03, "count": 1}, {"id": "silver_pendant", "chance": 0.03, "count": 1}],
 		"desc": "박쥐날개와 이마 룬이 빛나는 최상위 진화 슬라임.",
 	},
 	"slime_king": {
 		"name": "왕슬라임", "sprite": "monster_slime_king", "tier": "네임드",
-		"level": 11, "max_hp": 320, "atk": 29, "def": 6, "exp": 430, "gold": 180,
+		"level": 5, "max_hp": 440, "atk": 29, "def": 6, "exp": 270, "gold": 110,
 		"speed": 36.0, "scale": 1.55, "attack_interval": 1.9, "named": true,
-		"drops": [{"id": "slime_crown", "chance": 1.0, "count": 1}, {"id": "dark_gel", "chance": 1.0, "count": 2}, {"id": "potion_hp", "chance": 0.6, "count": 2}],
+		"drops": [{"id": "slime_crown", "chance": 1.0, "count": 1}, {"id": "dark_gel", "chance": 1.0, "count": 2}, {"id": "potion_hp", "chance": 0.6, "count": 2}, {"id": "rune_staff", "chance": 0.35, "count": 1}, {"id": "ruby_ring", "chance": 0.35, "count": 1}, {"id": "silver_pendant", "chance": 0.35, "count": 1}],
 		"desc": "황금 왕관을 쓴 네임드 슬라임. 서식지 3 안쪽 호숫가를 지킨다.",
 	},
-	# --- 돼지 서식지 (Lv.12~19) — 기본 → 진화 1 → 진화 2 → 네임드 ---
+	# --- 돼지 서식지 (Lv.5~10) — 기본 → 진화 1 → 진화 2 → 네임드 ---
 	"pig_pink": {
 		"name": "분홍 돼지", "sprite": "monster_pig_pink", "tier": "기본",
-		"level": 12, "max_hp": 150, "atk": 24, "def": 4, "exp": 130, "gold": 70,
+		"level": 5, "max_hp": 250, "atk": 24, "def": 4, "exp": 65, "gold": 38,
 		"speed": 48.0, "scale": 1.0, "attack_interval": 1.7,
-		"drops": [{"id": "pig_fur", "chance": 0.55, "count": 1}, {"id": "potion_hp", "chance": 0.1, "count": 1}],
+		"drops": [{"id": "pig_fur", "chance": 0.55, "count": 1}, {"id": "potion_hp", "chance": 0.1, "count": 1}, {"id": "iron_helmet", "chance": 0.04, "count": 1}, {"id": "chain_armor", "chance": 0.04, "count": 1}, {"id": "silver_pendant", "chance": 0.03, "count": 1}],
 		"desc": "초원 돼지우리의 분홍빛 꼬마 돼지. 삐죽 귀와 돌돌 꼬리가 귀엽다.",
 	},
 	"pig_spotted": {
 		"name": "점박이 돼지", "sprite": "monster_pig_spotted", "tier": "진화 1",
-		"level": 14, "max_hp": 220, "atk": 32, "def": 6, "exp": 200, "gold": 100,
+		"level": 7, "max_hp": 270, "atk": 32, "def": 6, "exp": 80, "gold": 55,
 		"speed": 50.0, "scale": 1.12, "attack_interval": 1.65,
-		"drops": [{"id": "pig_spotted_hide", "chance": 0.52, "count": 1}, {"id": "pig_fur", "chance": 0.25, "count": 1}, {"id": "potion_hp", "chance": 0.12, "count": 1}],
+		"drops": [{"id": "pig_spotted_hide", "chance": 0.52, "count": 1}, {"id": "pig_fur", "chance": 0.25, "count": 1}, {"id": "potion_hp", "chance": 0.12, "count": 1}, {"id": "steel_gauntlets", "chance": 0.05, "count": 1}, {"id": "light_battle_boots", "chance": 0.05, "count": 1}, {"id": "ruby_ring", "chance": 0.04, "count": 1}],
 		"desc": "점박이 무늬와 도톰한 몸집, 날카로운 이빨이 자란 진화 1 돼지.",
 	},
 	"pig_armor": {
 		"name": "흙갑옷 돼지", "sprite": "monster_pig_armor", "tier": "진화 2",
-		"level": 17, "max_hp": 270, "atk": 46, "def": 10, "exp": 340, "gold": 180,
+		"level": 8, "max_hp": 280, "atk": 46, "def": 8, "exp": 95, "gold": 75,
 		"speed": 44.0, "scale": 1.28, "attack_interval": 1.75,
-		"drops": [{"id": "pig_mud_plate", "chance": 0.55, "count": 1}, {"id": "pig_spotted_hide", "chance": 0.2, "count": 1}, {"id": "potion_hp", "chance": 0.14, "count": 1}],
+		"drops": [{"id": "pig_mud_plate", "chance": 0.55, "count": 1}, {"id": "pig_spotted_hide", "chance": 0.2, "count": 1}, {"id": "potion_hp", "chance": 0.14, "count": 1}, {"id": "knight_longsword", "chance": 0.03, "count": 1}, {"id": "wind_composite_bow", "chance": 0.03, "count": 1}, {"id": "rune_staff", "chance": 0.03, "count": 1}, {"id": "iron_kite_shield", "chance": 0.04, "count": 1}, {"id": "feather_quiver", "chance": 0.04, "count": 1}, {"id": "mana_crystal_orb", "chance": 0.04, "count": 1}],
 		"desc": "말라붙은 흙 투구와 갑옷을 두른 거대 돼지. 들이받기가 묵직하다.",
 	},
 	"pig_king": {
 		"name": "황금 돼지", "sprite": "monster_pig_king", "tier": "네임드",
-		"level": 19, "max_hp": 560, "atk": 60, "def": 14, "exp": 1500, "gold": 450,
+		"level": 10, "max_hp": 620, "atk": 60, "def": 14, "exp": 430, "gold": 255,
 		"speed": 38.0, "scale": 1.55, "attack_interval": 1.9, "named": true,
-		"drops": [{"id": "golden_piggy", "chance": 1.0, "count": 1}, {"id": "pig_mud_plate", "chance": 1.0, "count": 2}, {"id": "potion_hp", "chance": 0.6, "count": 2}],
+		"drops": [{"id": "golden_piggy", "chance": 1.0, "count": 1}, {"id": "pig_mud_plate", "chance": 1.0, "count": 2}, {"id": "potion_hp", "chance": 0.6, "count": 2}, {"id": "wind_composite_bow", "chance": 0.4, "count": 1}, {"id": "iron_helmet", "chance": 0.4, "count": 1}, {"id": "chain_armor", "chance": 0.4, "count": 1}, {"id": "silver_pendant", "chance": 0.35, "count": 1}],
 		"desc": "황금 왕관과 금화 오라를 두른 네임드 돼지. 서식지 3 북쪽 마당을 지킨다.",
 	},
-	# --- 멧돼지 서식지 (Lv.20~27) — 기본 → 진화 1 → 진화 2 → 네임드 ---
+	# --- 멧돼지 서식지 (Lv.10~15) — 기본 → 진화 1 → 진화 2 → 네임드 ---
 	"boar_basic": {
 		"name": "멧돼지", "sprite": "monster_boar", "tier": "기본",
-		"level": 20, "max_hp": 240, "atk": 53, "def": 11, "exp": 430, "gold": 220,
+		"level": 10, "max_hp": 420, "atk": 53, "def": 11, "exp": 110, "gold": 85,
 		"speed": 52.0, "scale": 1.02, "attack_interval": 1.65,
-		"drops": [{"id": "boar_bristle", "chance": 0.55, "count": 1}, {"id": "potion_hp", "chance": 0.1, "count": 1}],
+		"drops": [{"id": "boar_bristle", "chance": 0.55, "count": 1}, {"id": "potion_hp", "chance": 0.1, "count": 1}, {"id": "iron_helmet", "chance": 0.04, "count": 1}, {"id": "chain_armor", "chance": 0.04, "count": 1}, {"id": "battle_belt", "chance": 0.04, "count": 1}],
 		"desc": "흙먼지 벌판을 달리는 갈색 멧돼지. 작은 엄니를 드러내고 돌진한다.",
 	},
 	"boar_tusk": {
 		"name": "엄니 멧돼지", "sprite": "monster_boar_tusk", "tier": "진화 1",
-		"level": 23, "max_hp": 320, "atk": 68, "def": 15, "exp": 630, "gold": 320,
+		"level": 12, "max_hp": 430, "atk": 68, "def": 15, "exp": 135, "gold": 125,
 		"speed": 54.0, "scale": 1.18, "attack_interval": 1.6,
-		"drops": [{"id": "boar_tusk", "chance": 0.55, "count": 1}, {"id": "boar_bristle", "chance": 0.25, "count": 1}, {"id": "potion_hp", "chance": 0.12, "count": 1}],
+		"drops": [{"id": "boar_tusk", "chance": 0.55, "count": 1}, {"id": "boar_bristle", "chance": 0.25, "count": 1}, {"id": "potion_hp", "chance": 0.12, "count": 1}, {"id": "steel_gauntlets", "chance": 0.05, "count": 1}, {"id": "light_battle_boots", "chance": 0.05, "count": 1}, {"id": "ruby_ring", "chance": 0.04, "count": 1}],
 		"desc": "거대한 엄니와 갈기가 돋은 진화 1 멧돼지. 돌진 사거리가 길다.",
 	},
 	"boar_armor": {
 		"name": "철갑 멧돼지", "sprite": "monster_boar_armor", "tier": "진화 2",
-		"level": 25, "max_hp": 380, "atk": 82, "def": 20, "exp": 850, "gold": 430,
+		"level": 13, "max_hp": 425, "atk": 82, "def": 18, "exp": 170, "gold": 185,
 		"speed": 44.0, "scale": 1.32, "attack_interval": 1.75,
-		"drops": [{"id": "boar_red_mane", "chance": 0.55, "count": 1}, {"id": "boar_tusk", "chance": 0.22, "count": 1}, {"id": "potion_mp", "chance": 0.12, "count": 1}],
+		"drops": [{"id": "boar_red_mane", "chance": 0.55, "count": 1}, {"id": "boar_tusk", "chance": 0.22, "count": 1}, {"id": "potion_mp", "chance": 0.12, "count": 1}, {"id": "knight_longsword", "chance": 0.03, "count": 1}, {"id": "wind_composite_bow", "chance": 0.03, "count": 1}, {"id": "rune_staff", "chance": 0.03, "count": 1}, {"id": "iron_kite_shield", "chance": 0.04, "count": 1}, {"id": "feather_quiver", "chance": 0.04, "count": 1}, {"id": "mana_crystal_orb", "chance": 0.04, "count": 1}],
 		"desc": "판금 갑옷과 등 가시를 두른 중갑 멧돼지. 붉은 눈이 번뜩인다.",
 	},
 	"boar_king": {
 		"name": "대왕 멧돼지", "sprite": "monster_boar_king", "tier": "네임드",
-		"level": 27, "max_hp": 640, "atk": 105, "def": 26, "exp": 3800, "gold": 980,
+		"level": 15, "max_hp": 980, "atk": 105, "def": 26, "exp": 765, "gold": 370,
 		"speed": 40.0, "scale": 1.55, "attack_interval": 1.9, "named": true,
-		"drops": [{"id": "king_boar_tusk", "chance": 1.0, "count": 1}, {"id": "boar_red_mane", "chance": 1.0, "count": 2}, {"id": "potion_hp", "chance": 0.6, "count": 2}],
+		"drops": [{"id": "king_boar_tusk", "chance": 1.0, "count": 1}, {"id": "boar_red_mane", "chance": 1.0, "count": 2}, {"id": "potion_hp", "chance": 0.6, "count": 2}, {"id": "knight_longsword", "chance": 0.4, "count": 1}, {"id": "wind_composite_bow", "chance": 0.4, "count": 1}, {"id": "rune_staff", "chance": 0.4, "count": 1}, {"id": "iron_kite_shield", "chance": 0.3, "count": 1}, {"id": "feather_quiver", "chance": 0.3, "count": 1}, {"id": "mana_crystal_orb", "chance": 0.3, "count": 1}, {"id": "iron_helmet", "chance": 0.25, "count": 1}, {"id": "chain_armor", "chance": 0.25, "count": 1}, {"id": "battle_belt", "chance": 0.25, "count": 1}],
 		"desc": "황금 엄니와 왕관, 붉은 갈기와 오라를 두른 네임드 멧돼지. 숲속 소굴 깊은 곳을 지킨다.",
 	},
 }
@@ -292,7 +292,7 @@ const ZONES := {
 			{"type": "slime_king", "home": Vector2(266, 122)},
 		],
 	},
-	# --- 돼지 서식지 (Lv.12~19) ---
+	# --- 돼지 서식지 (Lv.5~10) ---
 	4: {
 		"name": "돼지 서식지 1",
 		"subtitle": "초원 돼지우리 · 흙마당",
@@ -420,7 +420,7 @@ const ZONES := {
 			{"type": "pig_king", "home": Vector2(266, 122)},
 		],
 	},
-	# --- 멧돼지 서식지 (Lv.20~27) ---
+	# --- 멧돼지 서식지 (Lv.10~15) ---
 	7: {
 		"name": "멧돼지 서식지 1",
 		"subtitle": "흙먼지 벌판 · 마른 풀",
@@ -1373,7 +1373,7 @@ func _rival_attack_player(rival: TownActor) -> void:
 	rival.play_attack_motion(dir if dir != Vector2.ZERO else Vector2(float(rival.facing), 0.0), style)
 	var defense: float = GameSession.character_defense(character)
 	var raw: float = float(rival.rival_raw_atk) * _rival_rng.randf_range(0.85, 1.15)
-	var dmg: int = GameSession.calculate_pk_damage(raw, defense)
+	var dmg: int = GameSession.calculate_pk_damage(raw, defense, str(rival.class_id), float(GameSession.character_fire_resistance(character)))
 	_append_chat("[PK] %s의 반격! %d 피해" % [rival.actor_name, dmg])
 	_apply_damage_to_player(dmg, rival.position)
 
@@ -1402,7 +1402,9 @@ func _monster_attack_player(mob: TownActor, species: Dictionary) -> void:
 	if character.is_empty():
 		return
 	var defense: float = GameSession.character_defense(character)
-	var raw: float = float(species.get("atk", 5)) * _rng.randf_range(0.85, 1.15) - defense * 0.5
+	## TWOM(아이모)식 방어 스케일링 — 몬스터의 피해는 int(총 방어력 / 5) 만큼 감소한다(최소 1).
+	var defense_flat: int = int(floor(defense / 5.0))
+	var raw: float = float(species.get("atk", 5)) * _rng.randf_range(0.85, 1.15) - float(defense_flat)
 	var dmg: int = maxi(1, int(round(raw)))
 	_apply_damage_to_player(dmg, mob.position)
 
@@ -1595,7 +1597,7 @@ func _attack_rival(rival: TownActor) -> bool:
 	var raw_damage: float = power * _rival_rng.randf_range(0.85, 1.15)
 	if is_crit:
 		raw_damage *= 2.0
-	var dmg: int = GameSession.calculate_pk_damage(raw_damage, rival.rival_defense)
+	var dmg: int = GameSession.calculate_pk_damage(raw_damage, rival.rival_defense, class_id)
 
 	if style == "melee":
 		if _fx != null:
@@ -1694,7 +1696,13 @@ func _kill_monster(monster: TownActor) -> void:
 
 	var drop_parts: Array = []
 	for d in dropped_items:
-		drop_parts.append("%s x%d" % [GameSession.item_name(str(d["id"])), int(d["count"])])
+		var drop_id: String = str(d["id"])
+		var drop_name: String = GameSession.item_name(drop_id)
+		if GameSession.is_equipment_item(drop_id):
+			# 드랍 장비 이름은 등급 색(초록 고급 · 파랑 희귀 · 보라 유니크 · 검붉은 전설)으로 채팅 로그에 표시한다.
+			var grade_key: String = GameSession.item_grade(drop_id).to_upper()
+			drop_name = "{{%s}}%s{{/%s}}" % [grade_key, drop_name, grade_key]
+		drop_parts.append("%s x%d" % [drop_name, int(d["count"])])
 	var drop_text: String = (" · 획득: " + ", ".join(drop_parts)) if not drop_parts.is_empty() else ""
 	_append_chat("[전투] %s 처치! +%d EXP%s · +%d G%s (도감 %d마리)" % [monster.actor_name, exp_gain, pk_suffix, gold_gain, drop_text, kill_total])
 
@@ -2261,17 +2269,17 @@ func _build_settings_tab(parent: VBoxContainer) -> Control:
 	var body_lines := [
 		"챕터 1~6 × 2구역, 총 12개 구역 중 현재 3개 구역 오픈 (슬라임 · 돼지 · 멧돼지 서식지)",
 		"",
-		"🌿 슬라임 서식지 (Lv.1~11 · 초보자 사냥터)",
+		"🌿 슬라임 서식지 (Lv.1~5 · 초보자 사냥터)",
 		"· 슬라임 서식지 1 — 이끼 숲 입구 (기본 초록 슬라임)",
 		"· 슬라임 서식지 2 — 안개 습지대 (초록 · 뿔 · 독 슬라임)",
 		"· 슬라임 서식지 3 — 지하 동굴 거대 연못 (날개 슬라임 + 네임드 왕슬라임)",
 		"",
-		"🐖 돼지 서식지 (Lv.12~19 · 초보자 사냥터)",
+		"🐖 돼지 서식지 (Lv.5~10 · 초보자 사냥터)",
 		"· 돼지 서식지 1 — 초원 돼지우리 · 흙마당 (기본 분홍 돼지)",
 		"· 돼지 서식지 2 — 과수원 진흙 목욕탕 · 울타리 밭 (분홍 · 점박이 돼지)",
 		"· 돼지 서식지 3 — 황금 돼지 왕의 마당 (흙갑옷 돼지 + 네임드 황금 돼지)",
 		"",
-		"🐗 멧돼지 서식지 (Lv.20~27 · 중급 사냥터)",
+		"🐗 멧돼지 서식지 (Lv.10~15 · 중급 사냥터)",
 		"· 멧돼지 서식지 1 — 흙먼지 벌판 · 마른 풀 (기본 멧돼지)",
 		"· 멧돼지 서식지 2 — 바위 협곡 · 가시덤불 길 (멧돼지 · 엄니 멧돼지)",
 		"· 멧돼지 서식지 3 — 숲속 멧돼지 소굴 · 진흙 늪 (철갑 멧돼지 + 네임드 대왕 멧돼지)",

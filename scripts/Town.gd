@@ -76,12 +76,8 @@ const NPC_DEFS := [
 	},
 ]
 
-const SHOP_ITEM_IDS := [
-	"potion_hp", "potion_mp",
-	"cloth_hat", "cloth_top", "leather_shoes", "iron_glove",
-	"oak_shield", "leather_quiver", "apprentice_orb",
-	"starter_sword", "starter_bow", "starter_staff",
-]
+## 상점 판매 목록은 GameSession.SHOP_ITEM_IDS — 소모품 + 상점 전용 기본 장비(Lv.1·Lv.5)만.
+## Lv.10 이상 · 고급/희귀/유니크/전설 장비는 사냥터 몬스터 · 네임드 드랍 전용이다.
 
 const C_DARK_BG := Color(0.07, 0.09, 0.17, 0.97)
 const C_DARK_BORDER := Color(0.96, 0.79, 0.34, 0.95)
@@ -189,6 +185,7 @@ var _bag_info_icon: TextureRect = null
 var _bag_info_name_label: Label = null
 var _bag_info_tier_label: Label = null
 var _bag_info_type_label: Label = null
+var _bag_info_req_label: Label = null
 var _bag_info_stats_label: Label = null
 var _bag_info_qty_label: Label = null
 var _bag_info_desc_label: Label = null
@@ -201,6 +198,7 @@ var _bag_expand_notice_label: Label = null
 
 var _stats_header_label: Label = null
 var _stat_value_labels: Dictionary = {}
+var _fire_res_value_label: Label = null
 var _guide_body_label: Label = null
 
 var _npc_dialog: Control = null
@@ -210,6 +208,12 @@ var _npc_dialog_list: VBoxContainer = null
 var _npc_dialog_status: Label = null
 var _npc_dialog_close_button: Button = null
 var _npc_dialog_kind: String = ""
+## 대장장이(강화) — 선택한 장비와 안내/강화 버튼, 대화 갱신 뒤 표시할 상태 문구.
+var _smith_selected: Dictionary = {}
+var _smith_detail_label: Label = null
+var _smith_enhance_button: Button = null
+var _npc_pending_status: String = ""
+var _npc_pending_status_color: Color = Color(0.58, 0.92, 0.7, 1.0)
 
 var _player_menu: Control = null
 var _player_menu_title: Label = null
@@ -1374,6 +1378,7 @@ func _build_hud() -> void:
 
 	_chat_log = RichTextLabel.new()
 	_chat_log.name = "ChatLog"
+	_chat_log.bbcode_enabled = true
 	_chat_log.custom_minimum_size = Vector2(0.0, 92.0)
 	_chat_log.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_chat_log.scroll_active = false
@@ -1619,12 +1624,25 @@ func _append_chat(line: String) -> void:
 	_refresh_chat_log()
 
 
+func _chat_markup_line(line: String) -> String:
+	var text: String = line.replace("]", "[rb]").replace("[", "[lb]")
+	for grade in GameSession.ITEM_GRADE_BBCODE.keys():
+		var text_key: String = str(grade).to_upper()
+		var open_tag: String = "{{%s}}" % text_key
+		if text.find(open_tag) >= 0:
+			text = text.replace(open_tag, "[color=#%s]" % str(GameSession.ITEM_GRADE_BBCODE[grade])).replace("{{/%s}}" % text_key, "[/color]")
+	return text
+
+
 func _refresh_chat_log() -> void:
 	if _chat_log == null:
 		return
 	var start: int = maxi(0, _chat_history.size() - 5)
 	var lines: Array = _chat_history.slice(start)
-	_chat_log.text = "\n".join(lines)
+	var rendered: Array = []
+	for line in lines:
+		rendered.append(_chat_markup_line(str(line)))
+	_chat_log.text = "\n".join(rendered)
 
 
 func chat_history() -> Array:
@@ -2105,6 +2123,10 @@ func _build_bag_item_info_panel(parent: VBoxContainer) -> void:
 	_bag_info_type_label.name = "BagInfoTypeLabel"
 	text_col.add_child(_bag_info_type_label)
 
+	_bag_info_req_label = _make_label("", 15, Color(0.18, 0.28, 0.5, 1.0))
+	_bag_info_req_label.name = "BagInfoReqLabel"
+	text_col.add_child(_bag_info_req_label)
+
 	_bag_info_stats_label = _make_label("", 18, Color(0.1, 0.3, 0.55, 1.0))
 	_bag_info_stats_label.name = "BagInfoStatsLabel"
 	_bag_info_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2152,7 +2174,8 @@ func _equip_slot_stylebox(bg: Color, border: Color, border_w: int = 2) -> StyleB
 
 func _make_equip_slot_button(index: int, min_size: Vector2) -> Button:
 	var slot_key: String = str(GameSession.EQUIP_SLOTS[index])
-	var slot_label: String = str(GameSession.EQUIP_SLOT_LABELS[slot_key])
+	var class_id: String = str(GameSession.active_character().get("class", "warrior"))
+	var slot_label: String = GameSession.equip_slot_label(slot_key, class_id)
 	var slot_button: Button = _make_light_button("EquipSlot" + str(index), "%s\n—" % slot_label, 13, min_size)
 	slot_button.set_meta("slot_key", slot_key)
 	slot_button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2218,7 +2241,7 @@ func _make_bag_slot_button(item: Dictionary) -> Button:
 	var tier: String = str(info.get("tier", "일반"))
 	var tier_style: Dictionary = ItemIcon.tier_style(tier)
 	var stackable: bool = GameSession.is_stackable(item_id)
-	var enhancement: int = 0 if stackable else GameSession.item_enhancement(item_id)
+	var enhancement: int = 0 if stackable else GameSession.item_enhance_level(item)
 	var is_selected: bool = str(_bag_selected.get("source", "")) == "bag" and int(_bag_selected.get("uid", -1)) == uid
 
 	var slot := Button.new()
@@ -2255,7 +2278,9 @@ func _make_bag_slot_button(item: Dictionary) -> Button:
 	icon.offset_bottom = 45.0
 	content.add_child(icon)
 
-	var name_label := _make_label(GameSession.item_name(item_id), 11, C_LIGHT_TEXT)
+	var name_label := _make_label(GameSession.item_short_name(item), 11, C_LIGHT_TEXT)
+	if not stackable:
+		name_label.add_theme_color_override("font_color", GameSession.item_grade_color(item_id, false))
 	name_label.name = "BagItemName_%d" % uid
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -2341,28 +2366,30 @@ func _refresh_bag_modal() -> void:
 	var character: Dictionary = GameSession.active_character()
 	if character.is_empty():
 		return
+	var class_id: String = str(character.get("class", "warrior"))
 	var equipment: Dictionary = GameSession.active_equipment()
 	var selected_source: String = str(_bag_selected.get("source", ""))
 	var selected_slot: String = str(_bag_selected.get("slot", ""))
 	for i in range(_equip_slot_buttons.size()):
 		var button: Button = _equip_slot_buttons[i]
 		var slot_key: String = str(button.get_meta("slot_key"))
-		var slot_label: String = str(GameSession.EQUIP_SLOT_LABELS[slot_key])
+		var slot_label: String = GameSession.equip_slot_label(slot_key, class_id)
 		var item = equipment.get(slot_key)
 		var equipped: bool = typeof(item) == TYPE_DICTIONARY and not item.is_empty()
-		button.text = "%s\n%s" % [slot_label, GameSession.item_display_name(item) if equipped else "—"]
+		button.text = "%s\n%s" % [slot_label, GameSession.item_short_name(item) if equipped else "—"]
 		var equip_icon: TextureRect = button.get_node_or_null("EquipIcon_" + slot_key) as TextureRect
 		if equipped:
 			var item_id: String = str(item.get("id", ""))
 			var info: Dictionary = GameSession.item_info(item_id)
-			button.add_theme_color_override("font_color", Color(0.18, 0.24, 0.45, 1.0))
-			button.add_theme_color_override("font_hover_color", Color(0.18, 0.24, 0.45, 1.0))
-			button.add_theme_color_override("font_pressed_color", Color(0.18, 0.24, 0.45, 1.0))
+			var name_color: Color = GameSession.item_grade_color(item_id, false)
+			button.add_theme_color_override("font_color", name_color)
+			button.add_theme_color_override("font_hover_color", name_color)
+			button.add_theme_color_override("font_pressed_color", name_color)
 			if selected_source == "equip" and selected_slot == slot_key:
 				button.add_theme_stylebox_override("normal", _equip_slot_stylebox(Color(1.0, 0.93, 0.7, 1.0), Color(0.92, 0.62, 0.12, 1.0), 3))
 			else:
 				button.add_theme_stylebox_override("normal", _equip_slot_stylebox(Color(1.0, 0.96, 0.84, 1.0), Color(0.9, 0.68, 0.22, 1.0), 2))
-			button.tooltip_text = "%s · %s" % [GameSession.item_name(item_id), str(info.get("desc", ""))]
+			button.tooltip_text = "%s · %s · %s · 요구 레벨 Lv.%d" % [GameSession.item_short_name(item), GameSession.item_grade_label(item_id), str(info.get("desc", "")), GameSession.item_required_level(item)]
 			if equip_icon != null:
 				equip_icon.texture = ItemIcon.texture_for(item_id, 30)
 				equip_icon.visible = true
@@ -2444,19 +2471,36 @@ func _refresh_bag_item_info_panel() -> void:
 	var tier_style: Dictionary = ItemIcon.tier_style(tier)
 	var stackable: bool = GameSession.is_stackable(item_id)
 	var count: int = int(item.get("count", 1))
-	var enhancement: int = 0 if stackable else GameSession.item_enhancement(item_id)
+	var enhancement: int = 0 if stackable else GameSession.item_enhance_level(item)
 	var character: Dictionary = GameSession.active_character()
+	var is_equip: bool = GameSession.is_equipment_item(item_id)
 
 	_bag_info_icon.texture = ItemIcon.texture_for(item_id, 72)
 	_bag_info_icon_frame.add_theme_stylebox_override("panel", _stylebox(tier_style["bg"], tier_style["border"], 3, 12, 4.0, 4.0))
-	var display_name: String = GameSession.item_name(item_id)
+	var display_name: String = GameSession.item_short_name(item)
 	if stackable and count > 1:
 		display_name = "%s x%d" % [display_name, count]
 	_bag_info_name_label.text = display_name
-	_bag_info_tier_label.text = "등급 · %s" % tier
+	if is_equip:
+		_bag_info_name_label.add_theme_color_override("font_color", GameSession.item_grade_color(item_id, false))
+	else:
+		_bag_info_name_label.add_theme_color_override("font_color", C_LIGHT_TEXT)
+	_bag_info_tier_label.text = "등급 · %s" % (GameSession.item_grade_label(item_id) if is_equip else tier)
 	_bag_info_tier_label.add_theme_color_override("font_color", tier_style["label"])
-	_bag_info_type_label.text = "종류 · %s" % GameSession.item_slot_label(item_id)
-	_bag_info_stats_label.text = str(info.get("desc", ""))
+	_bag_info_type_label.text = "종류 · %s" % GameSession.item_slot_label_with_class(item_id)
+	_bag_info_stats_label.text = GameSession.item_stats_text(item)
+	if is_equip:
+		var req_level: int = GameSession.item_required_level(item)
+		var level_now: int = int(character.get("level", 1))
+		_bag_info_req_label.text = "요구 레벨: Lv.%d" % req_level
+		_bag_info_req_label.visible = true
+		if level_now < req_level:
+			_bag_info_req_label.add_theme_color_override("font_color", Color(0.78, 0.12, 0.18, 1.0))
+		else:
+			_bag_info_req_label.add_theme_color_override("font_color", Color(0.18, 0.28, 0.5, 1.0))
+	else:
+		_bag_info_req_label.text = ""
+		_bag_info_req_label.visible = false
 	if stackable:
 		_bag_info_qty_label.text = "보유 수량: %d개" % count
 		_bag_info_qty_label.visible = true
@@ -2477,12 +2521,10 @@ func _refresh_bag_item_info_panel() -> void:
 		_bag_info_action_button.disabled = false
 	else:
 		_bag_info_action_button.text = "장착하기"
-		var class_id: String = str(character.get("class", ""))
-		var class_blocked: bool = info.has("class") and str(info["class"]) != class_id
-		_bag_info_action_button.disabled = class_blocked
-		if class_blocked:
-			var class_name_text: String = str(GameSession.CLASS_INFO.get(class_id, {}).get("name", ""))
-			_bag_info_status_label.text = "이 직업(%s)은 착용할 수 없습니다." % class_name_text
+		var block_reason: String = GameSession.equip_block_reason(item_id, character)
+		_bag_info_action_button.disabled = block_reason != ""
+		if block_reason != "":
+			_bag_info_status_label.text = block_reason
 	_bag_item_info_panel.visible = true
 
 
@@ -2563,7 +2605,11 @@ func _on_bag_info_action_pressed() -> void:
 		_bag_selected = {}
 		_refresh_bag_modal()
 	else:
-		_bag_info_status_label.text = "이 직업은 장착할 수 없습니다."
+		var reason: String = GameSession.last_equip_error
+		if reason == "":
+			reason = "장착할 수 없습니다."
+		_bag_info_status_label.text = reason
+		_append_chat("[시스템] %s" % reason)
 
 
 # ---------------------------------------------------------------------------
@@ -2608,7 +2654,21 @@ func _build_stats_tab(parent: VBoxContainer) -> Control:
 		cell.add_child(value_label)
 		_stat_value_labels[stat_key] = value_label
 
-	var note := _make_label("기본 7/7/7/7/7/7 + 초기 보너스 10pt\n레벨업 시 최대 HP·MP가 해당 스탯 × 직업 배율을 중심값으로 ±1 (25%/50%/25%) 상승 · 소수점 누적 (스탯 · 공격력은 오르지 않음)\nHP 배율: 전사·노비스 1.3× · 궁수 1.0× · 법사 0.7× / MP 배율: 전사·노비스 0.7× · 궁수 1.0× · 법사 1.3× (예: 스탯 7 → 전사 HP 8.1/9.1/10.1 · 법사 MP 8.1/9.1/10.1)\nLv.50 이후 누적 레벨 성장 시 스탯 포인트 획득 (준비 중)", 15, C_TEXT_DIM)
+	# 화염저항 — 장신구(반지·목걸이·벨트) 중심의 fire_res 합계 (법사 PK 대비)
+	var fire_cell := HBoxContainer.new()
+	fire_cell.name = "FireResCell"
+	fire_cell.add_theme_constant_override("separation", 10)
+	fire_cell.custom_minimum_size = Vector2(250.0, 44.0)
+	grid.add_child(fire_cell)
+	var fire_label := _make_label("🔥 화염저항 (법사 PK 감소)", 21, Color(1.0, 0.62, 0.36, 1.0))
+	fire_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	fire_cell.add_child(fire_label)
+	_fire_res_value_label = _make_label("0", 25, C_GOLD)
+	_fire_res_value_label.name = "StatValue_fire_res"
+	_fire_res_value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	fire_cell.add_child(_fire_res_value_label)
+
+	var note := _make_label("기본 7/7/7/7/7/7 + 초기 보너스 10pt\n레벨업 시 최대 HP·MP가 해당 스탯 × 직업 배율을 중심값으로 ±1 (25%/50%/25%) 상승 · 소수점 누적 (스탯 · 공격력은 오르지 않음)\nHP 배율: 전사·노비스 1.3× · 궁수 1.0× · 법사 0.7× / MP 배율: 전사·노비스 0.7× · 궁수 1.0× · 법사 1.3× (예: 스탯 7 → 전사 HP 8.1/9.1/10.1 · 법사 MP 8.1/9.1/10.1)\n화염저항: 장신구(반지·목걸이·벨트)의 화염저항 합 — 법사 PK 피해를 화염저항%만큼 감소(최대 75%, 방어력 대신)\nLv.50 이후 누적 레벨 성장 시 스탯 포인트 획득 (준비 중)", 15, C_TEXT_DIM)
 	note.name = "StatsNoteLabel"
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2633,6 +2693,8 @@ func _refresh_stats_modal() -> void:
 	for stat_key in GameSession.STAT_ORDER:
 		if _stat_value_labels.has(stat_key):
 			_stat_value_labels[stat_key].text = str(int(stats.get(stat_key, 0)))
+	if _fire_res_value_label != null:
+		_fire_res_value_label.text = str(GameSession.character_fire_resistance(character))
 
 
 # ---------------------------------------------------------------------------
@@ -2762,6 +2824,19 @@ func _build_npc_dialog() -> void:
 	_npc_dialog_list.add_theme_constant_override("separation", 6)
 	scroll.add_child(_npc_dialog_list)
 
+	_smith_detail_label = _make_label("", 16, C_TEXT)
+	_smith_detail_label.name = "SmithDetailLabel"
+	_smith_detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_smith_detail_label.visible = false
+	content.add_child(_smith_detail_label)
+
+	_smith_enhance_button = _make_dark_button("SmithEnhanceButton", "강화하기", 21, Vector2(0.0, 52.0))
+	_smith_enhance_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_smith_enhance_button.visible = false
+	_smith_enhance_button.pressed.connect(_on_smith_enhance_pressed)
+	_enable_touch_fallback(_smith_enhance_button, _on_smith_enhance_pressed)
+	content.add_child(_smith_enhance_button)
+
 	_npc_dialog_status = _make_label("", 17, Color(0.58, 0.92, 0.7, 1.0))
 	_npc_dialog_status.name = "NpcDialogStatus"
 	_npc_dialog_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2782,40 +2857,89 @@ func _open_npc_dialog(kind: String) -> void:
 		return
 	_npc_dialog_kind = kind
 	_npc_dialog_status.text = ""
+	_smith_selected = {}
+	if _smith_detail_label != null:
+		_smith_detail_label.visible = false
+		_smith_detail_label.text = ""
+	if _smith_enhance_button != null:
+		_smith_enhance_button.visible = false
+		_smith_enhance_button.disabled = true
 	_clear_container(_npc_dialog_list)
 	var scroll := _npc_dialog.find_child("NpcDialogScroll", true, false) as ScrollContainer
+	var character: Dictionary = GameSession.active_character()
+	var player_level: int = int(character.get("level", 1))
 
 	match kind:
 		"shop":
 			_npc_dialog_title.text = "🏪 잡화상인"
-			_npc_dialog_body.text = "어서 오세요, 모험가님!\n사냥에 필요한 물약과 초보 장비를 팝니다."
-			for item_id in SHOP_ITEM_IDS:
-				var info: Dictionary = GameSession.item_info(str(item_id))
+			_npc_dialog_body.text = "어서 오세요, 모험가님!\n사냥에 필요한 물약과 기본 장비(Lv.1~5)를 팝니다.\nLv.10 이상 장비는 사냥터 몬스터·네임드 드랍에서만 얻을 수 있어요!"
+			var last_req: int = -1
+			for item_id in GameSession.SHOP_ITEM_IDS:
+				var item_id_text: String = str(item_id)
+				var info: Dictionary = GameSession.item_info(item_id_text)
 				var price: int = int(info.get("price", 0))
-				var button := _make_dark_button(
-					"ShopBuyButton_" + str(item_id),
-					"%s — %s G  ·  %s" % [str(info.get("name", item_id)), _format_gold(price), str(info.get("desc", ""))],
-					19,
-					Vector2(0.0, 52.0)
-				)
+				var is_equip: bool = not GameSession.is_stackable(item_id_text)
+				var req: int = GameSession.item_req_level(item_id_text) if is_equip else 0
+				if is_equip and req != last_req:
+					last_req = req
+					var section := _make_label("── Lv.%d 기본 장비 ──" % req, 15, Color(0.98, 0.82, 0.45, 1.0))
+					section.name = "ShopSection_%d" % req
+					_npc_dialog_list.add_child(section)
+				var text: String = "%s — %s G  ·  %s" % [str(info.get("name", item_id)), _format_gold(price), str(info.get("desc", ""))]
+				if is_equip:
+					text += "  ·  요구 레벨 Lv.%d" % req
+				var button := _make_dark_button("ShopBuyButton_" + item_id_text, text, 17, Vector2(0.0, 50.0))
 				button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-				button.pressed.connect(_on_shop_buy_pressed.bind(str(item_id)))
+				if is_equip:
+					if player_level < req:
+						button.add_theme_color_override("font_color", Color(1.0, 0.42, 0.42, 1.0))
+						button.add_theme_color_override("font_hover_color", Color(1.0, 0.5, 0.5, 1.0))
+						button.add_theme_color_override("font_pressed_color", Color(1.0, 0.42, 0.42, 1.0))
+					else:
+						var shop_color: Color = GameSession.item_grade_color(item_id_text, true)
+						button.add_theme_color_override("font_color", shop_color)
+						button.add_theme_color_override("font_hover_color", shop_color)
+						button.add_theme_color_override("font_pressed_color", shop_color)
+				button.pressed.connect(_on_shop_buy_pressed.bind(item_id_text))
 				_npc_dialog_list.add_child(button)
+			# --- 가방 아이템 팔기 (구매가의 50%) ---
+			var sell_header := _make_label("── 🎒 가방 아이템 팔기 (구매가의 50%) ──", 16, Color(0.7, 0.9, 1.0, 1.0))
+			sell_header.name = "ShopSellHeader"
+			_npc_dialog_list.add_child(sell_header)
+			var inventory: Array = GameSession.active_inventory()
+			if inventory.is_empty():
+				var empty_label := _make_label("가방이 비어 있습니다.", 15, C_TEXT_DIM)
+				_npc_dialog_list.add_child(empty_label)
+			for entry in inventory:
+				if typeof(entry) != TYPE_DICTIONARY or entry.is_empty():
+					continue
+				var uid: int = int(entry.get("uid", 0))
+				var eid: String = str(entry.get("id", ""))
+				var sell_price: int = GameSession.sell_price(eid)
+				var count_text: String = ""
+				if GameSession.is_stackable(eid):
+					count_text = "  ·  보유 x%d" % int(entry.get("count", 1))
+				var sell_text: String = "%s — %s G%s" % [GameSession.item_short_name(entry), _format_gold(sell_price), count_text]
+				var sell_button := _make_dark_button("ShopSellButton_%d" % uid, sell_text, 17, Vector2(0.0, 46.0))
+				sell_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				sell_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+				if not GameSession.is_stackable(eid):
+					var sell_color: Color = GameSession.item_grade_color(eid, true)
+					sell_button.add_theme_color_override("font_color", sell_color)
+					sell_button.add_theme_color_override("font_hover_color", sell_color)
+					sell_button.add_theme_color_override("font_pressed_color", sell_color)
+				sell_button.pressed.connect(_on_shop_sell_pressed.bind(uid))
+				_npc_dialog_list.add_child(sell_button)
 			if scroll != null:
 				scroll.custom_minimum_size = Vector2(0.0, 330.0)
 		"smith":
-			_npc_dialog_title.text = "⚒ 대장장이"
-			var weapon = GameSession.active_equipment().get("weapon")
-			var weapon_name: String = "없음"
-			if typeof(weapon) == TYPE_DICTIONARY and not weapon.is_empty():
-				weapon_name = GameSession.item_display_name(weapon)
-			_npc_dialog_body.text = "장비 강화 (미리보기 · 준비 중)\n\n· 무한 강화 — 상한 없이 도전!\n· 안전 강화: 무기 +6강 / 방어구 +4강까지 100%% 성공\n· 안전 구간 초과: +7강 30%% · +8강 15%% · +9강 이상 5%%\n  실패하면 장비가 파괴(증발)됩니다.\n\n현재 장착한 무기: %s\n강화 시스템은 곧 열립니다!" % weapon_name
+			_build_smith_dialog()
 			if scroll != null:
-				scroll.custom_minimum_size = Vector2(0.0, 0.0)
+				scroll.custom_minimum_size = Vector2(0.0, 240.0)
 		"exchange":
 			_npc_dialog_title.text = "💰 거래소 관리인"
-			_npc_dialog_body.text = "유저 거래소입니다. 지금은 개장 준비 중이에요.\n[미리보기 매물]\n· +3 강철 검 — 4,200 G\n· +5 민첩의 장화 — 3,800 G\n· 참나무 방패 — 300 G\n\n광장에서 다른 모험가를 터치하면 1:1 거래를 바로 할 수 있습니다!"
+			_npc_dialog_body.text = "유저 거래소입니다. 지금은 개장 준비 중이에요.\n[미리보기 매물]\n· 강철 검 — 900 G\n· 나무 방패 — 300 G\n· 가죽 화살통 — 300 G\n\n광장에서 다른 모험가를 터치하면 1:1 거래를 바로 할 수 있습니다!"
 			if scroll != null:
 				scroll.custom_minimum_size = Vector2(0.0, 0.0)
 		"portal":
@@ -2826,6 +2950,135 @@ func _open_npc_dialog(kind: String) -> void:
 			_npc_dialog_title.text = "NPC"
 			_npc_dialog_body.text = ""
 	_show_overlay(_npc_dialog)
+	if _npc_pending_status != "":
+		_npc_dialog_status.text = _npc_pending_status
+		_npc_dialog_status.add_theme_color_override("font_color", _npc_pending_status_color)
+		_npc_pending_status = ""
+
+
+## 대장장이 강화 목록 — 장착 장비 + 가방 장비. 누르면 성공 확률과 파괴 경고를 보여 주고 [강화하기]로 실행한다.
+func _build_smith_dialog() -> void:
+	_npc_dialog_title.text = "⚒ 대장장이"
+	_npc_dialog_body.text = "장비 강화 — 벼려서 더 강하게 만들어 드립니다!\n· 방어구(투구·갑옷·장갑·신발·벨트·보조·반지·목걸이)\n  +1~+4강 100% 안전 · +5강 30% · +6강 15% · +7강 이상 10% 고정\n· 무기\n  +1~+6강 100% 안전 · +7강 30% · +8강 15% · +9강 이상 10% 고정\n⚠ 안전 구간을 넘기면 실패 시 장비가 파괴(증발)됩니다!"
+	var equipment: Dictionary = GameSession.active_equipment()
+	for slot_key in GameSession.EQUIP_SLOTS:
+		var item = equipment.get(slot_key)
+		if typeof(item) == TYPE_DICTIONARY and not item.is_empty():
+			_add_smith_item_button("equip", slot_key, item)
+	for entry in GameSession.active_inventory():
+		if typeof(entry) != TYPE_DICTIONARY or entry.is_empty():
+			continue
+		if GameSession.is_equipment_item(str(entry.get("id", ""))):
+			_add_smith_item_button("bag", int(entry.get("uid", 0)), entry)
+	if _smith_detail_label != null:
+		_smith_detail_label.visible = true
+		_smith_detail_label.text = "강화할 장비를 선택하세요. (성공 확률과 파괴 경고가 표시됩니다)"
+		_smith_detail_label.add_theme_color_override("font_color", C_TEXT_DIM)
+	if _smith_enhance_button != null:
+		_smith_enhance_button.visible = true
+		_smith_enhance_button.disabled = true
+		_smith_enhance_button.text = "강화하기"
+
+
+func _add_smith_item_button(source: String, key, item: Dictionary) -> void:
+	var info: Dictionary = GameSession.enhancement_info(item)
+	var item_id: String = str(item.get("id", ""))
+	var base_name: String = GameSession.item_name(item_id)
+	var target_text: String = "+%d %s" % [int(info["target"]), base_name]
+	var rate_text: String = "성공률 %d%%" % int(info["percent"])
+	var warning_text: String = " · ⚠ 실패 시 증발" if bool(info["will_destroy"]) else " (안전)"
+	var label: String = "%s  →  %s  ·  %s%s" % [GameSession.item_short_name(item), target_text, rate_text, warning_text]
+	var button_name: String = "SmithItemButton_%s_%s" % [source, str(key)]
+	var button := _make_dark_button(button_name, label, 16, Vector2(0.0, 46.0))
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	if bool(info["will_destroy"]):
+		button.add_theme_color_override("font_color", Color(1.0, 0.6, 0.35, 1.0))
+		button.add_theme_color_override("font_hover_color", Color(1.0, 0.72, 0.48, 1.0))
+		button.add_theme_color_override("font_pressed_color", Color(1.0, 0.6, 0.35, 1.0))
+	else:
+		var col: Color = GameSession.item_grade_color(item_id, true)
+		button.add_theme_color_override("font_color", col)
+		button.add_theme_color_override("font_hover_color", col)
+		button.add_theme_color_override("font_pressed_color", col)
+	button.pressed.connect(_on_smith_item_pressed.bind(source, key))
+	_npc_dialog_list.add_child(button)
+
+
+func _on_smith_item_pressed(source: String, key) -> void:
+	_smith_selected = {"source": source, "key": key}
+	_refresh_smith_detail()
+
+
+func _smith_selected_item() -> Dictionary:
+	var source: String = str(_smith_selected.get("source", ""))
+	if source == "equip":
+		var slot_key: String = str(_smith_selected.get("key", ""))
+		var item = GameSession.active_equipment().get(slot_key)
+		if typeof(item) == TYPE_DICTIONARY and not item.is_empty():
+			return item
+	elif source == "bag":
+		var uid: int = int(_smith_selected.get("key", 0))
+		var idx: int = GameSession.find_item_index(GameSession.active_inventory(), uid)
+		if idx >= 0:
+			return GameSession.active_inventory()[idx]
+	return {}
+
+
+func _refresh_smith_detail() -> void:
+	var item: Dictionary = _smith_selected_item()
+	if item.is_empty():
+		_smith_selected = {}
+		if _smith_detail_label != null:
+			_smith_detail_label.text = "강화할 장비를 선택하세요. (성공 확률과 파괴 경고가 표시됩니다)"
+			_smith_detail_label.add_theme_color_override("font_color", C_TEXT_DIM)
+		if _smith_enhance_button != null:
+			_smith_enhance_button.disabled = true
+			_smith_enhance_button.text = "강화하기"
+		return
+	var info: Dictionary = GameSession.enhancement_info(item)
+	var base_name: String = GameSession.item_name(str(item.get("id", "")))
+	var lines: Array = []
+	lines.append("선택: %s → +%d %s" % [GameSession.item_short_name(item), int(info["target"]), base_name])
+	lines.append("성공 확률: %d%%" % int(info["percent"]))
+	if bool(info["will_destroy"]):
+		lines.append("⚠ 실패 시 장비가 파괴(증발)됩니다!")
+	else:
+		lines.append("안전 구간 — 성공 확률 100%, 실패해도 파괴되지 않습니다.")
+	if _smith_detail_label != null:
+		_smith_detail_label.text = "\n".join(lines)
+		_smith_detail_label.add_theme_color_override("font_color", Color(1.0, 0.62, 0.4, 1.0) if bool(info["will_destroy"]) else Color(0.55, 0.94, 0.7, 1.0))
+	if _smith_enhance_button != null:
+		_smith_enhance_button.disabled = false
+		_smith_enhance_button.text = "강화하기 (+%d → +%d)" % [int(info["level"]), int(info["target"])]
+
+
+func _on_smith_enhance_pressed() -> void:
+	if _smith_selected.is_empty():
+		return
+	var source: String = str(_smith_selected.get("source", ""))
+	var key = _smith_selected.get("key", "")
+	var result: Dictionary = GameSession.enhance_item(source, key)
+	if not bool(result.get("ok", false)):
+		_npc_dialog_status.text = str(result.get("error", "강화할 수 없습니다."))
+		_npc_dialog_status.add_theme_color_override("font_color", Color(1.0, 0.55, 0.55, 1.0))
+		return
+	var from_name: String = str(result.get("name", ""))
+	if bool(result.get("success", false)):
+		var ok_msg: String = "[대장장이] %s → %s 강화 성공! (성공률 %d%%)" % [from_name, str(result.get("new_name", "")), int(result.get("percent", 0))]
+		_append_chat(ok_msg)
+		_npc_pending_status = "✨ 강화 성공! %s → %s (성공률 %d%%)" % [from_name, str(result.get("new_name", "")), int(result.get("percent", 0))]
+		_npc_pending_status_color = Color(0.58, 0.92, 0.7, 1.0)
+	else:
+		var fail_msg: String = "[대장장이] %s 강화 실패... 장비가 증발했습니다. (성공률 %d%%)" % [from_name, int(result.get("percent", 0))]
+		_append_chat(fail_msg)
+		_npc_pending_status = "💥 강화 실패 — %s이(가) 증발했습니다. (성공률 %d%%)" % [from_name, int(result.get("percent", 0))]
+		_npc_pending_status_color = Color(1.0, 0.5, 0.5, 1.0)
+	_smith_selected = {}
+	_refresh_hud()
+	if _menu_modal != null and _menu_modal.visible:
+		_refresh_bag_modal()
+	_open_npc_dialog.call_deferred("smith")
 
 
 # ---------------------------------------------------------------------------
@@ -3092,6 +3345,21 @@ func _on_shop_buy_pressed(item_id: String) -> void:
 			_refresh_bag_modal()
 	else:
 		_npc_dialog_status.text = str(result.get("error", "구매할 수 없습니다."))
+		_npc_dialog_status.add_theme_color_override("font_color", Color(1.0, 0.55, 0.55, 1.0))
+
+
+func _on_shop_sell_pressed(uid: int) -> void:
+	var result: Dictionary = GameSession.sell_item(uid)
+	if bool(result.get("ok", false)):
+		var sold_name: String = str(result.get("name", ""))
+		var price_text: String = _format_gold(int(result.get("price", 0)))
+		_append_chat("[시스템] %s을(를) %s G에 팔았습니다." % [sold_name, price_text])
+		_refresh_hud()
+		_npc_pending_status = "판매 완료: %s (+%s G)" % [sold_name, price_text]
+		_npc_pending_status_color = Color(0.58, 0.92, 0.7, 1.0)
+		_open_npc_dialog.call_deferred("shop")
+	else:
+		_npc_dialog_status.text = str(result.get("error", "판매할 수 없습니다."))
 		_npc_dialog_status.add_theme_color_override("font_color", Color(1.0, 0.55, 0.55, 1.0))
 
 

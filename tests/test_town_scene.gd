@@ -317,8 +317,8 @@ func _run() -> void:
 	check(int(active.get("gold", 0)) == 5000, "Starter gold granted (5000 G)")
 	check((active.get("inventory", []) as Array).size() == 4, "Starter bag items granted (4 stacks)")
 	var equipment: Dictionary = active.get("equipment", {})
-	check(equipment.get("weapon") != null and str(equipment["weapon"].get("id", "")) == "starter_sword", "Starter weapon 견습생의 검 equipped")
-	check(equipment.get("top") != null and equipment.get("shoes") != null, "Starter armor (top/shoes) equipped")
+	check(equipment.get("weapon") != null and str(equipment["weapon"].get("id", "")) == "starter_sword", "Starter weapon 초보자의 검 equipped")
+	check(equipment.get("armor") != null and equipment.get("boots") != null, "Starter armor (armor/boots) equipped")
 
 	# =====================================================================
 	# 2) 마을 배경 · Camera2D · 플레이어 SD 스프라이트 레이어
@@ -912,7 +912,7 @@ func _run() -> void:
 	# =====================================================================
 	chat_edit.text = "안녕하세요!"
 	await _tap_control(chat_send_button)
-	check(chat_log.text.contains("[원규]: 안녕하세요!"), "Chat log shows [원규]: 안녕하세요!")
+	check(chat_log.text.replace("[lb]", "[").replace("[rb]", "]").contains("[원규]: 안녕하세요!"), "Chat log shows [원규]: 안녕하세요!")
 	check(chat_edit.text == "", "Chat input cleared after sending")
 	check(player.has_bubble() and player.bubble_text() == "안녕하세요!", "Player speech bubble shows the chat message (%s)" % player.bubble_text())
 	check(town.chat_history().has("[원규]: 안녕하세요!"), "Chat history recorded the message")
@@ -921,7 +921,7 @@ func _run() -> void:
 	chat_edit.text = "두 번째 메시지"
 	chat_edit.text_submitted.emit(chat_edit.text)
 	await _wait(2)
-	check(chat_log.text.contains("[원규]: 두 번째 메시지"), "Submitting the chat edit sends the message")
+	check(chat_log.text.replace("[lb]", "[").replace("[rb]", "]").contains("[원규]: 두 번째 메시지"), "Submitting the chat edit sends the message")
 	check(player.bubble_text() == "두 번째 메시지", "Speech bubble updates to the latest message")
 	chat_edit.release_focus()
 
@@ -947,16 +947,19 @@ func _run() -> void:
 		var slot_button: Button = _find(town, "EquipSlot%d" % i)
 		check(slot_button != null and slot_button.is_visible_in_tree(), "Equipment slot %d exists" % i)
 		equip_slots.append(slot_button)
-	check(equip_slots[0].text.contains("무기") and equip_slots[0].text.contains("견습생의 검"), "Weapon slot shows equipped 견습생의 검 (%s)" % equip_slots[0].text)
-	check(equip_slots[3].text.contains("상의") and equip_slots[3].text.contains("수련생 상의"), "Top slot shows equipped 수련생 상의")
-	check(equip_slots[6].text.contains("신발") and equip_slots[6].text.contains("가죽 신발"), "Shoes slot shows equipped 가죽 신발")
-	check(equip_slots[2].text.contains("—"), "Empty hat slot shows —")
+	check(equip_slots[0].text.contains("무기") and equip_slots[0].text.contains("초보자의 검"), "Weapon slot shows equipped 초보자의 검 (%s)" % equip_slots[0].text)
+	check(equip_slots[1].text.contains("방패") and equip_slots[1].text.contains("—"), "Warrior offhand slot shows 방패 (%s)" % equip_slots[1].text)
+	check(equip_slots[3].text.contains("갑옷") and equip_slots[3].text.contains("수련생 상의"), "Armor slot shows equipped 수련생 상의")
+	check(equip_slots[5].text.contains("신발") and equip_slots[5].text.contains("가죽 신발"), "Boots slot shows equipped 가죽 신발")
+	check(equip_slots[8].text.contains("벨트") and equip_slots[8].text.contains("—"), "Belt slot sits in the center column and shows 벨트 (%s)" % equip_slots[8].text)
+	check(equip_slots[2].text.contains("투구") and equip_slots[2].text.contains("—"), "Empty helmet slot shows 투구 and —")
+	check(equip_slots[6].text.contains("반지") and equip_slots[7].text.contains("목걸이"), "Ring and necklace slots exist with 반지 / 목걸이 labels")
 	# 장비 칸 아이콘
 	var weapon_icon: TextureRect = equip_slots[0].get_node_or_null("EquipIcon_weapon") as TextureRect
 	check(weapon_icon != null and weapon_icon.visible and weapon_icon.texture != null, "Weapon equip slot shows an item icon")
-	check(weapon_icon != null and weapon_icon.texture == ItemIcon.texture_for("starter_sword", 30), "Weapon equip slot icon matches 견습생의 검 icon texture")
-	var hat_icon: TextureRect = equip_slots[2].get_node_or_null("EquipIcon_hat") as TextureRect
-	check(hat_icon != null and not hat_icon.visible, "Empty hat slot hides its item icon")
+	check(weapon_icon != null and weapon_icon.texture == ItemIcon.texture_for("starter_sword", 30), "Weapon equip slot icon matches 초보자의 검 icon texture")
+	var helmet_icon: TextureRect = equip_slots[2].get_node_or_null("EquipIcon_helmet") as TextureRect
+	check(helmet_icon != null and not helmet_icon.visible, "Empty helmet slot hides its item icon")
 	var bag_portrait = _find(town, "BagPortrait")
 	check(bag_portrait != null and bag_portrait.base_sprite_name() == "base_warrior_male" and bag_portrait.hair_sprite_name() == "hair_m_shortcut", "Inventory modal center portrait layers the player's SD sprite")
 	var bag_gold_label: Label = _find(town, "BagGoldLabel")
@@ -1035,7 +1038,7 @@ func _run() -> void:
 	_check_tappable(glove_button, "BagItemButton (무쇠 장갑)")
 	await _tap_control(glove_button)
 	var eq_now: Dictionary = gs.active_equipment()
-	check(eq_now.get("glove") == null, "Tapping a bag item only selects it — does not equip immediately")
+	check(eq_now.get("gloves") == null, "Tapping a bag item only selects it — does not equip immediately")
 	check(gs.find_item_index(gs.active_inventory(), glove_uid) >= 0, "무쇠 장갑 stays in the bag until 장착하기 is pressed")
 	info_panel = _find(town, "BagItemInfoPanel")
 	check(info_panel != null and info_panel.visible, "Tapping a bag item opens the item info panel")
@@ -1048,15 +1051,18 @@ func _run() -> void:
 	var info_stats: Label = _find(town, "BagInfoStatsLabel")
 	var info_qty: Label = _find(town, "BagInfoQtyLabel")
 	var info_desc: Label = _find(town, "BagInfoDescLabel")
+	var info_req: Label = _find(town, "BagInfoReqLabel")
 	var info_icon: TextureRect = _find(town, "BagInfoIcon")
 	var info_action: Button = _find(town, "BagInfoActionButton")
 	var info_close: Button = _find(town, "BagInfoCloseButton")
 	check(info_name != null and info_name.text == "무쇠 장갑", "Info panel shows item name 무쇠 장갑 (%s)" % (info_name.text if info_name != null else "<null>"))
+	check(info_name != null and info_name.get_theme_color("font_color") == gs.ITEM_GRADE_COLORS_LIGHT["normal"], "Shop/starter item name uses the default (normal) grade color")
 	check(info_tier != null and info_tier.text.contains("일반"), "Info panel shows tier 일반 (%s)" % (info_tier.text if info_tier != null else "<null>"))
 	check(info_type != null and info_type.text.contains("장갑"), "Info panel shows slot type 장갑 (%s)" % (info_type.text if info_type != null else "<null>"))
+	check(info_req != null and info_req.visible and info_req.text == "요구 레벨: Lv.1", "Info panel shows 요구 레벨: Lv.1 (%s)" % (info_req.text if info_req != null else "<null>"))
 	check(info_stats != null and info_stats.text.contains("방어 +2"), "Info panel shows effect 방어 +2 (%s)" % (info_stats.text if info_stats != null else "<null>"))
 	check(info_qty == null or not info_qty.visible, "Info panel hides quantity line for equipment")
-	check(info_desc != null and info_desc.text.contains("무쇠"), "Info panel shows item description (%s)" % (info_desc.text if info_desc != null else "<null>"))
+	check(info_desc != null and info_desc.text.contains("손을 감싸는"), "Info panel shows item description (%s)" % (info_desc.text if info_desc != null else "<null>"))
 	check(info_icon != null and info_icon.texture == ItemIcon.texture_for("iron_glove", 72), "Info panel shows the item icon")
 	check(info_action != null and info_action.text == "장착하기" and not info_action.disabled, "Info panel shows enabled [장착하기] action for equipment")
 	check(info_close != null and info_close.text == "닫기", "Info panel has [닫기] button")
@@ -1067,25 +1073,25 @@ func _run() -> void:
 	check(selected_slot_style != null and selected_slot_style.border_width_left == 4, "Selected bag slot is highlighted with a thick gold border")
 	await _tap_control(info_action)
 	eq_now = gs.active_equipment()
-	check(eq_now.get("glove") != null and str(eq_now["glove"].get("id", "")) == "iron_glove", "Pressing [장착하기] equips 무쇠 장갑 to the glove slot")
+	check(eq_now.get("gloves") != null and str(eq_now["gloves"].get("id", "")) == "iron_glove", "Pressing [장착하기] equips 무쇠 장갑 to the gloves slot")
 	check(gs.find_item_index(gs.active_inventory(), glove_uid) < 0, "Equipped 무쇠 장갑 left the bag")
-	check(equip_slots[5].text.contains("무쇠 장갑"), "Glove slot now shows 무쇠 장갑")
-	var glove_equip_icon: TextureRect = equip_slots[5].get_node_or_null("EquipIcon_glove") as TextureRect
+	check(equip_slots[4].text.contains("무쇠 장갑"), "Gloves slot now shows 무쇠 장갑")
+	var glove_equip_icon: TextureRect = equip_slots[4].get_node_or_null("EquipIcon_gloves") as TextureRect
 	check(glove_equip_icon != null and glove_equip_icon.visible and glove_equip_icon.texture == ItemIcon.texture_for("iron_glove", 30), "Glove equip slot now shows the gauntlet icon")
 	check(not info_panel.visible, "Info panel closes after equipping")
 
 	# 착용 칸 터치 → 정보 패널 + [장착 해제]
-	await _tap_control(equip_slots[5])
+	await _tap_control(equip_slots[4])
 	check(info_panel.visible, "Tapping an equipped slot opens its info panel instead of unequipping immediately")
 	eq_now = gs.active_equipment()
-	check(eq_now.get("glove") != null, "Equipped item stays equipped while inspecting")
+	check(eq_now.get("gloves") != null, "Equipped item stays equipped while inspecting")
 	info_action = _find(town, "BagInfoActionButton")
 	check(info_action.text == "장착 해제" and not info_action.disabled, "Equipped item info panel offers [장착 해제]")
-	var selected_eq_style: StyleBoxFlat = equip_slots[5].get_theme_stylebox("normal") as StyleBoxFlat
+	var selected_eq_style: StyleBoxFlat = equip_slots[4].get_theme_stylebox("normal") as StyleBoxFlat
 	check(selected_eq_style != null and selected_eq_style.border_width_left == 3, "Selected equipped slot is highlighted")
 	await _tap_control(info_action)
 	eq_now = gs.active_equipment()
-	check(eq_now.get("glove") == null, "Pressing [장착 해제] unequips the glove back to the bag")
+	check(eq_now.get("gloves") == null, "Pressing [장착 해제] unequips the glove back to the bag")
 	check(gs.find_item_index(gs.active_inventory(), glove_uid) >= 0, "Unequipped 무쇠 장갑 returns to the bag with the same uid")
 	check(not info_panel.visible, "Info panel closes after unequipping")
 
@@ -1164,6 +1170,53 @@ func _run() -> void:
 	var hp_badge: Label = _find(town, "BagItemCount_%d" % hp_uid)
 	check(hp_badge != null and hp_badge.text == "x6", "체력 물약 slot shows updated x6 badge after stacking (%s)" % (hp_badge.text if hp_badge != null else "<null>"))
 
+	# =====================================================================
+	# 8-b) v13 9칸 장비 — 등급 이름 색(상점 normal 흰색 · 드랍 uncommon 초록) · 요구 레벨 · 직업 제한 UI
+	# =====================================================================
+	check(gs.grant_item("knight_longsword", 1), "grant knight_longsword (Lv.10 uncommon drop weapon)")
+	var grade_uid: int = -1
+	for item in gs.active_inventory():
+		if str(item.get("id", "")) == "knight_longsword":
+			grade_uid = int(item.get("uid", -1))
+	town._refresh_bag_modal()
+	await _wait(2)
+	var g_iid: String = "knight_longsword"
+	var g_grade: String = "uncommon"
+	var g_btn: Button = _find(town, "BagItemButton_%d" % grade_uid)
+	var g_lbl: Label = g_btn.find_child("BagItemName_%d" % grade_uid, true, false) as Label if g_btn != null else null
+	check(g_lbl != null and g_lbl.text == gs.item_name(g_iid) and g_lbl.get_theme_color("font_color") == gs.ITEM_GRADE_COLORS_LIGHT[g_grade], "Bag name for %s uses the %s grade color" % [g_iid, g_grade])
+	await _tap_control(_find(town, "BagItemButton_%d" % grade_uid))
+	info_name = _find(town, "BagInfoNameLabel")
+	info_tier = _find(town, "BagInfoTierLabel")
+	info_type = _find(town, "BagInfoTypeLabel")
+	info_req = _find(town, "BagInfoReqLabel")
+	var info_status_req: Label = _find(town, "BagInfoStatusLabel")
+	info_action = _find(town, "BagInfoActionButton")
+	check(info_name.get_theme_color("font_color") == gs.ITEM_GRADE_COLORS_LIGHT["uncommon"], "Info panel name uses uncommon green for drop gear")
+	check(info_tier.text == "등급 · 고급" and info_tier.get_theme_color("font_color") == ItemIcon.tier_style("고급")["label"], "Info panel shows 등급 · 고급 in green tier color (%s)" % info_tier.text)
+	check(info_type.text.contains("무기") and info_type.text.contains("워리어 전용"), "Info panel shows slot + class restriction (%s)" % info_type.text)
+	check(info_req.text == "요구 레벨: Lv.10", "Info panel shows 요구 레벨: Lv.10 (%s)" % info_req.text)
+	check(info_req.get_theme_color("font_color") == Color(0.78, 0.12, 0.18, 1.0), "Below-level 요구 레벨 label is highlighted red")
+	check(info_action.disabled and info_status_req.text.contains("Lv.10 이상 착용 가능합니다."), "Equipping below req_level is blocked with a clear message (%s)" % info_status_req.text)
+	check(info_stats.text.contains("공격 +18") and info_stats.text.contains("공격 범위 15~21"), "Info panel shows all stat bonuses and min-max range of the drop weapon (%s)" % info_stats.text)
+	await _tap_control(_find(town, "BagInfoCloseButton"))
+	gs.remove_item_by_uid(gs.active_inventory(), grade_uid)
+	# 장신구 화염저항 — 루비 반지 정보 패널에 '화염저항 +6' 표시
+	check(gs.grant_item("ruby_ring", 1), "grant ruby_ring (fire_res +6)")
+	var ring_uid: int = -1
+	for item in gs.active_inventory():
+		if str(item.get("id", "")) == "ruby_ring":
+			ring_uid = int(item.get("uid", -1))
+	town._refresh_bag_modal()
+	await _wait(2)
+	await _tap_control(_find(town, "BagItemButton_%d" % ring_uid))
+	info_stats = _find(town, "BagInfoStatsLabel")
+	check(info_stats != null and info_stats.text.contains("화염저항 +6"), "Accessory info panel shows 화염저항 +6 (%s)" % (info_stats.text if info_stats != null else "<null>"))
+	await _tap_control(_find(town, "BagInfoCloseButton"))
+	gs.remove_item_by_uid(gs.active_inventory(), ring_uid)
+	town._refresh_bag_modal()
+	await _wait(2)
+
 	# 캐시 가방 확장 자리 — 최대 64칸, 탭하면 안내
 	var expand_button: Button = _find(town, "BagExpandButton")
 	check(expand_button != null and expand_button.visible and expand_button.text.contains("+8칸 확장"), "BagExpandButton labels +8칸 확장 (%s)" % (expand_button.text if expand_button != null else "<null>"))
@@ -1211,12 +1264,14 @@ func _run() -> void:
 		var stat_label: Label = _find(town, "StatValue_" + str(pair[0]))
 		check(stat_label != null and stat_label.text == str(pair[1]), "Stats tab shows %s = %s" % [str(pair[0]), str(pair[1])])
 	var stats_grid: GridContainer = _find(town, "StatsGrid")
-	check(stats_grid != null and stats_grid.get_child_count() == 6, "Stats tab lists all 6 stats (힘·체력·지능·민첩·마나·행운)")
+	check(stats_grid != null and stats_grid.get_child_count() == 7, "Stats tab lists all 6 stats + 화염저항 (7 cells, got %d)" % (stats_grid.get_child_count() if stats_grid != null else -1))
 	var stats_texts: Array = []
 	for cell in stats_grid.get_children():
 		stats_texts.append(cell.get_child(0).text)
 	var stats_joined: String = " | ".join(stats_texts)
-	check(stats_joined.contains("힘") and stats_joined.contains("체력") and stats_joined.contains("지능") and stats_joined.contains("민첩") and stats_joined.contains("마나") and stats_joined.contains("행운"), "Stats tab labels 힘·체력·지능·민첩·마나·행운")
+	check(stats_joined.contains("힘") and stats_joined.contains("체력") and stats_joined.contains("지능") and stats_joined.contains("민첩") and stats_joined.contains("마나") and stats_joined.contains("행운") and stats_joined.contains("화염저항"), "Stats tab labels 힘·체력·지능·민첩·마나·행운 + 화염저항")
+	var fire_res_label: Label = _find(town, "StatValue_fire_res")
+	check(fire_res_label != null and fire_res_label.text == str(gs.character_fire_resistance()), "Stats tab shows 화염저항 = %d" % gs.character_fire_resistance())
 	var stats_header: Label = _find(town, "StatsHeaderLabel")
 	check(stats_header != null and stats_header.text.contains("원규") and stats_header.text.contains("Lv.1"), "Stats tab header shows nickname and Lv.1")
 	var stats_note: Label = _find(town, "StatsNoteLabel")
@@ -1628,12 +1683,95 @@ func _run() -> void:
 	check(potion_count == potion_count_before + 1, "Purchased 체력 물약 stacks by 1 (x%d → x%d)" % [potion_count_before, potion_count])
 	check(npc_status.text.contains("구매 완료"), "Shop status confirms the purchase (%s)" % npc_status.text)
 	check(gold_label.text.contains("4,920"), "HUD gold counter updates after purchase (%s)" % gold_label.text)
+	# 상점 = 소모품 + 상점 전용 기본 장비(Lv.1·Lv.5)만. 고급/희귀/유니크/전설 드랍 장비는 팔지 않는다.
+	var buy_starter: Button = _find(town, "ShopBuyButton_starter_sword")
+	var buy_steel: Button = _find(town, "ShopBuyButton_steel_sword")
+	check(buy_starter != null and buy_starter.text.contains("초보자의 검") and buy_starter.text.contains("요구 레벨 Lv.1"), "Shop lists Lv.1 starter gear with 요구 레벨 Lv.1 (%s)" % (buy_starter.text if buy_starter != null else "<null>"))
+	check(buy_starter != null and buy_starter.get_theme_color("font_color") == gs.ITEM_GRADE_COLORS["normal"], "Shop starter gear name uses the default white/ivory normal color")
+	check(buy_steel != null and buy_steel.text.contains("강철 검") and buy_steel.text.contains("요구 레벨 Lv.5"), "Shop lists Lv.5 basic gear with 요구 레벨 Lv.5 (%s)" % (buy_steel.text if buy_steel != null else "<null>"))
+	check(buy_steel != null and buy_steel.get_theme_color("font_color") == Color(1.0, 0.42, 0.42, 1.0), "Shop gear above the player's level is highlighted red")
+	check(_find(town, "ShopBuyButton_knight_longsword") == null and _find(town, "ShopBuyButton_iron_helmet") == null and _find(town, "ShopBuyButton_ruby_ring") == null and _find(town, "ShopBuyButton_iron_kite_shield") == null, "Shop does NOT sell Lv.10 uncommon drop-exclusive equipment")
+	var shop_non_normal: bool = false
+	for shop_id in gs.SHOP_ITEM_IDS:
+		if gs.is_stackable(str(shop_id)):
+			continue
+		if gs.item_grade(str(shop_id)) != "normal" or gs.item_req_level(str(shop_id)) > 5:
+			shop_non_normal = true
+	check(not shop_non_normal, "Every equipment sold in the Town Shop is normal grade with req_level <= 5")
+	# 가방 아이템 팔기 (구매가의 50%) — 체력 물약 1개 판매 → +40 G
+	var sell_potion_btn: Button = _find(town, "ShopSellButton_%d" % hp_uid)
+	check(sell_potion_btn != null and sell_potion_btn.text.contains("체력 물약") and sell_potion_btn.text.contains("40"), "Shop sell list offers 체력 물약 for its 50%% value (%s)" % (sell_potion_btn.text if sell_potion_btn != null else "<null>"))
+	sell_potion_btn.pressed.emit()
+	await _wait(3)
+	check(gs.active_gold() == gold_before_shop - 80 + 40, "Selling 체력 물약 adds 40 G (gold=%d)" % gs.active_gold())
+	check(npc_status.text.contains("판매 완료"), "Shop status confirms the sale (%s)" % npc_status.text)
 	await _tap_control(npc_close)
 	check(not npc_dialog.visible, "NpcDialogCloseButton closes the dialog")
 
+	# 대장장이용 추가 장비 (강화 UI 검증)
+	check(gs.grant_item("steel_sword", 1), "grant steel_sword for blacksmith UI")
+	var smith_steel_uid: int = -1
+	var smith_cloth_uid: int = -1
+	for item in gs.active_inventory():
+		var s_iid: String = str(item.get("id", ""))
+		if s_iid == "steel_sword":
+			smith_steel_uid = int(item.get("uid", -1))
+		elif s_iid == "cloth_hat":
+			smith_cloth_uid = int(item.get("uid", -1))
+
 	await _tap_actor(town, npc_smith)
-	check(npc_dialog.visible and npc_title.text.contains("대장장이"), "Tapping 대장장이 opens the enhancement preview dialog")
+	check(npc_dialog.visible and npc_title.text.contains("대장장이"), "Tapping 대장장이 opens the enhancement dialog")
 	check(npc_body.text.contains("강화") and npc_body.text.contains("안전") and npc_body.text.contains("증발"), "대장장이 dialog previews the enhancement rules")
+	check(npc_body.text.contains("+1~+4강 100%") and npc_body.text.contains("+5강 30%") and npc_body.text.contains("+6강 15%") and npc_body.text.contains("+7강 이상 10%"), "대장장이 dialog shows exact armor enhancement rates (%s)" % npc_body.text)
+	check(npc_body.text.contains("+1~+6강 100%") and npc_body.text.contains("+7강 30%") and npc_body.text.contains("+8강 15%") and npc_body.text.contains("+9강 이상 10%"), "대장장이 dialog shows exact weapon enhancement rates (%s)" % npc_body.text)
+	var smith_weapon_btn: Button = _find(town, "SmithItemButton_equip_weapon")
+	var smith_detail: Label = _find(town, "SmithDetailLabel")
+	var smith_enhance_btn: Button = _find(town, "SmithEnhanceButton")
+	check(smith_weapon_btn != null and smith_weapon_btn.text.contains("초보자의 검") and smith_weapon_btn.text.contains("성공률 100%") and smith_weapon_btn.text.contains("(안전)"), "Smith list shows the equipped weapon with 100%% safe rate (%s)" % (smith_weapon_btn.text if smith_weapon_btn != null else "<null>"))
+	check(smith_detail != null and smith_detail.visible and smith_enhance_btn != null and smith_enhance_btn.disabled, "Smith detail/enhance button start disabled until an item is selected")
+	var attack_before_smith: float = gs.character_attack_power(gs.active_character())
+	await _tap_control(smith_weapon_btn)
+	check(smith_detail.text.contains("성공 확률: 100%") and smith_detail.text.contains("안전 구간"), "Selecting a safe target shows exact 100%% chance and no destruction warning (%s)" % smith_detail.text)
+	check(not smith_enhance_btn.disabled and smith_enhance_btn.text == "강화하기 (+0 → +1)", "Enhance button shows the target level (+0 → +1) (%s)" % smith_enhance_btn.text)
+	await _tap_control(smith_enhance_btn)
+	await _wait(3)
+	var weapon_after_smith = gs.active_equipment().get("weapon")
+	check(weapon_after_smith != null and int(weapon_after_smith.get("enhance", 0)) == 1, "Safe weapon enhancement succeeds on the equipped weapon (+1)")
+	check(npc_status.text.contains("강화 성공") and npc_status.text.contains("100%"), "Smith status confirms the success with the rate (%s)" % npc_status.text)
+	check(is_equal_approx(gs.character_attack_power(gs.active_character()), attack_before_smith - 4.0 + gs.item_effective_value(weapon_after_smith, "atk")), "Weapon +1 applies TWOM +11%% scaling (4 → %.1f) (%.1f → %.1f)" % [gs.item_effective_value(weapon_after_smith, "atk"), attack_before_smith, gs.character_attack_power(gs.active_character())])
+	var smith_weapon_btn2: Button = _find(town, "SmithItemButton_equip_weapon")
+	check(smith_weapon_btn2 != null and smith_weapon_btn2.text.contains("+1 초보자의 검") and smith_weapon_btn2.text.contains("성공률 100%"), "Smith list reflects the enhanced name +1 초보자의 검 (%s)" % (smith_weapon_btn2.text if smith_weapon_btn2 != null else "<null>"))
+	# 위험 구간 — 무기 +6 → +7 (30% · 실패 시 증발) 경고 표시 후 실패 시 파괴
+	for item in gs.active_inventory():
+		if int(item.get("uid", 0)) == smith_steel_uid:
+			item["enhance"] = 6
+	town._open_npc_dialog("smith")
+	await _wait(2)
+	var smith_steel_btn: Button = _find(town, "SmithItemButton_bag_%d" % smith_steel_uid)
+	check(smith_steel_btn != null and smith_steel_btn.text.contains("성공률 30%") and smith_steel_btn.text.contains("실패 시 증발"), "Smith list warns weapon +6 → +7 has 30%% chance and destroys on failure (%s)" % (smith_steel_btn.text if smith_steel_btn != null else "<null>"))
+	smith_steel_btn.pressed.emit()
+	await _wait(1)
+	smith_detail = _find(town, "SmithDetailLabel")
+	smith_enhance_btn = _find(town, "SmithEnhanceButton")
+	check(smith_detail.text.contains("성공 확률: 30%") and smith_detail.text.contains("⚠ 실패 시 장비가 파괴(증발)됩니다!"), "Smith detail shows exact 30%% chance and destruction warning before enhancing (%s)" % smith_detail.text)
+	check(smith_enhance_btn.text.contains("+6 → +7"), "Enhance button shows +6 → +7 for the risky target (%s)" % smith_enhance_btn.text)
+	gs.set_enhance_roll_override(0.99)
+	smith_enhance_btn.pressed.emit()
+	await _wait(3)
+	check(gs.find_item_index(gs.active_inventory(), smith_steel_uid) < 0, "Failed +7 weapon enhancement evaporates the steel_sword")
+	check(npc_status.text.contains("증발") and npc_status.text.contains("강화 실패"), "Smith status reports the evaporated weapon (%s)" % npc_status.text)
+	gs.set_enhance_roll_override(-1.0)
+	# 방어구 +4 → +5 (30%) 위험 경고 확인
+	for item in gs.active_inventory():
+		if int(item.get("uid", 0)) == smith_cloth_uid:
+			item["enhance"] = 4
+	town._open_npc_dialog("smith")
+	await _wait(2)
+	var smith_cloth_btn: Button = _find(town, "SmithItemButton_bag_%d" % smith_cloth_uid)
+	check(smith_cloth_btn != null and smith_cloth_btn.text.contains("성공률 30%") and smith_cloth_btn.text.contains("실패 시 증발"), "Smith list warns armor +4 → +5 has 30%% chance and destroys on failure (%s)" % (smith_cloth_btn.text if smith_cloth_btn != null else "<null>"))
+	for item in gs.active_inventory():
+		if int(item.get("uid", 0)) == smith_cloth_uid:
+			item["enhance"] = 0
 	await _tap_control(npc_close)
 	check(not npc_dialog.visible, "Closing 대장장이 dialog")
 
@@ -1722,7 +1860,7 @@ func _run() -> void:
 	check(confirm_button.disabled, "거래 확정(Confirm) disabled before lock")
 	check(lock_button.disabled, "잠금(Lock) disabled while my offer is empty")
 	check(partner_gold_label.text.contains("800"), "Partner offer shows 800 G (%s)" % partner_gold_label.text)
-	check(partner_items_label.text.contains("+3 강철 검"), "Partner offer shows +3 강철 검 (%s)" % partner_items_label.text)
+	check(partner_items_label.text.contains("강철 검"), "Partner offer shows 강철 검 (%s)" % partner_items_label.text)
 	check(my_gold_label.text.contains("0 G") and my_items_label.text.contains("없음"), "My offer starts empty")
 
 	# 잘못된 골드 입력 → 안내 메시지
@@ -1769,7 +1907,7 @@ func _run() -> void:
 	for item in partner_inventory_before:
 		if str(item.get("id", "")) == "steel_sword":
 			steel_uid = int(item.get("uid", -1))
-	check(steel_uid > 0, "Partner holds +3 강철 검 before trade")
+	check(steel_uid > 0, "Partner holds 강철 검 before trade")
 
 	await _tap_control(confirm_button)
 	check(not trade_modal.visible, "Trade modal closes after 거래 확정(Confirm)")
@@ -1778,10 +1916,10 @@ func _run() -> void:
 	check(gs.active_gold() == my_gold_before - 1000 + 800, "My gold updated by trade: -1000 +800 (before=%d after=%d)" % [my_gold_before, gs.active_gold()])
 	check(int(gs.partner_state("온라인민수").get("gold", 0)) == partner_gold_before + 1000 - 800, "Partner gold updated by trade: +1000 -800 (before=%d after=%d)" % [partner_gold_before, int(gs.partner_state("온라인민수").get("gold", 0))])
 	check(gs.find_item_index(gs.active_inventory(), glove_uid_2) < 0, "Offered 무쇠 장갑 left my bag")
-	check(gs.find_item_index(gs.active_inventory(), steel_uid) >= 0, "Received +3 강철 검 entered my bag")
+	check(gs.find_item_index(gs.active_inventory(), steel_uid) >= 0, "Received 강철 검 entered my bag")
 	var partner_after: Dictionary = gs.partner_state("온라인민수")
 	check(gs.find_item_index(partner_after.get("inventory", []), glove_uid_2) >= 0, "Partner received 무쇠 장갑")
-	check(gs.find_item_index(partner_after.get("inventory", []), steel_uid) < 0, "Partner's +3 강철 검 left their bag")
+	check(gs.find_item_index(partner_after.get("inventory", []), steel_uid) < 0, "Partner's 강철 검 left their bag")
 	var expected_gold_text: String = "%s G" % town._format_gold(gs.active_gold())
 	check(gold_label.text.contains(expected_gold_text), "HUD gold counter reflects trade result (%s vs %s)" % [gold_label.text, expected_gold_text])
 	check(chat_log.text.contains("1:1 거래 완료") and chat_log.text.contains("온라인민수"), "Chat log records the completed 1:1 trade")
@@ -1792,7 +1930,7 @@ func _run() -> void:
 	await _tap_control(_find(town, "MenuTab_bag"))
 	check(menu_modal.visible and bag_tab.is_visible_in_tree(), "Menu bag tab reopens after trade")
 	var bag_joined_after: String = _bag_grid_texts(bag_items_grid)
-	check(bag_joined_after.contains("+3 강철 검"), "Bag tab shows the received +3 강철 검")
+	check(bag_joined_after.contains("강철 검"), "Bag tab shows the received 강철 검")
 	check(_find(town, "BagItemButton_%d" % glove_uid_2) == null, "Bag modal no longer has the traded 무쇠 장갑 slot (uid %d)" % glove_uid_2)
 	var glove_slots_after: int = 0
 	for child in bag_items_grid.get_children():
@@ -1803,12 +1941,12 @@ func _run() -> void:
 	for child in bag_items_grid.get_children():
 		if child is Button and child.has_meta("item_id") and str(child.get_meta("item_id")) == "steel_sword":
 			steel_slot_btn = child
-	check(steel_slot_btn != null, "Received +3 강철 검 has its own bag slot")
-	check(steel_slot_btn != null and steel_slot_btn.find_child("BagItemCount_%d" % int(steel_slot_btn.get_meta("uid")), true, false) == null, "+3 강철 검 equipment slot has no quantity badge")
+	check(steel_slot_btn != null, "Received 강철 검 has its own bag slot")
+	check(steel_slot_btn != null and steel_slot_btn.find_child("BagItemCount_%d" % int(steel_slot_btn.get_meta("uid")), true, false) == null, "강철 검 equipment slot has no quantity badge")
 	var steel_enhance: Label = null
 	if steel_slot_btn != null:
 		steel_enhance = steel_slot_btn.find_child("BagItemEnhance_%d" % int(steel_slot_btn.get_meta("uid")), true, false) as Label
-	check(steel_enhance != null and steel_enhance.text == "+3", "+3 강철 검 slot shows only its +3 enhancement badge (%s)" % (steel_enhance.text if steel_enhance != null else "<null>"))
+	check(steel_enhance == null, "Unenhanced 강철 검 slot shows no +N enhancement badge (%s)" % (steel_enhance.text if steel_enhance != null else "<null>"))
 	check((_find(town, "BagGoldLabel") as Label).text.contains(expected_gold_text), "Bag tab gold reflects the trade")
 	await _tap_control(menu_close_button)
 	check(not menu_modal.visible, "Menu modal closes again")
@@ -1945,7 +2083,7 @@ func _run() -> void:
 	check(str(pk_kill_result.get("status", "")) == "red" and int(pk_kill_result.get("until", 0)) == pk_fixed_now + 3600, "on_pk_kill() sets red status until now + 3600")
 	pk_town._refresh_hud()
 	check(pk_player.pk_status == "red" and pk_player.nameplate_title_color() == red_col, "Town nameplate turns bright red (1.0, 0.24, 0.24) after a PK kill")
-	check(pk_badge.visible and pk_label.text == "🔴 카오 -30% EXP (60:00)", "Town HUD shows 🔴 카오 -30% EXP (60:00) (%s)" % pk_label.text)
+	check(pk_badge.visible and pk_label.text == "🔴 카오 -30% EXP (60:00)", "Town HUD shows 🔴 카오 -30%% EXP (60:00) (%s)" % pk_label.text)
 	var char_badge_rect: Rect2 = (_find(pk_town, "CharacterBadge") as Control).get_global_rect()
 	var pk_badge_rect: Rect2 = pk_badge.get_global_rect()
 	check(pk_badge_rect.position.y >= char_badge_rect.end.y - 1.0 and pk_badge_rect.end.x <= VIEWPORT_SIZE.x and pk_badge_rect.end.y <= 220.0, "PK badge sits right below the town character badge inside the viewport (%s vs %s)" % [str(pk_badge_rect), str(char_badge_rect)])
@@ -1960,7 +2098,7 @@ func _run() -> void:
 	check(str(pk_death_result.get("status", "")) == "brown" and bool(pk_death_result.get("changed", false)) and int(pk_death_result.get("until", 0)) == death_now + 3600, "Dying while red in Town turns the nickname brown for 1 hour from the death moment")
 	pk_town._refresh_hud()
 	check(pk_player.pk_status == "brown" and pk_player.nameplate_title_color() == brown_col, "Town nameplate turns brown (0.65, 0.42, 0.22) after dying while red")
-	check(pk_badge.visible and pk_label.text == "🟤 사망 -50% EXP (60:00)", "Town HUD shows 🟤 사망 -50% EXP (60:00) (%s)" % pk_label.text)
+	check(pk_badge.visible and pk_label.text == "🟤 사망 -50% EXP (60:00)", "Town HUD shows 🟤 사망 -50%% EXP (60:00) (%s)" % pk_label.text)
 
 	# 1시간 만료 → 아이보리 복귀 · 배지 숨김
 	gs.set_pk_now_override(float(death_now + 3600))

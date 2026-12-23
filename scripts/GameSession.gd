@@ -85,17 +85,65 @@ const BASE_STATS := {
 ## ---------------------------------------------------------------------------
 ## 마을 광장 · 인벤토리(9칸 장비) · 1:1 거래
 ## ---------------------------------------------------------------------------
-const EQUIP_SLOTS := ["weapon", "offhand", "hat", "top", "bottom", "glove", "shoes", "belt", "cape"]
+## 9칸 장비 — 직업별 보조 칸(offhand) 라벨만 달라진다.
+## 전사: 무기·방패·투구·갑옷·장갑·신발·반지·목걸이·벨트
+## 궁수: 무기·화살통·투구·갑옷·장갑·신발·반지·목걸이·벨트
+## 법사: 무기·보주·투구·갑옷·장갑·신발·반지·목걸이·벨트
+const EQUIP_SLOTS := ["weapon", "offhand", "helmet", "armor", "gloves", "boots", "ring", "necklace", "belt"]
 const EQUIP_SLOT_LABELS := {
 	"weapon": "무기",
 	"offhand": "보조",
-	"hat": "모자",
-	"top": "상의",
-	"bottom": "하의",
-	"glove": "장갑",
-	"shoes": "신발",
+	"helmet": "투구",
+	"armor": "갑옷",
+	"gloves": "장갑",
+	"boots": "신발",
+	"ring": "반지",
+	"necklace": "목걸이",
 	"belt": "벨트",
-	"cape": "망토",
+}
+## 직업별 보조 칸 라벨 — 전사/노비스 방패 · 궁수 화살통 · 법사 보주.
+const OFFHAND_SLOT_LABELS := {"warrior": "방패", "novice": "방패", "ranger": "화살통", "mage": "보주"}
+## 공격력에 합산되는 장비 칸 — 무기 + 보조 + 장갑 + 벨트 + 반지.
+const ATTACK_BONUS_SLOTS := ["weapon", "offhand", "gloves", "belt", "ring"]
+## 방어력에 합산되는 장비 칸 — 투구·갑옷·장갑·신발·벨트·보조·반지·목걸이.
+const DEFENSE_BONUS_SLOTS := ["offhand", "helmet", "armor", "gloves", "boots", "belt", "necklace", "ring"]
+## 무기(검·활·지팡이)를 뺀 나머지 장비 칸 — 방어구 강화 성공률 표를 적용한다.
+const ARMOR_ENHANCE_SLOTS := ["offhand", "helmet", "armor", "gloves", "boots", "ring", "necklace", "belt"]
+## 장비 요구 레벨 단계 — 사용자 지정: 5 · 10 · 20 · 30 · 40 · 48 (시작 장비는 Lv.1).
+const EQUIP_REQ_LEVEL_TIERS := [5, 10, 20, 30, 40, 48]
+## 강화 성공률 — 사용자 지정 표.
+## 무기: +1~+6 100% · +7 30% · +8 15% · +9 이상 10% 고정.
+## 방어구(투구·갑옷·장갑·신발·벨트·보조·반지·목걸이): +1~+4 100% · +5 30% · +6 15% · +7 이상 10% 고정.
+const WEAPON_ENHANCE_SAFE_MAX := 6
+const ARMOR_ENHANCE_SAFE_MAX := 4
+const WEAPON_ENHANCE_RATES := {7: 0.30, 8: 0.15}
+const WEAPON_ENHANCE_HIGH_RATE := 0.10
+const ARMOR_ENHANCE_RATES := {5: 0.30, 6: 0.15}
+const ARMOR_ENHANCE_HIGH_RATE := 0.10
+## TWOM(아이모) 공식 강화 스케일링 — 사용자 제공.
+## · 무기(전사/궁수): 0~6강 +11%/강 · 7강+ +22%/강 (2배 성장) → +6 66% · +7 88% · +8 110% · +9 132% · +10 154%
+## · 무기(법사 지팡이): 요구 레벨(티어)별 1~6강 +14%~23%/강 · 7강+ 2배
+## · 방어구(무기를 제외한 모든 장비): 1~4강 +10%/강 · 5강+ +20%/강
+##   실효 스탯 = 기본값 × (1 + 강화 % / 100)
+const WEAPON_ENHANCE_PCT_PER_LEVEL := 11.0
+const WEAPON_ENHANCE_PCT_PER_LEVEL_HIGH := 22.0
+const ARMOR_ENHANCE_PCT_PER_LEVEL := 10.0
+const ARMOR_ENHANCE_PCT_PER_LEVEL_HIGH := 20.0
+const MAGE_STAFF_ENHANCE_PCT_BY_REQ := {1: 14.0, 5: 15.0, 10: 16.0, 20: 18.0, 30: 20.0, 40: 22.0, 48: 23.0}
+## 이전 저장(레거시) 부위 키 → 새 9칸 부위 키.
+const LEGACY_SLOT_MIGRATION := {
+	"hat": "helmet",
+	"top": "armor",
+	"bottom": "armor",
+	"glove": "gloves",
+	"shoes": "boots",
+	"cape": "necklace",
+	"ring1": "ring",
+	"ring2": "ring",
+}
+## 이전 아이템 ID → 새 아이템 ID (초보 망토 → 나무 목걸이).
+const LEGACY_ITEM_MIGRATION := {
+	"traveler_cape": "wood_necklace",
 }
 
 ## 아이템 종류(부위) 라벨 — 아이템 정보 패널 표시용.
@@ -103,15 +151,62 @@ const ITEM_SLOT_LABELS := {
 	"consumable": "소모품",
 	"weapon": "무기",
 	"offhand": "보조 장비",
-	"hat": "모자",
-	"top": "상의",
-	"bottom": "하의",
-	"glove": "장갑",
-	"shoes": "신발",
+	"helmet": "투구",
+	"armor": "갑옷",
+	"gloves": "장갑",
+	"boots": "신발",
+	"ring": "반지",
+	"necklace": "목걸이",
 	"belt": "벨트",
-	"cape": "망토",
 	"misc": "기타",
 }
+
+## 장비 등급(출처) — 이름 색: 상점·기본(흰색) · 몬스터 드랍(초록) · 희귀(파랑) · 유니크(보라) · 전설(검붉은색).
+const ITEM_GRADE_NORMAL := "normal"
+const ITEM_GRADE_UNCOMMON := "uncommon"
+const ITEM_GRADE_RARE := "rare"
+const ITEM_GRADE_UNIQUE := "unique"
+const ITEM_GRADE_LEGENDARY := "legendary"
+const ITEM_GRADE_ORDER := ["normal", "uncommon", "rare", "unique", "legendary"]
+const ITEM_GRADE_LABELS := {"normal": "일반", "uncommon": "고급", "rare": "희귀", "unique": "유니크", "legendary": "전설"}
+## 어두운 배경(상점 · 대장장이 · 채팅 드랍 로그) 위 장비 이름 색 — 사용자 지정.
+const ITEM_GRADE_COLORS := {
+	"normal": Color(0.95, 0.96, 0.98, 1.0),
+	"uncommon": Color(0.35, 0.92, 0.45, 1.0),
+	"rare": Color(0.35, 0.68, 1.0, 1.0),
+	"unique": Color(0.75, 0.40, 1.0, 1.0),
+	"legendary": Color(0.78, 0.12, 0.18, 1.0),
+}
+## 밝은 카드 배경(가방 · 장착 칸 · 정보 패널) 위에서 읽히는 같은 계열의 어두운 색.
+const ITEM_GRADE_COLORS_LIGHT := {
+	"normal": Color(0.12, 0.18, 0.34, 1.0),
+	"uncommon": Color(0.06, 0.52, 0.22, 1.0),
+	"rare": Color(0.08, 0.36, 0.84, 1.0),
+	"unique": Color(0.44, 0.14, 0.82, 1.0),
+	"legendary": Color(0.52, 0.05, 0.11, 1.0),
+}
+## 채팅 드랍 로그용 RichTextLabel 색상(html rgb).
+const ITEM_GRADE_BBCODE := {
+	"normal": "f2f4fb",
+	"uncommon": "59eb73",
+	"rare": "59adff",
+	"unique": "bf66ff",
+	"legendary": "c71f2e",
+}
+## 잡화상인 판매 목록 — 소모품 + 상점 전용 기본 장비(Lv.1 · Lv.5)만.
+## Lv.10 이상 · 고급/희귀/유니크 장비는 사냥터 몬스터 · 네임드 드랍 전용이다.
+const SHOP_ITEM_IDS := [
+	"potion_hp", "potion_mp",
+	# Lv.1 시작 장비
+	"starter_sword", "starter_bow", "starter_staff",
+	"oak_shield", "leather_quiver", "apprentice_orb",
+	"cloth_hat", "cloth_top", "iron_glove", "leather_shoes", "copper_ring", "wood_necklace", "leather_belt",
+	# Lv.5 기본 장비 (드랍 장비보다 성능이 낮은 도감용 장비)
+	"steel_sword", "hunter_bow", "oak_staff",
+	"sturdy_shield", "sturdy_quiver", "crystal_shard_orb",
+	"leather_cap", "leather_armor", "leather_gloves", "traveler_boots", "silver_ring", "bronze_necklace", "sturdy_belt",
+]
+## 최대 강화 실패 증발 안내 등 대장장이용 규칙 문자열은 Town.gd 와 GDD 참조.
 
 ## 가방 칸 수 — 기본 32칸(8×4), 캐시 상점 확장으로 최대 64칸까지 늘릴 수 있다.
 const DEFAULT_BAG_CAPACITY := 32
@@ -126,22 +221,64 @@ const STARTER_WEAPON := {
 }
 
 const ITEM_INFO := {
+
 	"potion_hp": {"name": "체력 물약", "slot": "consumable", "stackable": true, "tier": "일반", "desc": "HP 50 회복", "effect": {"hp": 50}, "flavor": "붉게 빚어낸 체력 회복 물약. 한 병 마시면 상처가 아물고 기력이 돌아온다.", "price": 80, "color": Color(0.86, 0.27, 0.3, 1)},
 	"potion_mp": {"name": "마력 물약", "slot": "consumable", "stackable": true, "tier": "일반", "desc": "MP 30 회복", "effect": {"mp": 30}, "flavor": "푸른빛이 감도는 마력 회복 물약. 마나를 채워 마법을 이어 쓸 수 있게 한다.", "price": 100, "color": Color(0.27, 0.5, 0.9, 1)},
-	"starter_sword": {"name": "견습생의 검", "slot": "weapon", "class": "warrior", "tier": "일반", "desc": "공격 +4", "flavor": "견습 모험가에게 지급되는 기본 검. 가볍고 단단해 손에 잘 맞는다.", "price": 350, "color": Color(0.8, 0.82, 0.88, 1)},
-	"starter_bow": {"name": "견습생의 활", "slot": "weapon", "class": "ranger", "tier": "일반", "desc": "공격 +3", "flavor": "유연한 나무로 만든 기본 활. 초보 궁수의 첫 사냥을 돕는다.", "price": 350, "color": Color(0.62, 0.45, 0.26, 1)},
-	"starter_staff": {"name": "견습생의 지팡이", "slot": "weapon", "class": "mage", "tier": "일반", "desc": "마공 +4", "flavor": "작은 수정구가 달린 기본 지팡이. 마나의 흐름을 느낄 수 있다.", "price": 350, "color": Color(0.72, 0.45, 0.85, 1)},
-	"iron_glove": {"name": "무쇠 장갑", "slot": "glove", "tier": "일반", "desc": "방어 +2", "flavor": "두꺼운 무쇠를 두른 장갑. 주먹을 감싸 단단하게 지켜 준다.", "price": 220, "color": Color(0.62, 0.65, 0.7, 1)},
-	"cloth_hat": {"name": "천 모자", "slot": "hat", "tier": "일반", "desc": "방어 +1", "flavor": "부드러운 천으로 만든 모자. 가볍지만 챙이 넓어 볕을 가려 준다.", "price": 250, "color": Color(0.85, 0.75, 0.5, 1)},
-	"cloth_top": {"name": "수련생 상의", "slot": "top", "tier": "일반", "desc": "방어 +2", "flavor": "수련생들에게 나눠 주는 소박한 상의. 움직이기 편하다.", "price": 180, "color": Color(0.82, 0.84, 0.9, 1)},
-	"leather_shoes": {"name": "가죽 신발", "slot": "shoes", "tier": "일반", "desc": "방어 +1", "flavor": "길쭉한 가죽 신발. 광장을 걸어 다니기 좋다.", "price": 120, "color": Color(0.5, 0.34, 0.2, 1)},
-	"leather_belt": {"name": "가죽 벨트", "slot": "belt", "tier": "일반", "desc": "방어 +1", "flavor": "허리에 두르는 가죽 벨트. 금속 버클이 포인트다.", "price": 150, "color": Color(0.55, 0.36, 0.2, 1)},
-	"traveler_cape": {"name": "초보 망토", "slot": "cape", "tier": "일반", "desc": "방어 +1", "flavor": "여행을 떠나는 초보 모험가의 푸른 망토.", "price": 200, "color": Color(0.3, 0.42, 0.7, 1)},
-	"oak_shield": {"name": "참나무 방패", "slot": "offhand", "class": "warrior", "tier": "일반", "desc": "방어 +3", "flavor": "두툼한 참나무판을 엮은 방패. 묵직하지만 믿음직스럽다.", "price": 300, "color": Color(0.6, 0.45, 0.25, 1)},
-	"leather_quiver": {"name": "가죽 화살통", "slot": "offhand", "class": "ranger", "tier": "일반", "desc": "명중 +2", "flavor": "화살을 꽂아 두는 가죽 화살통. 등에 메고 다닌다.", "price": 300, "color": Color(0.55, 0.38, 0.22, 1)},
-	"apprentice_orb": {"name": "견습 보주", "slot": "offhand", "class": "mage", "tier": "일반", "desc": "마공 +2", "flavor": "푸른빛이 맴도는 견습 보주. 손끝에서 마력을 모아 준다.", "price": 300, "color": Color(0.45, 0.7, 0.92, 1)},
-	"steel_sword": {"name": "+3 강철 검", "slot": "weapon", "class": "warrior", "tier": "일반", "desc": "공격 +22", "flavor": "대장장이가 벼려 낸 강철 검. 날카로운 푸른빛이 흐른다.", "price": 4200, "color": Color(0.78, 0.85, 0.95, 1)},
-	"sharp_boots": {"name": "+5 민첩의 장화", "slot": "shoes", "tier": "일반", "desc": "방어 +9 · 민첩 +3", "flavor": "가벼운 초록 장화. 발놀림이 빨라져 민첩함이 오른다.", "price": 3800, "color": Color(0.42, 0.55, 0.35, 1)},
+	# --- 9칸 장비 카탈로그 (Lv.1 · 5 · 10 · 20 · 30 · 40 · 48) ---
+	# 무기 — 전사(검)
+	"starter_sword": {"name": "초보자의 검", "slot": "weapon", "class": "warrior", "icon": "sword", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"atk": 4}, "desc": "공격 +4", "flavor": "초보 모험가에게 어울리는 소박한 장비. 묵직한 검날이 단단한 위용을 뽐낸다.", "price": 350, "color": Color(0.95, 0.96, 0.98, 1)},
+	"steel_sword": {"name": "강철 검", "slot": "weapon", "class": "warrior", "icon": "sword", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"atk": 10}, "desc": "공격 +10", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 묵직한 검날이 단단한 위용을 뽐낸다.", "price": 900, "color": Color(0.95, 0.96, 0.98, 1)},
+	"knight_longsword": {"name": "기사단의 장검", "slot": "weapon", "class": "warrior", "icon": "sword", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"atk": 18}, "desc": "공격 +18", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 묵직한 검날이 단단한 위용을 뽐낸다.", "price": 3000, "color": Color(0.35, 0.92, 0.45, 1)},
+	# 무기 — 궁수(활)
+	"starter_bow": {"name": "초보자의 활", "slot": "weapon", "class": "ranger", "icon": "bow", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"atk": 3}, "desc": "공격 +3", "flavor": "초보 모험가에게 어울리는 소박한 장비. 팽팽한 활시위가 날카로운 울림을 낸다.", "price": 350, "color": Color(0.95, 0.96, 0.98, 1)},
+	"hunter_bow": {"name": "사냥꾼의 활", "slot": "weapon", "class": "ranger", "icon": "bow", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"atk": 9}, "desc": "공격 +9", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 팽팽한 활시위가 날카로운 울림을 낸다.", "price": 900, "color": Color(0.95, 0.96, 0.98, 1)},
+	"wind_composite_bow": {"name": "바람의 컴포지트 보우", "slot": "weapon", "class": "ranger", "icon": "bow", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"atk": 17}, "desc": "공격 +17", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 팽팽한 활시위가 날카로운 울림을 낸다.", "price": 3000, "color": Color(0.35, 0.92, 0.45, 1)},
+	# 무기 — 법사(지팡이)
+	"starter_staff": {"name": "초보자의 지팡이", "slot": "weapon", "class": "mage", "icon": "staff", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"atk": 4}, "desc": "공격 +4", "flavor": "초보 모험가에게 어울리는 소박한 장비. 지팡이 끝의 수정이 은은한 마력을 머금고 있다.", "price": 350, "color": Color(0.95, 0.96, 0.98, 1)},
+	"oak_staff": {"name": "참나무 지팡이", "slot": "weapon", "class": "mage", "icon": "staff", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"atk": 10}, "desc": "공격 +10", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 지팡이 끝의 수정이 은은한 마력을 머금고 있다.", "price": 900, "color": Color(0.95, 0.96, 0.98, 1)},
+	"rune_staff": {"name": "룬 스태프", "slot": "weapon", "class": "mage", "icon": "staff", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"atk": 18}, "desc": "공격 +18", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 지팡이 끝의 수정이 은은한 마력을 머금고 있다.", "price": 3000, "color": Color(0.35, 0.92, 0.45, 1)},
+	# 보조 — 전사(방패)
+	"oak_shield": {"name": "나무 방패", "slot": "offhand", "class": "warrior", "icon": "shield", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"def": 3}, "desc": "방어 +3", "flavor": "초보 모험가에게 어울리는 소박한 장비. 두툼한 방패면이 든든하게 몸을 지켜 준다.", "price": 300, "color": Color(0.95, 0.96, 0.98, 1)},
+	"sturdy_shield": {"name": "단단한 방패", "slot": "offhand", "class": "warrior", "icon": "shield", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"def": 6, "hp": 10}, "desc": "방어 +6 · HP +10", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 두툼한 방패면이 든든하게 몸을 지켜 준다.", "price": 800, "color": Color(0.95, 0.96, 0.98, 1)},
+	"iron_kite_shield": {"name": "철제 카이트 실드", "slot": "offhand", "class": "warrior", "icon": "shield", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"def": 10, "hp": 20}, "desc": "방어 +10 · HP +20", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 두툼한 방패면이 든든하게 몸을 지켜 준다.", "price": 2600, "color": Color(0.35, 0.92, 0.45, 1)},
+	# 보조 — 궁수(화살통)
+	"leather_quiver": {"name": "가죽 화살통", "slot": "offhand", "class": "ranger", "icon": "quiver", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"atk": 2}, "desc": "공격 +2", "flavor": "초보 모험가에게 어울리는 소박한 장비. 가지런히 꽂힌 화살이 등 뒤에서 흔들린다.", "price": 300, "color": Color(0.95, 0.96, 0.98, 1)},
+	"sturdy_quiver": {"name": "튼튼한 화살통", "slot": "offhand", "class": "ranger", "icon": "quiver", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"atk": 5}, "desc": "공격 +5", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 가지런히 꽂힌 화살이 등 뒤에서 흔들린다.", "price": 800, "color": Color(0.95, 0.96, 0.98, 1)},
+	"feather_quiver": {"name": "깃털 화살통", "slot": "offhand", "class": "ranger", "icon": "quiver", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"atk": 8, "dex": 1}, "desc": "공격 +8 · 민첩 +1", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 가지런히 꽂힌 화살이 등 뒤에서 흔들린다.", "price": 2600, "color": Color(0.35, 0.92, 0.45, 1)},
+	# 보조 — 법사(보주)
+	"apprentice_orb": {"name": "유리 보주", "slot": "offhand", "class": "mage", "icon": "orb", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"atk": 2}, "desc": "공격 +2", "flavor": "초보 모험가에게 어울리는 소박한 장비. 둥근 보주 안에서 푸른 빛이 일렁인다.", "price": 300, "color": Color(0.95, 0.96, 0.98, 1)},
+	"crystal_shard_orb": {"name": "수정 조각 보주", "slot": "offhand", "class": "mage", "icon": "orb", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"atk": 5, "mp": 10}, "desc": "공격 +5 · MP +10", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 둥근 보주 안에서 푸른 빛이 일렁인다.", "price": 800, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mana_crystal_orb": {"name": "마력 수정 보주", "slot": "offhand", "class": "mage", "icon": "orb", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"atk": 8, "mp": 20}, "desc": "공격 +8 · MP +20", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 둥근 보주 안에서 푸른 빛이 일렁인다.", "price": 2600, "color": Color(0.35, 0.92, 0.45, 1)},
+	# helmet
+	"cloth_hat": {"name": "천 모자", "slot": "helmet", "icon": "helmet", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"def": 1}, "desc": "방어 +1", "flavor": "초보 모험가에게 어울리는 소박한 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 250, "color": Color(0.95, 0.96, 0.98, 1)},
+	"leather_cap": {"name": "가죽 모자", "slot": "helmet", "icon": "helmet", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"def": 3, "hp": 5}, "desc": "방어 +3 · HP +5", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 600, "color": Color(0.95, 0.96, 0.98, 1)},
+	"iron_helmet": {"name": "철제 투구", "slot": "helmet", "icon": "helmet", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"def": 5, "hp": 10}, "desc": "방어 +5 · HP +10", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 2000, "color": Color(0.35, 0.92, 0.45, 1)},
+	# armor
+	"cloth_top": {"name": "수련생 상의", "slot": "armor", "icon": "armor", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"def": 2}, "desc": "방어 +2", "flavor": "초보 모험가에게 어울리는 소박한 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 180, "color": Color(0.95, 0.96, 0.98, 1)},
+	"leather_armor": {"name": "가죽 갑옷", "slot": "armor", "icon": "armor", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"def": 5, "hp": 10}, "desc": "방어 +5 · HP +10", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 800, "color": Color(0.95, 0.96, 0.98, 1)},
+	"chain_armor": {"name": "사슬 갑옷", "slot": "armor", "icon": "armor", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"def": 8, "hp": 20}, "desc": "방어 +8 · HP +20", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 2600, "color": Color(0.35, 0.92, 0.45, 1)},
+	# gloves
+	"iron_glove": {"name": "무쇠 장갑", "slot": "gloves", "icon": "gloves", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"def": 2}, "desc": "방어 +2", "flavor": "초보 모험가에게 어울리는 소박한 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 220, "color": Color(0.95, 0.96, 0.98, 1)},
+	"leather_gloves": {"name": "가죽 장갑", "slot": "gloves", "icon": "gloves", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"atk": 1, "def": 3}, "desc": "공격 +1 · 방어 +3", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 600, "color": Color(0.95, 0.96, 0.98, 1)},
+	"steel_gauntlets": {"name": "강철 건틀릿", "slot": "gloves", "icon": "gloves", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"atk": 2, "def": 5}, "desc": "공격 +2 · 방어 +5", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 2000, "color": Color(0.35, 0.92, 0.45, 1)},
+	# boots
+	"leather_shoes": {"name": "가죽 신발", "slot": "boots", "icon": "boots", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"def": 1}, "desc": "방어 +1", "flavor": "초보 모험가에게 어울리는 소박한 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 120, "color": Color(0.95, 0.96, 0.98, 1)},
+	"traveler_boots": {"name": "여행자의 부츠", "slot": "boots", "icon": "boots", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"def": 2}, "desc": "방어 +2", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 500, "color": Color(0.95, 0.96, 0.98, 1)},
+	"light_battle_boots": {"name": "경량 전투화", "slot": "boots", "icon": "boots", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"def": 4, "dex": 1}, "desc": "방어 +4 · 민첩 +1", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 1800, "color": Color(0.35, 0.92, 0.45, 1)},
+	# ring
+	"copper_ring": {"name": "구리 반지", "slot": "ring", "icon": "ring", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"luk": 1, "fire_res": 3}, "desc": "행운 +1 · 화염저항 +3", "flavor": "초보 모험가에게 어울리는 소박한 장비. 손가락에 끼우면 은은한 기운이 돈다.", "price": 180, "color": Color(0.95, 0.96, 0.98, 1)},
+	"silver_ring": {"name": "은 반지", "slot": "ring", "icon": "ring", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"atk": 1, "luk": 1, "fire_res": 4}, "desc": "공격 +1 · 행운 +1 · 화염저항 +4", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 손가락에 끼우면 은은한 기운이 돈다.", "price": 500, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ruby_ring": {"name": "루비 반지", "slot": "ring", "icon": "ring", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"atk": 2, "luk": 2, "fire_res": 6}, "desc": "공격 +2 · 행운 +2 · 화염저항 +6", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 손가락에 끼우면 은은한 기운이 돈다.", "price": 1800, "color": Color(0.35, 0.92, 0.45, 1)},
+	# necklace
+	"wood_necklace": {"name": "나무 목걸이", "slot": "necklace", "icon": "necklace", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"fire_res": 3}, "desc": "화염저항 +3", "flavor": "초보 모험가에게 어울리는 소박한 장비. 가슴께에서 반짝이는 장신구다.", "price": 200, "color": Color(0.95, 0.96, 0.98, 1)},
+	"bronze_necklace": {"name": "청동 목걸이", "slot": "necklace", "icon": "necklace", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"def": 1, "hp": 10, "mp": 5, "fire_res": 4}, "desc": "방어 +1 · HP +10 · MP +5 · 화염저항 +4", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 가슴께에서 반짝이는 장신구다.", "price": 600, "color": Color(0.95, 0.96, 0.98, 1)},
+	"silver_pendant": {"name": "은빛 팬던트", "slot": "necklace", "icon": "necklace", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"def": 2, "hp": 20, "mp": 10, "fire_res": 8}, "desc": "방어 +2 · HP +20 · MP +10 · 화염저항 +8", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 가슴께에서 반짝이는 장신구다.", "price": 2000, "color": Color(0.35, 0.92, 0.45, 1)},
+	# belt
+	"leather_belt": {"name": "가죽 벨트", "slot": "belt", "icon": "belt", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"def": 1, "fire_res": 3}, "desc": "방어 +1 · 화염저항 +3", "flavor": "초보 모험가에게 어울리는 소박한 장비. 허리를 단단히 조여 주는 허리띠다.", "price": 150, "color": Color(0.95, 0.96, 0.98, 1)},
+	"sturdy_belt": {"name": "튼튼한 벨트", "slot": "belt", "icon": "belt", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"def": 2, "hp": 5, "fire_res": 4}, "desc": "방어 +2 · HP +5 · 화염저항 +4", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 허리를 단단히 조여 주는 허리띠다.", "price": 550, "color": Color(0.95, 0.96, 0.98, 1)},
+	"battle_belt": {"name": "전투 벨트", "slot": "belt", "icon": "belt", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"def": 3, "hp": 10, "fire_res": 6}, "desc": "방어 +3 · HP +10 · 화염저항 +6", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 허리를 단단히 조여 주는 허리띠다.", "price": 1900, "color": Color(0.35, 0.92, 0.45, 1)},
+	# --- 레거시 장비 (이전 세이브 호환) ---
+	"sharp_boots": {"name": "민첩의 장화", "slot": "boots", "icon": "boots", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"def": 9, "dex": 3}, "desc": "방어 +9 · 민첩 +3", "flavor": "가벼운 초록 장화. 발놀림이 빨라져 민첩함이 오른다.", "price": 3800, "color": Color(0.42, 0.55, 0.35, 1)},
 	# --- 슬라임 서식지 드랍 재료 ---
 	"slime_gel": {"name": "슬라임 젤리", "slot": "misc", "stackable": true, "tier": "일반", "desc": "재료 — 초록 슬라임에게서 얻는 말랑한 젤리", "flavor": "탱글탱글한 초록빛 젤리. 손에 쥐면 아직도 미끌거린다.", "price": 18, "color": Color(0.55, 0.86, 0.4, 1)},
 	"blue_gel": {"name": "푸른 슬라임 젤리", "slot": "misc", "stackable": true, "tier": "일반", "desc": "재료 — 뿔 슬라임에게서 얻는 단단한 젤리", "flavor": "푸른빛이 도는 쫄깃한 젤리. 뿔 슬라임의 기운이 엉겨 있다.", "price": 45, "color": Color(0.36, 0.66, 0.95, 1)},
@@ -166,8 +303,10 @@ const ITEM_INFO := {
 ## 레벨업에 필요한 경험치 — 〈아이모〉(TWOM) 2배속 페이싱 곡선 (엄격 증가).
 ## Lv.1→2 120 · Lv.2→3 200 · ... · Lv.11→12 3,200 · Lv.19→20 20,000 · Lv.27→28 75,000.
 ## 각 구간의 목표 처치 수(기준 몹):
-##   Lv.1→2 초록 슬라임 6마리 · Lv.2→5 초록/뿔 슬라임 8~15마리 · Lv.5→11 슬라임 20~34마리
-##   Lv.12→19 돼지 40~59마리 · Lv.20→27 멧돼지 69~110마리
+##   Lv.1→5 슬라임 서식지 (Lv.1~5): 초록/뿔/독/날개 슬라임 6~20마리
+##   Lv.5→10 돼지 서식지: 분홍/점박이/흙갑옷 돼지 19~25마리
+##   Lv.10→15 멧돼지 서식지: 멧돼지/엄니/철갑 멧돼지 26~48마리
+##   구역 레벨 5단계 진행: 슬라임 Lv.1~5 · 돼지 Lv.5~10 · 멧돼지 Lv.10~15 · 해골 Lv.15~20 · 도마뱀 Lv.20~25
 ## Lv.28 이상(미공개 구역)은 Lv.27 값에서 매 레벨 ×1.1 로 이어서 오른다.
 const EXP_CURVE := [
 	120, 200, 250, 320, 1000, 1350, 1500, 1900, 2300, 2800, 3200,
@@ -224,38 +363,38 @@ const FIELD_REGION_COUNT := 12
 const FIELD_REGIONS := [
 	{
 		"id": "slime", "chapter": 1, "icon": "🌿", "name": "슬라임 서식지", "tier": "초보자 사냥터",
-		"level_range": "Lv.1~11", "status": "open", "zone": 1,
+		"level_range": "Lv.1~5", "status": "open", "zone": 1,
 		"desc": "이끼 숲 입구 → 안개 습지대 → 지하 동굴 거대 연못",
 		"maps": ["슬라임 서식지 1", "슬라임 서식지 2", "슬라임 서식지 3"],
 	},
 	{
 		"id": "pig", "chapter": 1, "icon": "🐖", "name": "돼지 서식지", "tier": "초보자 사냥터",
-		"level_range": "Lv.12~19", "status": "open", "zone": 4,
+		"level_range": "Lv.5~10", "status": "open", "zone": 4,
 		"desc": "초원 돼지우리 → 과수원 진흙 목욕탕 → 황금 돼지 왕의 마당",
 		"maps": ["돼지 서식지 1", "돼지 서식지 2", "돼지 서식지 3"],
 	},
 	{
 		"id": "boar", "chapter": 2, "icon": "🐗", "name": "멧돼지 서식지", "tier": "중급 사냥터",
-		"level_range": "Lv.20~27", "status": "open", "zone": 7,
+		"level_range": "Lv.10~15", "status": "open", "zone": 7,
 		"desc": "흙먼지 벌판 → 바위 협곡 가시덤불 길 → 숲속 멧돼지 소굴",
 		"maps": ["멧돼지 서식지 1", "멧돼지 서식지 2", "멧돼지 서식지 3"],
 	},
 	{
 		"id": "skeleton", "chapter": 2, "icon": "💀", "name": "해골 서식지", "tier": "중급 사냥터",
-		"level_range": "Lv.28~35", "status": "locked", "zone": 0,
+		"level_range": "Lv.15~20", "status": "locked", "zone": 0,
 		"desc": "폐허가 된 지하 납골당의 해골 무리 — 준비 중", "maps": [],
 	},
 	{
 		"id": "lizard", "chapter": 3, "icon": "🦎", "name": "도마뱀 서식지", "tier": "상급 사냥터",
-		"level_range": "Lv.36~42", "status": "locked", "zone": 0,
+		"level_range": "Lv.20~25", "status": "locked", "zone": 0,
 		"desc": "뜨거운 사막 협곡의 도마뱀 소굴 — 준비 중", "maps": [],
 	},
-	{"id": "unknown_6", "chapter": 3, "icon": "❔", "name": "??? 서식지", "tier": "챕터 3 구역", "level_range": "Lv.43~50", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
-	{"id": "unknown_7", "chapter": 4, "icon": "❔", "name": "??? 서식지", "tier": "챕터 4 구역", "level_range": "Lv.43~50", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
-	{"id": "unknown_8", "chapter": 4, "icon": "❔", "name": "??? 서식지", "tier": "챕터 4 구역", "level_range": "Lv.43~50", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
-	{"id": "unknown_9", "chapter": 5, "icon": "❔", "name": "??? 서식지", "tier": "챕터 5 구역", "level_range": "초월 구간", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
-	{"id": "unknown_10", "chapter": 5, "icon": "❔", "name": "??? 서식지", "tier": "챕터 5 구역", "level_range": "초월 구간", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
-	{"id": "unknown_11", "chapter": 6, "icon": "❔", "name": "??? 서식지", "tier": "챕터 6 구역", "level_range": "최종 구역", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
+	{"id": "unknown_6", "chapter": 3, "icon": "❔", "name": "??? 서식지", "tier": "챕터 3 구역", "level_range": "Lv.25~30", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
+	{"id": "unknown_7", "chapter": 4, "icon": "❔", "name": "??? 서식지", "tier": "챕터 4 구역", "level_range": "Lv.30~35", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
+	{"id": "unknown_8", "chapter": 4, "icon": "❔", "name": "??? 서식지", "tier": "챕터 4 구역", "level_range": "Lv.35~40", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
+	{"id": "unknown_9", "chapter": 5, "icon": "❔", "name": "??? 서식지", "tier": "챕터 5 구역", "level_range": "Lv.40~45", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
+	{"id": "unknown_10", "chapter": 5, "icon": "❔", "name": "??? 서식지", "tier": "챕터 5 구역", "level_range": "Lv.45~48", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
+	{"id": "unknown_11", "chapter": 6, "icon": "❔", "name": "??? 서식지", "tier": "챕터 6 구역", "level_range": "Lv.48~50", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
 	{"id": "unknown_12", "chapter": 6, "icon": "❔", "name": "??? 서식지", "tier": "챕터 6 구역", "level_range": "최종 구역", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
 ]
 
@@ -808,19 +947,29 @@ func _normalize_loaded_character(raw: Dictionary) -> Dictionary:
 
 	var equipment_source = character.get("equipment", {})
 	var equipment: Dictionary = {}
+	for slot_key in EQUIP_SLOTS:
+		equipment[slot_key] = null
+	var migrated_to_bag: Array = []
 	if typeof(equipment_source) == TYPE_DICTIONARY:
-		for slot_key in EQUIP_SLOTS:
-			var item = equipment_source.get(slot_key, null)
-			if typeof(item) == TYPE_DICTIONARY and not item.is_empty():
-				equipment[slot_key] = _normalize_saved_item(item)
+		for raw_key in equipment_source:
+			var source_key: String = str(raw_key)
+			var item = equipment_source[raw_key]
+			if typeof(item) != TYPE_DICTIONARY or item.is_empty():
+				continue
+			var normalized_item: Dictionary = _normalize_saved_item(item)
+			if normalized_item.is_empty() or str(normalized_item.get("id", "")) == "":
+				continue
+			var target_slot: String = source_key
+			if LEGACY_SLOT_MIGRATION.has(source_key):
+				target_slot = str(LEGACY_SLOT_MIGRATION[source_key])
+			if not EQUIP_SLOTS.has(target_slot):
+				migrated_to_bag.append(normalized_item)
+				continue
+			if equipment.get(target_slot) == null:
+				equipment[target_slot] = normalized_item
 			else:
-				equipment[slot_key] = null
-		for extra_key in equipment_source:
-			if not equipment.has(str(extra_key)):
-				equipment[str(extra_key)] = _normalize_saved_value(equipment_source[extra_key])
-	else:
-		for slot_key in EQUIP_SLOTS:
-			equipment[slot_key] = null
+				# 같은 부위가 이미 차 있으면(예: 옛 ring1·ring2 · 상의/하의) 가방으로 안전하게 옮긴다.
+				migrated_to_bag.append(normalized_item)
 	character["equipment"] = equipment
 
 	var inventory_source = character.get("inventory", [])
@@ -828,7 +977,11 @@ func _normalize_loaded_character(raw: Dictionary) -> Dictionary:
 	if typeof(inventory_source) == TYPE_ARRAY:
 		for entry in inventory_source:
 			if typeof(entry) == TYPE_DICTIONARY and not entry.is_empty():
-				inventory.append(_normalize_saved_item(entry))
+				var normalized_entry: Dictionary = _normalize_saved_item(entry)
+				if not normalized_entry.is_empty() and str(normalized_entry.get("id", "")) != "":
+					inventory.append(normalized_entry)
+	for moved_item in migrated_to_bag:
+		_append_item_to_list(inventory, moved_item)
 	character["inventory"] = inventory
 	return character
 
@@ -836,8 +989,18 @@ func _normalize_loaded_character(raw: Dictionary) -> Dictionary:
 func _normalize_saved_item(raw: Dictionary) -> Dictionary:
 	var item: Dictionary = _normalize_saved_value(raw)
 	item["id"] = str(item.get("id", ""))
+	if LEGACY_ITEM_MIGRATION.has(item["id"]):
+		item["id"] = str(LEGACY_ITEM_MIGRATION[item["id"]])
 	item["uid"] = int(item.get("uid", 0))
 	item["count"] = int(item.get("count", 1))
+	if ITEM_INFO.has(item["id"]) and not is_stackable(item["id"]):
+		var info: Dictionary = ITEM_INFO[item["id"]]
+		var def_req: int = int(info.get("req_level", 1))
+		if item.has("req_level") and int(item["req_level"]) > 0:
+			item["req_level"] = int(item["req_level"])
+		else:
+			item["req_level"] = def_req
+		item["enhance"] = maxi(0, int(item.get("enhance", 0)))
 	return item
 
 
@@ -953,6 +1116,8 @@ func ensure_game_data(character: Dictionary) -> void:
 	if not character.has("max_mana_exact"):
 		character["max_mana_exact"] = float(character.get("max_mana", 50))
 	if character.has("gold"):
+		_migrate_character_equipment_on_ensure(character)
+		recompute_effective_vitals(character, true)
 		return
 	var class_id: String = str(character.get("class", "warrior"))
 	var stats: Dictionary = character.get("stats", {})
@@ -976,8 +1141,8 @@ func ensure_game_data(character: Dictionary) -> void:
 		equipment[slot_key] = null
 	var weapon_id: String = str(STARTER_WEAPON.get(class_id, "starter_sword"))
 	equipment["weapon"] = make_item(weapon_id, 1)
-	equipment["top"] = make_item("cloth_top", 1)
-	equipment["shoes"] = make_item("leather_shoes", 1)
+	equipment["armor"] = make_item("cloth_top", 1)
+	equipment["boots"] = make_item("leather_shoes", 1)
 	character["equipment"] = equipment
 	var inventory: Array = []
 	_add_item_to_list(inventory, "potion_hp", 5)
@@ -985,6 +1150,222 @@ func ensure_game_data(character: Dictionary) -> void:
 	_add_item_to_list(inventory, "iron_glove", 1)
 	_add_item_to_list(inventory, "cloth_hat", 1)
 	character["inventory"] = inventory
+	recompute_effective_vitals(character, false)
+	character["hp"] = int(character.get("max_hp", max_hp))
+	character["mana"] = int(character.get("max_mana", max_mana))
+
+
+## 이미 메모리에 올라온 캐릭터(구버전 세이브 직접 조작 등)의 장비 부위를 새 9칸 키로 안전하게 정리한다.
+## 옛 부위(hat·top·bottom·glove·shoes·cape·ring1·ring2)는 새 부위로 옮기고,
+## 같은 부위가 이미 차 있으면(ring2 등) 가방으로 옮긴다.
+func _migrate_character_equipment_on_ensure(character: Dictionary) -> void:
+	var equipment_source = character.get("equipment", {})
+	if typeof(equipment_source) != TYPE_DICTIONARY:
+		return
+	var equipment: Dictionary = {}
+	for slot_key in EQUIP_SLOTS:
+		equipment[slot_key] = null
+	var migrated_to_bag: Array = []
+	for raw_key in equipment_source:
+		var source_key: String = str(raw_key)
+		var item = equipment_source[raw_key]
+		if typeof(item) != TYPE_DICTIONARY or item.is_empty():
+			continue
+		var norm: Dictionary = _normalize_saved_item(item)
+		if norm.is_empty() or str(norm.get("id", "")) == "":
+			continue
+		var target_slot: String = str(LEGACY_SLOT_MIGRATION.get(source_key, source_key))
+		if not EQUIP_SLOTS.has(target_slot):
+			migrated_to_bag.append(norm)
+			continue
+		if equipment.get(target_slot) == null:
+			equipment[target_slot] = norm
+		else:
+			migrated_to_bag.append(norm)
+	character["equipment"] = equipment
+	var inventory = character.get("inventory", [])
+	if typeof(inventory) != TYPE_ARRAY:
+		inventory = []
+		character["inventory"] = inventory
+	for moved in migrated_to_bag:
+		_append_item_to_list(inventory, moved)
+
+
+## 직업별 보조 칸 라벨 — warrior/novice 방패 · ranger 화살통 · mage 보주.
+func offhand_slot_label(class_id: String) -> String:
+	return str(OFFHAND_SLOT_LABELS.get(class_id, "방패"))
+
+
+## 9칸 부위 라벨 — offhand 는 직업에 따라 달라진다.
+func equip_slot_label(slot_key: String, class_id: String) -> String:
+	if slot_key == "offhand":
+		return offhand_slot_label(class_id)
+	return str(EQUIP_SLOT_LABELS.get(slot_key, slot_key))
+
+
+## 아이콘 종류(검·활·지팡이·방패·화살통·보주·투구·갑옷·장갑·신발·반지·목걸이·벨트).
+func item_icon_type(item_id: String) -> String:
+	var info: Dictionary = item_info(item_id)
+	var icon: String = str(info.get("icon", ""))
+	if icon != "":
+		return icon
+	var slot_key: String = str(info.get("slot", "misc"))
+	if slot_key == "weapon":
+		match str(info.get("class", "")):
+			"ranger":
+				return "bow"
+			"mage":
+				return "staff"
+			_:
+				return "sword"
+	if slot_key == "offhand":
+		match str(info.get("class", "")):
+			"ranger":
+				return "quiver"
+			"mage":
+				return "orb"
+			_:
+				return "shield"
+	if EQUIP_SLOTS.has(slot_key):
+		return slot_key
+	if item_id == "potion_hp" or item_id == "potion_mp":
+		return item_id
+	return "misc"
+
+
+func item_req_level(item_id: String) -> int:
+	return maxi(1, int(item_info(item_id).get("req_level", 1)))
+
+
+func item_required_level(item: Dictionary) -> int:
+	if item.has("req_level") and int(item["req_level"]) > 0:
+		return int(item["req_level"])
+	return item_req_level(str(item.get("id", "")))
+
+
+func item_bonus(item_id: String) -> Dictionary:
+	var bonus = item_info(item_id).get("bonus", {})
+	return bonus if typeof(bonus) == TYPE_DICTIONARY else {}
+
+
+## 장비 인스턴스의 현재 강화 수치(+N).
+func item_enhance_level(item: Dictionary) -> int:
+	return maxi(0, int(item.get("enhance", 0)))
+
+
+## 법사 지팡이의 요구 레벨(티어)별 1~6강 강화 %/강 — 14%(Lv.1) ~ 23%(Lv.48).
+func mage_enhance_pct_for_req(req: int) -> float:
+	var best: float = float(MAGE_STAFF_ENHANCE_PCT_BY_REQ[1])
+	for tier in MAGE_STAFF_ENHANCE_PCT_BY_REQ.keys():
+		if req >= int(tier):
+			best = float(MAGE_STAFF_ENHANCE_PCT_BY_REQ[tier])
+	return best
+
+
+func mage_enhance_pct_per_level(item_id: String) -> float:
+	return mage_enhance_pct_for_req(item_req_level(item_id))
+
+
+## 강화 단계(enhance)에 따른 보너스 % — TWOM 공식.
+## · 무기(전사/궁수): 0~6강 +11%/강 · 7강+ +22%/강 → +6 66% · +7 88% · +8 110% · +9 132% · +10 154%
+## · 무기(법사): 티어별 1~6강 14%~23%/강 · 7강+ 2배
+## · 방어구(무기 제외 전부): 1~4강 +10%/강 · 5강+ +20%/강 → +4 40% · +5 60% · +6 80% · +7 100%
+func enhancement_bonus_percent(item_id: String, enhance_level: int) -> float:
+	var level: int = maxi(0, enhance_level)
+	if level <= 0:
+		return 0.0
+	if enhancement_is_weapon(item_id):
+		var is_mage_staff: bool = str(item_info(item_id).get("class", "")) == "mage"
+		var per_low: float = mage_enhance_pct_per_level(item_id) if is_mage_staff else WEAPON_ENHANCE_PCT_PER_LEVEL
+		var low_levels: int = mini(level, WEAPON_ENHANCE_SAFE_MAX)
+		var high_levels: int = maxi(level - WEAPON_ENHANCE_SAFE_MAX, 0)
+		return per_low * float(low_levels) + (per_low * 2.0) * float(high_levels)
+	var low_armor: int = mini(level, ARMOR_ENHANCE_SAFE_MAX)
+	var high_armor: int = maxi(level - ARMOR_ENHANCE_SAFE_MAX, 0)
+	return ARMOR_ENHANCE_PCT_PER_LEVEL * float(low_armor) + ARMOR_ENHANCE_PCT_PER_LEVEL_HIGH * float(high_armor)
+
+
+func format_stat_value(value: float) -> String:
+	var rounded: float = snappedf(value, 0.1)
+	if is_equal_approx(rounded, round(rounded)):
+		return str(int(round(rounded)))
+	return "%.1f" % rounded
+
+
+## TWOM(아이모) 방어구 강화 DEF 공식 — 사용자 제공 (Naver Cafe 참조).
+## · 1~4강: 각 강화당 max(1.0, base × 0.10) 누적 가산
+## · 5강+: 각 강화당 max(1.0, base × 0.20) 누적 가산
+## · 실제 적용값 = int(floor(누적값)) (소수점 절사)
+##   예) base 16 → +1 17(17.6) · +2 19(19.2) · +3 20(20.8) · +4 22(22.4) · +5 25(25.6) · +6 28(28.8) · +7 32(32.0)
+## 무기를 제외한 장비의 def 뿐 아니라 atk(장갑·반지·보조 등)에도 같은 가산 규칙을 적용한다.
+func armor_enhanced_stat(base_value: float, enhance_level: int) -> int:
+	var level: int = maxi(0, enhance_level)
+	if level <= 0:
+		return int(floor(base_value))
+	var accumulated: float = base_value
+	var low_levels: int = mini(level, ARMOR_ENHANCE_SAFE_MAX)
+	var high_levels: int = maxi(level - ARMOR_ENHANCE_SAFE_MAX, 0)
+	accumulated += float(low_levels) * maxf(1.0, base_value * ARMOR_ENHANCE_PCT_PER_LEVEL / 100.0)
+	accumulated += float(high_levels) * maxf(1.0, base_value * ARMOR_ENHANCE_PCT_PER_LEVEL_HIGH / 100.0)
+	return int(floor(accumulated))
+
+
+## 강화 스케일링을 반영한 실효 보너스(무기 atk 는 소수 첫째 자리, 방어구 atk/def 는 소수점 절사 정수).
+## 무기 atk = base_atk × (1 + weapon_pct / 100), 무기 제외 장비의 atk/def = armor_enhanced_stat(base, level).
+func item_effective_value(item: Dictionary, key: String) -> float:
+	var item_id: String = str(item.get("id", ""))
+	var bonus: Dictionary = item_bonus(item_id)
+	var value: float = float(int(bonus.get(key, 0)))
+	if value <= 0.0:
+		return 0.0
+	var level: int = item_enhance_level(item)
+	if level <= 0:
+		return value
+	var slot_key: String = str(item_info(item_id).get("slot", ""))
+	if key == "atk" and slot_key == "weapon":
+		var pct: float = enhancement_bonus_percent(item_id, level)
+		return snappedf(value * (1.0 + pct / 100.0), 0.1)
+	if key == "atk" or (key == "def" and slot_key != "weapon"):
+		return float(armor_enhanced_stat(value, level))
+	return value
+
+
+## 반올림 정수 버전 (요약 · 호환용).
+func item_effective_bonus(item: Dictionary, key: String) -> int:
+	return int(round(item_effective_value(item, key)))
+
+
+## 강화까지 반영한 스탯 설명문 — 정보 패널 표시용 (예: "공격 +33.3 · 공격 범위 28~38").
+func item_stats_text(item: Dictionary) -> String:
+	var item_id: String = str(item.get("id", ""))
+	if is_stackable(item_id):
+		return str(item_info(item_id).get("desc", ""))
+	var bonus: Dictionary = item_bonus(item_id)
+	if bonus.is_empty():
+		return str(item_info(item_id).get("desc", ""))
+	var order: Array = [["atk", "공격"], ["def", "방어"], ["hp", "HP"], ["mp", "MP"], ["str", "힘"], ["vit", "체력"], ["int", "지능"], ["dex", "민첩"], ["mp_stat", "마나"], ["luk", "행운"], ["fire_res", "화염저항"]]
+	var parts: Array = []
+	for pair in order:
+		var value: float = item_effective_value(item, str(pair[0]))
+		if value > 0.0:
+			parts.append("%s +%s" % [str(pair[1]), format_stat_value(value)])
+	if str(item_info(item_id).get("slot", "")) == "weapon" and item_effective_value(item, "atk") > 0.0:
+		var atk_value: float = item_effective_value(item, "atk")
+		parts.append("공격 범위 %d~%d" % [int(floor(atk_value * 0.85)), int(ceil(atk_value * 1.15))])
+	return " · ".join(parts)
+
+
+func item_base_name(item: Dictionary) -> String:
+	return item_name(str(item.get("id", "")))
+
+
+## 강화 접두사(+N )를 붙인 짧은 이름 — 가방/장착 칸 · 채팅 표시용.
+func item_short_name(item: Dictionary) -> String:
+	var level: int = item_enhance_level(item)
+	var base: String = item_base_name(item)
+	if level > 0:
+		return "+%d %s" % [level, base]
+	return base
 
 
 func item_info(item_id: String) -> Dictionary:
@@ -999,7 +1380,7 @@ func item_name(item_id: String) -> String:
 
 func item_display_name(item: Dictionary) -> String:
 	var count: int = int(item.get("count", 1))
-	var item_name_text: String = item_name(str(item.get("id", "")))
+	var item_name_text: String = item_short_name(item)
 	if count > 1:
 		return "%s x%d" % [item_name_text, count]
 	return item_name_text
@@ -1015,12 +1396,49 @@ func is_stackable(item_id: String) -> bool:
 	return str(info.get("slot", "")) == "consumable"
 
 
+## 아이템 종류 라벨 — 보조 칸은 방패 · 화살통 · 보주로 표시한다.
 func item_slot_label(item_id: String) -> String:
-	var slot_key: String = str(item_info(item_id).get("slot", "misc"))
+	var info: Dictionary = item_info(item_id)
+	var slot_key: String = str(info.get("slot", "misc"))
+	if slot_key == "offhand":
+		return offhand_slot_label(str(info.get("class", "warrior")))
 	return str(ITEM_SLOT_LABELS.get(slot_key, slot_key))
 
 
-## "+3 강철 검"처럼 이름 앞에 붙은 강화 수치만 읽는다. (장비는 낱개 — 수량 개념 없음)
+## 아이템 종류 라벨 — 직업 제한 문구 포함 (예: "활 · 궁수 전용").
+func item_slot_label_with_class(item_id: String) -> String:
+	var label: String = item_slot_label(item_id)
+	var cls: String = str(item_info(item_id).get("class", ""))
+	if cls != "":
+		label += " · %s 전용" % str(CLASS_INFO.get(cls, {}).get("name", cls))
+	return label
+
+
+## 장비 등급(출처) — normal(상점·기본) · uncommon(몬스터 드랍) · rare(희귀) · unique(유니크) · legendary(전설).
+func item_grade(item_id: String) -> String:
+	var grade: String = str(item_info(item_id).get("grade", ITEM_GRADE_NORMAL))
+	return grade if ITEM_GRADE_COLORS.has(grade) else ITEM_GRADE_NORMAL
+
+
+func item_grade_label(item_id: String) -> String:
+	return str(ITEM_GRADE_LABELS.get(item_grade(item_id), "일반"))
+
+
+## 장비 이름 색 — on_dark_background=true 면 상점·대장장이·채팅(어두운 배경)용 정확한 등급 색,
+## false 면 가방·장착 칸·정보 패널 같은 밝은 카드 위에서 읽히는 같은 계열의 어두운 색.
+func item_grade_color(item_id: String, on_dark_background: bool = true) -> Color:
+	var grade: String = item_grade(item_id)
+	if on_dark_background:
+		return ITEM_GRADE_COLORS[grade]
+	return ITEM_GRADE_COLORS_LIGHT[grade]
+
+
+## 잡화상인 판매 목록에 있는 장비인지 (소모품 제외).
+func item_is_shop_equipment(item_id: String) -> bool:
+	return SHOP_ITEM_IDS.has(item_id) and not is_stackable(item_id)
+
+
+## 레거시 이름("+3 강철 검" 등) 앞의 강화 수치만 읽는다 — 새 장비는 인스턴스의 enhance 필드를 쓴다.
 func item_enhancement(item_id: String) -> int:
 	var display_name: String = item_name(item_id)
 	if not display_name.begins_with("+"):
@@ -1038,7 +1456,11 @@ func make_item(item_id: String, count: int = 1) -> Dictionary:
 	if not ITEM_INFO.has(item_id):
 		return {}
 	_next_uid += 1
-	return {"uid": _next_uid, "id": item_id, "count": count}
+	var item: Dictionary = {"uid": _next_uid, "id": item_id, "count": count}
+	if not is_stackable(item_id):
+		item["req_level"] = item_req_level(item_id)
+		item["enhance"] = 0
+	return item
 
 
 ## 겹칠 수 있는 아이템(소모품 등)만 같은 스택에 합친다. 장비는 똑같은 것이 들어와도
@@ -1150,11 +1572,10 @@ func gain_exp(amount: int) -> Dictionary:
 		character["level"] = level
 		var max_hp_exact: float = _round_tenth(float(character.get("max_hp_exact", float(character.get("max_hp", 100)))) + hp_gained)
 		character["max_hp_exact"] = max_hp_exact
-		character["max_hp"] = int(round(max_hp_exact))
-		character["hp"] = int(character["max_hp"])
 		var max_mana_exact: float = _round_tenth(float(character.get("max_mana_exact", float(character.get("max_mana", 50)))) + mp_gained)
 		character["max_mana_exact"] = max_mana_exact
-		character["max_mana"] = int(round(max_mana_exact))
+		recompute_effective_vitals(character, false)
+		character["hp"] = int(character["max_hp"])
 		character["mana"] = int(character["max_mana"])
 		character["hp_bonus_from_levels"] = _round_tenth(float(character.get("hp_bonus_from_levels", 0.0)) + hp_gained)
 		character["mp_bonus_from_levels"] = _round_tenth(float(character.get("mp_bonus_from_levels", 0.0)) + mp_gained)
@@ -1176,23 +1597,50 @@ func class_attack_stat(class_id: String) -> String:
 	return str(CLASS_ATTACK_STAT.get(class_id, "str"))
 
 
-## 장비 설명문("공격 +4" · "마공 +2" · "방어 +2 · 민첩 +3")에서 해당 키의 +N 수치를 읽는다.
-func _parse_equipment_bonus(desc: String, key: String) -> int:
-	var idx: int = desc.find(key)
-	if idx < 0:
-		return 0
-	var plus_idx: int = desc.find("+", idx + key.length())
-	if plus_idx < 0:
-		return 0
-	var digits: String = ""
-	var i: int = plus_idx + 1
-	while i < desc.length() and desc.substr(i, 1).is_valid_int():
-		digits += desc.substr(i, 1)
-		i += 1
-	return int(digits) if digits != "" else 0
+## 장비 한 칸의 실효 보너스 합계 (강화 스케일링 포함, 소수 가능).
+func equipment_bonus_total(character: Dictionary, key: String) -> float:
+	var total: float = 0.0
+	var equipment = character.get("equipment", {})
+	if typeof(equipment) != TYPE_DICTIONARY:
+		return 0.0
+	for slot_key in EQUIP_SLOTS:
+		var item = equipment.get(slot_key)
+		if typeof(item) == TYPE_DICTIONARY and not item.is_empty():
+			total += item_effective_value(item, key)
+	return snappedf(total, 0.1)
 
 
-## 캐릭터 공격력 — 직업 주 스탯(힘/민첩/지능) * 1.6 + 장착 무기 공격/마공 보너스.
+## 장비 6대 스탯 보너스 (무기·방어구의 str/vit/int/dex/mp_stat/luk).
+func equipment_stat_bonus(character: Dictionary, stat_key: String) -> int:
+	var bonus_key: String = "mp_stat" if stat_key == "mp" else stat_key
+	return int(round(equipment_bonus_total(character, bonus_key)))
+
+
+func equipment_hp_bonus(character: Dictionary) -> int:
+	return int(round(equipment_bonus_total(character, "hp")))
+
+
+func equipment_mp_bonus(character: Dictionary) -> int:
+	return int(round(equipment_bonus_total(character, "mp")))
+
+
+## 장비의 +HP / +MP 보너스를 반영해 실효 max_hp · max_mana 를 다시 계산한다.
+## max_hp_exact / max_mana_exact 는 레벨업 성장분(소수 포함)까지 담은 '장비 제외' 기준값이다.
+func recompute_effective_vitals(character: Dictionary, clamp_vitals: bool = true) -> void:
+	if character.is_empty():
+		return
+	var hp_exact: float = float(character.get("max_hp_exact", float(character.get("max_hp", 100))))
+	var mp_exact: float = float(character.get("max_mana_exact", float(character.get("max_mana", 50))))
+	var max_hp: int = maxi(1, int(round(hp_exact)) + equipment_hp_bonus(character))
+	var max_mana: int = maxi(0, int(round(mp_exact)) + equipment_mp_bonus(character))
+	character["max_hp"] = max_hp
+	character["max_mana"] = max_mana
+	if clamp_vitals:
+		character["hp"] = clampi(int(character.get("hp", max_hp)), 0, max_hp)
+		character["mana"] = clampi(int(character.get("mana", max_mana)), 0, max_mana)
+
+
+## 캐릭터 공격력 — (직업 주 스탯 + 장비 스탯 보너스) * 1.6 + 무기·보조·장갑·벨트·반지의 실효 공격 보너스(강화 스케일링 포함).
 ## 레벨은 공격력에 영향을 주지 않는다 — 레벨업은 최대 HP/MP만 상승 (스탯 · 공격력 변화 없음).
 func character_attack_power(character: Dictionary) -> float:
 	if character.is_empty():
@@ -1200,31 +1648,38 @@ func character_attack_power(character: Dictionary) -> float:
 	var class_id: String = str(character.get("class", "warrior"))
 	var stats: Dictionary = character.get("stats", {})
 	var stat_key: String = class_attack_stat(class_id)
-	var primary: int = int(stats.get(stat_key, BASE_STAT_VALUE))
+	var primary: int = int(stats.get(stat_key, BASE_STAT_VALUE)) + equipment_stat_bonus(character, stat_key)
 	var power: float = float(primary) * 1.6
 	var equipment = character.get("equipment", {})
 	if typeof(equipment) == TYPE_DICTIONARY:
-		var weapon = equipment.get("weapon")
-		if typeof(weapon) == TYPE_DICTIONARY and not weapon.is_empty():
-			var info: Dictionary = item_info(str(weapon.get("id", "")))
-			var desc: String = str(info.get("desc", ""))
-			power += float(maxi(_parse_equipment_bonus(desc, "공격"), _parse_equipment_bonus(desc, "마공")))
-	return power
+		for slot_key in ATTACK_BONUS_SLOTS:
+			var item = equipment.get(slot_key)
+			if typeof(item) == TYPE_DICTIONARY and not item.is_empty():
+				power += item_effective_value(item, "atk")
+	return snappedf(power, 0.1)
 
 
-## 캐릭터 방어력 — 장착 장비의 "방어 +N" 합.
+## 캐릭터 방어력 — 착용 장비 전체(투구·갑옷·장갑·신발·벨트·보조·반지·목걸이)의 실효 방어 보너스 합(강화 스케일링 포함).
 func character_defense(character: Dictionary) -> float:
 	if character.is_empty():
 		return 0.0
+	return equipment_bonus_total(character, "def")
+
+
+## 화염저항 합계 — 장신구(반지·목걸이·벨트) 중심으로 장착 장비의 fire_res 보너스 합.
+## 법사 PK 시 상대 방어력 대신 이 수치(%)만큼 피해를 줄인다(최대 75%). character 생략 시 활성 캐릭터.
+func character_fire_resistance(character = null) -> int:
+	var ch: Dictionary = active_character() if character == null else character
+	if ch.is_empty():
+		return 0
 	var total: float = 0.0
-	var equipment = character.get("equipment", {})
+	var equipment = ch.get("equipment", {})
 	if typeof(equipment) == TYPE_DICTIONARY:
-		for slot_key in equipment:
-			var item = equipment[slot_key]
+		for slot_key in EQUIP_SLOTS:
+			var item = equipment.get(slot_key)
 			if typeof(item) == TYPE_DICTIONARY and not item.is_empty():
-				var info: Dictionary = item_info(str(item.get("id", "")))
-				total += float(_parse_equipment_bonus(str(info.get("desc", "")), "방어"))
-	return total
+				total += item_effective_value(item, "fire_res")
+	return int(round(total))
 
 
 ## ---------------------------------------------------------------------------
@@ -1315,8 +1770,13 @@ func monster_exp_gain(base_exp: int) -> int:
 
 ## PK 피해 계산 — 원시 공격력(raw_damage)의 10% 를 상대에게 준다. 몬스터 방어력은 빼지 않는다.
 ## 예) raw 10 → 1 · 20 → 2 · 50 → 5 · 5 → 1(최소) · raw 50 · 방어 10 → 4.
-func calculate_pk_damage(raw_damage: float, target_defense: float = 0.0) -> int:
+func calculate_pk_damage(raw_damage: float, target_defense: float = 0.0, attacker_class: String = "", target_fire_res: float = 0.0) -> int:
 	var scaled: float = maxf(raw_damage, 0.0) * PK_DAMAGE_RATIO
+	## 법사는 PK 시 상대 방어력을 무시하고, 대신 대상의 화염저항(%)만큼 피해를 줄인다(최대 75%).
+	if attacker_class == "mage":
+		var resist: float = clampf(maxf(target_fire_res, 0.0) / 100.0, 0.0, 0.75)
+		return maxi(1, int(round(scaled * (1.0 - resist))))
+	## 전사/궁수는 대상 방어력으로만 감소(화염저항 무시).
 	var reduced: float = scaled - maxf(target_defense, 0.0) * PK_DAMAGE_RATIO
 	return maxi(1, int(round(reduced)))
 
@@ -1513,28 +1973,65 @@ func remove_item_by_uid(list: Array, uid: int) -> Dictionary:
 	return item
 
 
+## 착용 가능 여부 — 빈 문자열이면 착용 가능, 아니면 보여 줄 안내 문구.
+## 직업 제한(class) → 요구 레벨(req_level) 순서로 검사한다.
+func equip_block_reason(item_id: String, character: Dictionary) -> String:
+	if character.is_empty():
+		return "캐릭터 정보를 찾을 수 없습니다."
+	var info: Dictionary = item_info(item_id)
+	var slot_key: String = str(info.get("slot", ""))
+	if not EQUIP_SLOTS.has(slot_key):
+		return "착용할 수 없는 아이템입니다."
+	var class_id: String = str(character.get("class", ""))
+	if info.has("class") and str(info["class"]) != class_id:
+		var class_name_text: String = str(CLASS_INFO.get(class_id, {}).get("name", ""))
+		return "이 직업(%s)은 착용할 수 없습니다." % class_name_text
+	var req: int = item_req_level(item_id)
+	var level: int = int(character.get("level", 1))
+	if level < req:
+		return "Lv.%d 이상 착용 가능합니다." % req
+	return ""
+
+
+## 가방 장비(uid) 기준 착용 불가 사유 — 빈 문자열이면 착용 가능.
+func equip_item_block_reason(uid: int) -> String:
+	var inventory: Array = active_inventory()
+	var index: int = find_item_index(inventory, uid)
+	if index < 0:
+		return "가방에서 아이템을 찾을 수 없습니다."
+	return equip_block_reason(str(inventory[index].get("id", "")), active_character())
+
+
+var last_equip_error: String = ""
+
+
 ## 가방의 장비를 해당 부위에 장착하고, 원래 끼고 있던 장비는 가방으로 돌려보낸다.
+## 직업 제한 · 요구 레벨(req_level)을 만족하지 못하면 장착하지 않고 last_equip_error 에 안내를 남긴다.
 func equip_item(uid: int) -> bool:
+	last_equip_error = ""
 	var character: Dictionary = active_character()
 	if character.is_empty():
+		last_equip_error = "캐릭터 정보를 찾을 수 없습니다."
 		return false
 	var inventory: Array = active_inventory()
 	var index: int = find_item_index(inventory, uid)
 	if index < 0:
+		last_equip_error = "가방에서 아이템을 찾을 수 없습니다."
 		return false
 	var item: Dictionary = inventory[index]
-	var info: Dictionary = item_info(str(item.get("id", "")))
-	var slot_key: String = str(info.get("slot", ""))
-	if not EQUIP_SLOTS.has(slot_key):
+	var item_id: String = str(item.get("id", ""))
+	var block_reason: String = equip_block_reason(item_id, character)
+	if block_reason != "":
+		last_equip_error = block_reason
 		return false
-	if info.has("class") and str(info["class"]) != str(character.get("class", "")):
-		return false
+	var slot_key: String = str(item_info(item_id).get("slot", ""))
 	inventory.remove_at(index)
 	var equipment: Dictionary = active_equipment()
 	var previous = equipment.get(slot_key)
 	if typeof(previous) == TYPE_DICTIONARY and not previous.is_empty():
 		inventory.append(previous)
 	equipment[slot_key] = item
+	recompute_effective_vitals(character, true)
 	sync_to_cloud()
 	return true
 
@@ -1542,19 +2039,28 @@ func equip_item(uid: int) -> bool:
 func unequip_slot(slot_key: String) -> bool:
 	if not EQUIP_SLOTS.has(slot_key):
 		return false
+	var character: Dictionary = active_character()
+	if character.is_empty():
+		return false
 	var equipment: Dictionary = active_equipment()
 	var item = equipment.get(slot_key)
 	if typeof(item) != TYPE_DICTIONARY or item.is_empty():
 		return false
 	equipment[slot_key] = null
 	active_inventory().append(item)
+	recompute_effective_vitals(character, true)
 	sync_to_cloud()
 	return true
 
 
-## 잡화상인 구매 처리.
+## 상점 판매 목록에 있는 상품인지 — 소모품 + 상점 전용 기본 장비(Lv.1 · Lv.5)만.
+func is_shop_item(item_id: String) -> bool:
+	return SHOP_ITEM_IDS.has(item_id)
+
+
+## 잡화상인 구매 처리. 상점 목록에 없는 장비(드랍 전용 Lv.10 이상 등)는 판매하지 않는다.
 func buy_item(item_id: String) -> Dictionary:
-	if not ITEM_INFO.has(item_id):
+	if not ITEM_INFO.has(item_id) or not is_shop_item(item_id):
 		return {"ok": false, "error": "판매하지 않는 상품입니다."}
 	var price: int = int(item_info(item_id).get("price", 0))
 	var character: Dictionary = active_character()
@@ -1568,6 +2074,158 @@ func buy_item(item_id: String) -> Dictionary:
 	_add_item_to_list(active_inventory(), item_id, 1)
 	sync_to_cloud()
 	return {"ok": true, "error": "", "price": price}
+
+
+## 판매가 — 상점 구매가의 50% (최소 1 G).
+func sell_price(item_id: String) -> int:
+	var price: int = int(item_info(item_id).get("price", 0))
+	return maxi(1, int(price / 2.0))
+
+
+## 가방 아이템을 잡화상인에게 판다 — 1개 단위(소모품은 1개씩, 장비는 낱개).
+func sell_item(uid: int) -> Dictionary:
+	var character: Dictionary = active_character()
+	if character.is_empty():
+		return {"ok": false, "error": "캐릭터 정보를 찾을 수 없습니다."}
+	var inventory: Array = active_inventory()
+	var index: int = find_item_index(inventory, uid)
+	if index < 0:
+		return {"ok": false, "error": "가방에서 아이템을 찾을 수 없습니다."}
+	var item: Dictionary = inventory[index]
+	var item_id: String = str(item.get("id", ""))
+	var price: int = sell_price(item_id)
+	var display: String = item_short_name(item)
+	var remaining: int = int(item.get("count", 1)) - 1
+	if remaining <= 0:
+		inventory.remove_at(index)
+		remaining = 0
+	else:
+		item["count"] = remaining
+	character["gold"] = int(character.get("gold", 0)) + price
+	sync_to_cloud()
+	return {"ok": true, "error": "", "item_id": item_id, "name": display, "price": price, "remaining": remaining}
+
+
+## ---------------------------------------------------------------------------
+## 대장장이 — 장비 강화 (무기·방어구 성공률 표 · 안전 구간 초과 실패 시 증발)
+## ---------------------------------------------------------------------------
+## 테스트 · 결정적 검증용 강화 굴림 고정값 — 0 이상이면 randf() 대신 이 값을 쓴다.
+var enhance_roll_override: float = -1.0
+
+
+func set_enhance_roll_override(value: float) -> void:
+	enhance_roll_override = value
+
+
+func is_equipment_item(item_id: String) -> bool:
+	return ITEM_INFO.has(item_id) and EQUIP_SLOTS.has(str(item_info(item_id).get("slot", "")))
+
+
+func enhancement_is_weapon(item_id: String) -> bool:
+	return str(item_info(item_id).get("slot", "")) == "weapon"
+
+
+## 강화 성공률 — current_level 에서 한 번 더 강화(target = current + 1)했을 때의 확률.
+## 무기: +1~+6 100% · +7 30% · +8 15% · +9 이상 10% 고정.
+## 방어구(투구·갑옷·장갑·신발·벨트·보조·반지·목걸이): +1~+4 100% · +5 30% · +6 15% · +7 이상 10% 고정.
+func enhancement_success_rate(item_id: String, current_level: int) -> float:
+	var target: int = maxi(0, current_level) + 1
+	if enhancement_is_weapon(item_id):
+		if target <= WEAPON_ENHANCE_SAFE_MAX:
+			return 1.0
+		if WEAPON_ENHANCE_RATES.has(target):
+			return float(WEAPON_ENHANCE_RATES[target])
+		return WEAPON_ENHANCE_HIGH_RATE
+	if target <= ARMOR_ENHANCE_SAFE_MAX:
+		return 1.0
+	if ARMOR_ENHANCE_RATES.has(target):
+		return float(ARMOR_ENHANCE_RATES[target])
+	return ARMOR_ENHANCE_HIGH_RATE
+
+
+func enhancement_percent(rate: float) -> int:
+	return int(round(rate * 100.0))
+
+
+## 안전 구간을 넘어 실패하면 장비가 파괴(증발)되는지.
+func enhancement_destroys_on_failure(item_id: String, current_level: int) -> bool:
+	return enhancement_success_rate(item_id, current_level) < 1.0
+
+
+func enhancement_info(item: Dictionary) -> Dictionary:
+	var item_id: String = str(item.get("id", ""))
+	var current: int = item_enhance_level(item)
+	var target: int = current + 1
+	var rate: float = enhancement_success_rate(item_id, current)
+	return {
+		"item_id": item_id,
+		"name": item_short_name(item),
+		"level": current,
+		"target": target,
+		"rate": rate,
+		"percent": enhancement_percent(rate),
+		"will_destroy": rate < 1.0,
+		"is_weapon": enhancement_is_weapon(item_id),
+		"is_armor": not enhancement_is_weapon(item_id),
+	}
+
+
+## 장비 강화 실행 — source "equip"(ref = slot_key) 또는 "bag"(ref = uid).
+## 성공하면 item["enhance"] 가 +1 되고(공격력/방어력 반영), 안전 구간을 넘겨 실패하면 장비가 증발한다.
+func enhance_item(source: String, ref) -> Dictionary:
+	var character: Dictionary = active_character()
+	if character.is_empty():
+		return {"ok": false, "error": "캐릭터 정보를 찾을 수 없습니다."}
+	var item: Dictionary = {}
+	var bag_index: int = -1
+	var slot_key: String = ""
+	if source == "equip":
+		slot_key = str(ref)
+		if not EQUIP_SLOTS.has(slot_key):
+			return {"ok": false, "error": "알 수 없는 장비 부위입니다."}
+		var equipped = active_equipment().get(slot_key)
+		if typeof(equipped) != TYPE_DICTIONARY or equipped.is_empty():
+			return {"ok": false, "error": "장착 중인 장비가 없습니다."}
+		item = equipped
+	elif source == "bag":
+		bag_index = find_item_index(active_inventory(), int(ref))
+		if bag_index < 0:
+			return {"ok": false, "error": "가방에서 장비를 찾을 수 없습니다."}
+		item = active_inventory()[bag_index]
+	else:
+		return {"ok": false, "error": "강화 대상이 올바르지 않습니다."}
+	var item_id: String = str(item.get("id", ""))
+	if not is_equipment_item(item_id):
+		return {"ok": false, "error": "강화할 수 없는 아이템입니다."}
+	var info: Dictionary = enhancement_info(item)
+	var before_name: String = str(info["name"])
+	var roll: float = enhance_roll_override if enhance_roll_override >= 0.0 else randf()
+	var success: bool = roll < float(info["rate"])
+	if success:
+		item["enhance"] = int(info["target"])
+		recompute_effective_vitals(character, true)
+		sync_to_cloud()
+		return {
+			"ok": true, "error": "", "success": true, "destroyed": false,
+			"item_id": item_id, "name": before_name, "new_name": item_short_name(item),
+			"level": int(info["target"]), "target": int(info["target"]),
+			"rate": float(info["rate"]), "percent": int(info["percent"]),
+			"is_weapon": bool(info["is_weapon"]),
+		}
+	# 실패 — 안전 구간을 넘었으므로 장비가 파괴(증발)된다.
+	if source == "equip":
+		active_equipment()[slot_key] = null
+	else:
+		active_inventory().remove_at(bag_index)
+	recompute_effective_vitals(character, true)
+	sync_to_cloud()
+	return {
+		"ok": true, "error": "", "success": false, "destroyed": true,
+		"item_id": item_id, "name": before_name, "new_name": "",
+		"level": int(info["level"]), "target": int(info["target"]),
+		"rate": float(info["rate"]), "percent": int(info["percent"]),
+		"is_weapon": bool(info["is_weapon"]),
+	}
 
 
 func partner_state(partner_name: String) -> Dictionary:

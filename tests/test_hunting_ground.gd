@@ -290,7 +290,7 @@ func _expected_pk_damage(gs: Node, hunting: Node, rival: Node, seed_value: int) 
 	var raw: float = power * rng.randf_range(0.85, 1.15)
 	if is_crit:
 		raw *= 2.0
-	return {"damage": gs.calculate_pk_damage(raw, rival.rival_defense), "raw": raw, "crit": is_crit}
+	return {"damage": gs.calculate_pk_damage(raw, rival.rival_defense, class_id), "raw": raw, "crit": is_crit}
 
 
 ## 실제 접속자(프레즌스) 라이벌 페이로드 — 테스트 주입용.
@@ -553,7 +553,7 @@ func _run() -> void:
 		region_order.append(str(region["id"]))
 	check(region_order == ["slime", "pig", "boar", "skeleton", "lizard", "unknown_6", "unknown_7", "unknown_8", "unknown_9", "unknown_10", "unknown_11", "unknown_12"], "Field region order is slime → pig → boar → skeleton → lizard → unknown (%s)" % str(region_order))
 	check(gs.field_region("slime")["chapter"] == 1 and gs.field_region("pig")["chapter"] == 1 and gs.field_region("boar")["chapter"] == 2 and gs.field_region("skeleton")["chapter"] == 2 and gs.field_region("lizard")["chapter"] == 3, "Chapter grouping: ch1 slime/pig, ch2 boar/skeleton, ch3 lizard/???")
-	check(gs.field_region("slime")["level_range"] == "Lv.1~11" and gs.field_region("pig")["level_range"] == "Lv.12~19" and gs.field_region("boar")["level_range"] == "Lv.20~27" and gs.field_region("skeleton")["level_range"] == "Lv.28~35" and gs.field_region("lizard")["level_range"] == "Lv.36~42", "Level ranges shift sequentially across open/next regions")
+	check(gs.field_region("slime")["level_range"] == "Lv.1~5" and gs.field_region("pig")["level_range"] == "Lv.5~10" and gs.field_region("boar")["level_range"] == "Lv.10~15" and gs.field_region("skeleton")["level_range"] == "Lv.15~20" and gs.field_region("lizard")["level_range"] == "Lv.20~25", "Level ranges shift in 5-level steps across open/next regions")
 	check(gs.field_region("pig")["zone"] == 4 and gs.field_region("boar")["zone"] == 7, "Pig starts at zone 4 · boar at zone 7")
 	check((gs.field_region("slime")["maps"] as Array).size() == 3 and (gs.field_region("pig")["maps"] as Array).size() == 3 and (gs.field_region("boar")["maps"] as Array).size() == 3, "Slime · pig · boar each list 3 sub-maps (1·2·3)")
 	check((gs.field_region("pig")["maps"] as Array) == ["돼지 서식지 1", "돼지 서식지 2", "돼지 서식지 3"] and (gs.field_region("boar")["maps"] as Array) == ["멧돼지 서식지 1", "멧돼지 서식지 2", "멧돼지 서식지 3"], "Sub-map names are 돼지/멧돼지 서식지 1·2·3")
@@ -815,50 +815,45 @@ func _run() -> void:
 	for m in monsters:
 		if m.monster_type_id != "slime_green" or m.actor_name != "초록 슬라임" or not m.is_monster or not m.is_enemy or not m.is_targetable():
 			all_green = false
-		check(m.monster_state == "alive" and m.monster_hp == 42 and m.monster_max_hp == 42, "%s has 42/42 HP" % m.actor_name)
+		check(m.monster_state == "alive" and m.monster_hp == 96 and m.monster_max_hp == 96, "%s has 96/96 HP" % m.actor_name)
 		check(hunting.is_walkable(m.position), "%s spawns on a walkable tile" % m.actor_name)
 		check(m.default_target_ring_color() == ENEMY_RING, "Monster target ring is reserved red (1.0, 0.3, 0.3)")
 		check(not m.monster_named and is_equal_approx(m.monster_scale, 0.7), "Zone 1 slimes are basic un-named monsters drawn at 0.7x (got %.2f)" % m.monster_scale)
 	check(all_green, "Zone 1 spawns only 기본 초록 슬라임")
-	check(hunting.SPECIES["slime_green"]["level"] == 2 and hunting.SPECIES["slime_green"]["exp"] == 22 and hunting.SPECIES["slime_green"]["gold"] == 10, "초록 슬라임: Lv.2 · EXP 22 · 10 G")
+	check(hunting.SPECIES["slime_green"]["level"] == 1 and hunting.SPECIES["slime_green"]["exp"] == 22 and hunting.SPECIES["slime_green"]["gold"] == 10, "초록 슬라임: Lv.1 · EXP 22 · 10 G")
 	check(hunting.SPECIES["slime_horn"]["level"] > hunting.SPECIES["slime_green"]["level"] and hunting.SPECIES["slime_horn"]["max_hp"] > hunting.SPECIES["slime_green"]["max_hp"], "뿔 슬라임 is stronger than 초록 슬라임")
 	check(hunting.SPECIES["slime_poison"]["exp"] > hunting.SPECIES["slime_horn"]["exp"], "독 슬라임 gives more EXP than 뿔 슬라임")
 	check(hunting.SPECIES["slime_wing"]["level"] > hunting.SPECIES["slime_poison"]["level"] and hunting.SPECIES["slime_wing"]["exp"] > hunting.SPECIES["slime_poison"]["exp"], "날개 슬라임 (진화 2) is stronger than 진화 1")
-	check(hunting.SPECIES["slime_king"]["named"] == true and hunting.SPECIES["slime_king"]["exp"] == 430 and hunting.SPECIES["slime_king"]["gold"] == 180 and hunting.SPECIES["slime_king"]["max_hp"] == 320, "네임드 왕슬라임 has the biggest HP/EXP/gold rewards")
+	check(hunting.SPECIES["slime_king"]["named"] == true and hunting.SPECIES["slime_king"]["exp"] == 270 and hunting.SPECIES["slime_king"]["gold"] == 110 and hunting.SPECIES["slime_king"]["max_hp"] == 440, "네임드 왕슬라임 has the biggest HP/EXP/gold rewards")
 
 	# =====================================================================
 	# 5-b) 〈아이모〉 2배속 EXP 페이싱 — 레벨업 처치 수 밴드 · 몬스터 EXP 곡선 · 처치 호흡
 	# =====================================================================
 	var kills_1_2: int = _kills_to_level(gs.exp_to_next_level(1), 22)
 	check(kills_1_2 >= 5 and kills_1_2 <= 6, "Lv.1→2: 5~6 초록 슬라임 (got %d)" % kills_1_2)
-	for lv in [2, 3]:
-		var k_green: int = _kills_to_level(gs.exp_to_next_level(lv), 22)
-		check(k_green >= 8 and k_green <= 15, "Lv.%d→%d: 8~15 초록 슬라임 (got %d)" % [lv, lv + 1, k_green])
-	var k_lv4: int = _kills_to_level(gs.exp_to_next_level(4), 40)
-	check(k_lv4 >= 8 and k_lv4 <= 15, "Lv.4→5: 8~15 뿔 슬라임 (got %d)" % k_lv4)
-	for lv in [5, 6, 7]:
-		var k_poison: int = _kills_to_level(gs.exp_to_next_level(lv), 50)
-		check(k_poison >= 20 and k_poison <= 35, "Lv.%d→%d: 20~35 독 슬라임 (got %d)" % [lv, lv + 1, k_poison])
-	for lv in [8, 9, 10, 11]:
-		var k_wing: int = _kills_to_level(gs.exp_to_next_level(lv), 95)
-		check(k_wing >= 20 and k_wing <= 35, "Lv.%d→%d: 20~35 날개 슬라임 (got %d)" % [lv, lv + 1, k_wing])
-	for lv in [12, 13]:
-		var k_pink: int = _kills_to_level(gs.exp_to_next_level(lv), 130)
-		check(k_pink >= 35 and k_pink <= 65, "Lv.%d→%d: 35~65 분홍 돼지 (got %d)" % [lv, lv + 1, k_pink])
-	for lv in [14, 15, 16]:
-		var k_spotted: int = _kills_to_level(gs.exp_to_next_level(lv), 200)
-		check(k_spotted >= 35 and k_spotted <= 65, "Lv.%d→%d: 35~65 점박이 돼지 (got %d)" % [lv, lv + 1, k_spotted])
-	for lv in [17, 18, 19]:
-		var k_pig_armor: int = _kills_to_level(gs.exp_to_next_level(lv), 340)
-		check(k_pig_armor >= 35 and k_pig_armor <= 65, "Lv.%d→%d: 35~65 흙갑옷 돼지 (got %d)" % [lv, lv + 1, k_pig_armor])
-	for lv in [20, 21, 22, 23]:
-		var k_boar: int = _kills_to_level(gs.exp_to_next_level(lv), 430)
-		check(k_boar >= 65 and k_boar <= 110, "Lv.%d→%d: 65~110 멧돼지 (got %d)" % [lv, lv + 1, k_boar])
-	var k_tusk: int = _kills_to_level(gs.exp_to_next_level(24), 630)
-	check(k_tusk >= 65 and k_tusk <= 110, "Lv.24→25: 65~110 엄니 멧돼지 (got %d)" % k_tusk)
-	for lv in [25, 26, 27]:
-		var k_boar_armor: int = _kills_to_level(gs.exp_to_next_level(lv), 850)
-		check(k_boar_armor >= 65 and k_boar_armor <= 110, "Lv.%d→%d: 65~110 철갑 멧돼지 (got %d)" % [lv, lv + 1, k_boar_armor])
+	var k_lv2: int = _kills_to_level(gs.exp_to_next_level(2), 22)
+	check(k_lv2 >= 8 and k_lv2 <= 15, "Lv.2→3: 8~15 초록 슬라임 (got %d)" % k_lv2)
+	var k_lv3: int = _kills_to_level(gs.exp_to_next_level(3), 28)
+	check(k_lv3 >= 8 and k_lv3 <= 15, "Lv.3→4: 8~15 뿔 슬라임 (got %d)" % k_lv3)
+	var k_lv4: int = _kills_to_level(gs.exp_to_next_level(4), 38)
+	check(k_lv4 >= 8 and k_lv4 <= 15, "Lv.4→5: 8~15 독 슬라임 (got %d)" % k_lv4)
+	var k_lv5: int = _kills_to_level(gs.exp_to_next_level(5), 60)
+	check(k_lv5 >= 15 and k_lv5 <= 25, "Lv.5→6: 15~25 날개 슬라임 (got %d)" % k_lv5)
+	var k_lv6: int = _kills_to_level(gs.exp_to_next_level(6), 65)
+	check(k_lv6 >= 18 and k_lv6 <= 30, "Lv.6→7: 18~30 분홍 돼지 (got %d)" % k_lv6)
+	var k_lv7: int = _kills_to_level(gs.exp_to_next_level(7), 80)
+	check(k_lv7 >= 18 and k_lv7 <= 30, "Lv.7→8: 18~30 점박이 돼지 (got %d)" % k_lv7)
+	for lv in [8, 9]:
+		var k_pig_armor: int = _kills_to_level(gs.exp_to_next_level(lv), 95)
+		check(k_pig_armor >= 18 and k_pig_armor <= 32, "Lv.%d→%d: 18~32 흙갑옷 돼지 (got %d)" % [lv, lv + 1, k_pig_armor])
+	for lv in [10, 11]:
+		var k_boar: int = _kills_to_level(gs.exp_to_next_level(lv), 110)
+		check(k_boar >= 24 and k_boar <= 38, "Lv.%d→%d: 24~38 멧돼지 (got %d)" % [lv, lv + 1, k_boar])
+	var k_tusk: int = _kills_to_level(gs.exp_to_next_level(12), 135)
+	check(k_tusk >= 33 and k_tusk <= 50, "Lv.12→13: 33~50 엄니 멧돼지 (got %d)" % k_tusk)
+	for lv in [13, 14]:
+		var k_boar_armor: int = _kills_to_level(gs.exp_to_next_level(lv), 170)
+		check(k_boar_armor >= 38 and k_boar_armor <= 60, "Lv.%d→%d: 38~60 철갑 멧돼지 (got %d)" % [lv, lv + 1, k_boar_armor])
 	for boss_pair in [["slime_king", "slime_wing"], ["pig_king", "pig_armor"], ["boar_king", "boar_armor"]]:
 		var boss_exp: int = int(hunting.SPECIES[boss_pair[0]]["exp"])
 		var normal_exp: int = int(hunting.SPECIES[boss_pair[1]]["exp"])
@@ -869,7 +864,7 @@ func _run() -> void:
 	for i in range(1, exp_ladder.size()):
 		if int(hunting.SPECIES[exp_ladder[i]]["exp"]) <= int(hunting.SPECIES[exp_ladder[i - 1]]["exp"]):
 			ladder_ok = false
-	check(ladder_ok, "Normal monster EXP rises strictly across Slime → Pig → Boar (22 → 40 → 50 → 95 → 130 → 200 → 340 → 430 → 630 → 850)")
+	check(ladder_ok, "Normal monster EXP rises strictly across Slime → Pig → Boar (22 → 28 → 38 → 60 → 65 → 80 → 95 → 110 → 135 → 170)")
 	# 레벨업으로 공격력이 오르지 않으므로(스탯 + 장비만) 견습생 장비 기준 타수를 검증한다.
 	for sid in ["slime_green", "slime_horn", "slime_poison", "slime_wing", "pig_pink", "pig_spotted", "pig_armor", "boar_basic", "boar_tusk", "boar_armor"]:
 		for cls in ["warrior", "ranger", "mage"]:
@@ -1054,7 +1049,7 @@ func _run() -> void:
 	hunting._update_monsters(0.05)
 	var hp_after_counter: int = int(ch.get("hp", 0))
 	var counter_dmg: int = hp_before_counter - hp_after_counter
-	check(counter_dmg >= 3 and counter_dmg <= 7, "Aggroed slime hits back in melee range (dmg=%d, atk 7 - def 3/2)" % counter_dmg)
+	check(counter_dmg >= 5 and counter_dmg <= 9, "Aggroed slime hits back in melee range (dmg=%d, atk 7 ±15%% - int(def 3/5)=0)" % counter_dmg)
 	check(hp_label.text == "%d/%d" % [hp_after_counter, 220], "HUD HP label updates live after taking damage (%s)" % hp_label.text)
 	check(player._hit_flash > 0.0, "Player hit flash is triggered")
 	check(hunting._player_knock.length() > 0.0, "Player knockback is set on damage")
@@ -1088,15 +1083,21 @@ func _run() -> void:
 	var drop_rng := RandomNumberGenerator.new()
 	drop_rng.seed = 20261223
 	var gel_drops: int = 0
+	var slime_gear_drops: int = 0
 	var bad_drop: bool = false
+	var slime_allowed: Array = ["slime_gel", "potion_hp", "iron_helmet", "chain_armor"]
 	for i in range(120):
 		var drops: Array = hunting.roll_loot("slime_green", drop_rng)
 		for d in drops:
-			if str(d["id"]) == "slime_gel":
+			var did: String = str(d["id"])
+			if did == "slime_gel":
 				gel_drops += 1
-			elif str(d["id"]) != "potion_hp":
+			elif did == "iron_helmet" or did == "chain_armor":
+				slime_gear_drops += 1
+			elif not slime_allowed.has(did):
 				bad_drop = true
-	check(gel_drops > 20 and not bad_drop, "roll_loot(slime_green) yields slime_gel at ~50%% and only slime_gel/potion_hp (%d/120)" % gel_drops)
+	check(gel_drops > 20 and not bad_drop, "roll_loot(slime_green) yields slime_gel at ~50%% and only slime_gel/potion_hp/equipment drops (%d/120)" % gel_drops)
+	check(slime_gear_drops > 0, "roll_loot(slime_green) drops uncommon equipment (iron_helmet/chain_armor) over 120 rolls (%d)" % slime_gear_drops)
 	var king_drops: Array = hunting.roll_loot("slime_king", drop_rng)
 	var king_drop_ids: Array = []
 	for d in king_drops:
@@ -1107,7 +1108,7 @@ func _run() -> void:
 	check(mob.monster_state == "dead" and not mob.is_targetable(), "Slime becomes dead after the death animation")
 	mob.monster_respawn_timer = 0.05
 	hunting._update_monsters(0.1)
-	check(mob.monster_state == "alive" and mob.monster_hp == 42 and mob.monster_max_hp == 42, "Dead slime respawns with full HP after its timer")
+	check(mob.monster_state == "alive" and mob.monster_hp == 96 and mob.monster_max_hp == 96, "Dead slime respawns with full HP after its timer")
 	check(hunting.is_walkable(mob.position), "Respawned slime is on a walkable tile")
 	check(hunting._alive_monster_count() == 28, "Alive monster count is back to the cap (28)")
 
@@ -1340,7 +1341,7 @@ func _run() -> void:
 		var species: Dictionary = hunting.SPECIES[m.monster_type_id]
 		if m.monster_max_hp != int(species["max_hp"]) or m.monster_hp != m.monster_max_hp:
 			zone2_hp_ok = false
-		if int(species["exp"]) > 22 and int(species["level"]) > 2 and int(species["max_hp"]) > 42:
+		if int(species["exp"]) > 22:
 			zone2_higher_tier += 1
 	check(zone2_hp_ok, "Zone 2 monsters spawn with their species max HP")
 	check(zone2_higher_tier == 24, "Zone 2 mixes 8 leftover 초록 슬라임 with 24 higher-tier 뿔/독 슬라임 (higher=%d)" % zone2_higher_tier)
@@ -1383,13 +1384,13 @@ func _run() -> void:
 	check(z3_kings.size() == 1, "Zone 3 has exactly 1 named king slime")
 	var king = z3_kings[0]
 	check(king.actor_name == "왕슬라임" and king.monster_named and king.is_monster and king.monster_type_id == "slime_king", "Named monster is 왕슬라임")
-	check(king.monster_max_hp == 320 and king.monster_hp == 320 and is_equal_approx(king.monster_scale, 1.55 * 0.7), "왕슬라임: 320 HP · bigger scale 1.55×0.7=1.085 (got %.3f)" % king.monster_scale)
+	check(king.monster_max_hp == 440 and king.monster_hp == 440 and is_equal_approx(king.monster_scale, 1.55 * 0.7), "왕슬라임: 440 HP · bigger scale 1.55×0.7=1.085 (got %.3f)" % king.monster_scale)
 	check(king.default_target_ring_color() == ENEMY_RING and king.is_targetable(), "왕슬라임 still uses the red enemy target ring")
 	check(king.position.distance_to(_L(266, 122)) <= 8.0, "왕슬라임 guards the inner north shore of the underground lake")
 	check(hunting.is_walkable(king.position), "왕슬라임 spawn is walkable")
 	var wing_hp_ok: bool = true
 	for m in hunting.monster_actors():
-		if m.monster_type_id == "slime_wing" and (m.monster_max_hp != 156 or m.monster_scale <= 0.7):
+		if m.monster_type_id == "slime_wing" and (m.monster_max_hp != 168 or m.monster_scale <= 0.7):
 			wing_hp_ok = false
 	check(wing_hp_ok, "날개 슬라임 are 진화 2 monsters (156 HP, larger than 0.7x basic)")
 	check(_state_snapshot(gs) == snap_before_travel, "HP/EXP/gold/inventory/codex are preserved across the 2→3 portal")
@@ -1408,9 +1409,9 @@ func _run() -> void:
 	king.monster_hp = 1
 	hunting._attack_monster(king)
 	check(king.monster_state == "dying", "King slime enters the death animation")
-	check(int(ch.get("level", 1)) > level_before_king, "King slime's 260 EXP levels the character up (Lv.%d → Lv.%d)" % [level_before_king, int(ch.get("level", 1))])
+	check(int(ch.get("level", 1)) > level_before_king, "King slime's 270 EXP levels the character up (Lv.%d → Lv.%d)" % [level_before_king, int(ch.get("level", 1))])
 	var gold_king_gain: int = int(ch.get("gold", 0)) - gold_before_king
-	check(gold_king_gain >= 162 and gold_king_gain <= 207, "King slime grants ~180 gold (got %d)" % gold_king_gain)
+	check(gold_king_gain >= 99 and gold_king_gain <= 121, "King slime grants ~110 gold (got %d)" % gold_king_gain)
 	check(gs.codex_kill_count("slime_king") == 1, "Codex records the 왕슬라임 kill")
 	check(_inventory_count(gs, "slime_crown") == crown_before + 1, "King slime drops the special 슬라임 왕관 조각")
 	check(_inventory_count(gs, "dark_gel") == dark_before + 2, "King slime drops 2 심연 젤리")
@@ -1505,7 +1506,7 @@ func _run() -> void:
 	check(int(ch.get("hp", 0)) == int(round(float(max_hp_now) * 0.5)), "Town shows the revived 50%% HP (%d)" % int(ch.get("hp", 0)))
 
 	# =====================================================================
-	# 12) 돼지 서식지 (Lv.12~19) — 필드맵 입장 · 1↔2↔3 · 진화·네임드·전투/드랍/도감
+	# 12) 돼지 서식지 (Lv.5~10) — 필드맵 입장 · 1↔2↔3 · 진화·네임드·전투/드랍/도감
 	# =====================================================================
 	ch["hp"] = int(ch.get("max_hp", 100))
 	var pig1: Node = await _enter_region_from_town(town3, "pig")
@@ -1532,11 +1533,11 @@ func _run() -> void:
 	check(pig1_mobs.size() == 28, "돼지 서식지 1 spawns 28 monsters = 4× the old 7 (got %d)" % pig1_mobs.size())
 	var pig1_all_basic: bool = true
 	for m in pig1_mobs:
-		if m.monster_type_id != "pig_pink" or m.actor_name != "분홍 돼지" or m.monster_max_hp != 150 or m.monster_named or not is_equal_approx(m.monster_scale, 0.7) or not pig1.is_walkable(m.position):
+		if m.monster_type_id != "pig_pink" or m.actor_name != "분홍 돼지" or m.monster_max_hp != 250 or m.monster_named or not is_equal_approx(m.monster_scale, 0.7) or not pig1.is_walkable(m.position):
 			pig1_all_basic = false
 	check(pig1_all_basic, "돼지 서식지 1 spawns only basic 분홍 돼지 (Lv.12 · 150 HP · scale 0.7)")
-	check(pig1.SPECIES["pig_pink"]["level"] == 12 and pig1.SPECIES["pig_spotted"]["level"] == 14 and pig1.SPECIES["pig_armor"]["level"] == 17 and pig1.SPECIES["pig_king"]["level"] == 19, "Pig line levels: 12 → 14 → 17 → named 19")
-	check(pig1.SPECIES["pig_king"]["named"] == true and pig1.SPECIES["pig_king"]["max_hp"] == 560 and pig1.SPECIES["pig_king"]["exp"] == 1500 and pig1.SPECIES["pig_king"]["gold"] == 450 and pig1.SPECIES["pig_king"]["scale"] == 1.55, "Named 황금 돼지: 560 HP · 1500 EXP · 450 G · scale 1.55")
+	check(pig1.SPECIES["pig_pink"]["level"] == 5 and pig1.SPECIES["pig_spotted"]["level"] == 7 and pig1.SPECIES["pig_armor"]["level"] == 8 and pig1.SPECIES["pig_king"]["level"] == 10, "Pig line levels: 5 → 7 → 8 → named 10")
+	check(pig1.SPECIES["pig_king"]["named"] == true and pig1.SPECIES["pig_king"]["max_hp"] == 620 and pig1.SPECIES["pig_king"]["exp"] == 430 and pig1.SPECIES["pig_king"]["gold"] == 255 and pig1.SPECIES["pig_king"]["scale"] == 1.55, "Named 황금 돼지: 620 HP · 430 EXP · 255 G · scale 1.55")
 	# 돼지 기본 몹 처치 — EXP/골드/도감/로그
 	var pig_mob = pig1_mobs[0]
 	_place_player(pig1, _L(266, 420))
@@ -1547,22 +1548,28 @@ func _run() -> void:
 	var pig_gold_before: int = int(ch.get("gold", 0))
 	var pig_pink_kills_before: int = gs.codex_kill_count("pig_pink")
 	pig1._attack_monster(pig_mob)
-	check(pig_mob.monster_state == "dying" and _total_exp(gs, ch) - pig_exp_before == 130, "분홍 돼지 kill grants +130 EXP")
+	check(pig_mob.monster_state == "dying" and _total_exp(gs, ch) - pig_exp_before == 65, "분홍 돼지 kill grants +65 EXP")
 	var pig_gold_gain: int = int(ch.get("gold", 0)) - pig_gold_before
-	check(pig_gold_gain >= 63 and pig_gold_gain <= 81, "분홍 돼지 kill grants ~70 gold (got %d)" % pig_gold_gain)
+	check(pig_gold_gain >= 34 and pig_gold_gain <= 42, "분홍 돼지 kill grants ~38 gold (got %d)" % pig_gold_gain)
 	check(gs.codex_kill_count("pig_pink") == pig_pink_kills_before + 1 and pig1.kill_count_session() >= 1, "Codex records 분홍 돼지 kill")
 	check(pig1.chat_history()[pig1.chat_history().size() - 1].contains("분홍 돼지 처치") or pig1.chat_history()[pig1.chat_history().size() - 2].contains("분홍 돼지 처치"), "분홍 돼지 kill is logged")
 	var pig_rng := RandomNumberGenerator.new()
 	pig_rng.seed = 20261224
 	var pig_fur_drops: int = 0
+	var pig_gear_drops: int = 0
 	var pig_bad_drop: bool = false
+	var pig_allowed: Array = ["pig_fur", "potion_hp", "iron_helmet", "chain_armor", "silver_pendant"]
 	for i in range(120):
 		for d in pig1.roll_loot("pig_pink", pig_rng):
-			if str(d["id"]) == "pig_fur":
+			var pid: String = str(d["id"])
+			if pid == "pig_fur":
 				pig_fur_drops += 1
-			elif str(d["id"]) != "potion_hp":
+			elif pid == "iron_helmet" or pid == "chain_armor" or pid == "silver_pendant":
+				pig_gear_drops += 1
+			elif not pig_allowed.has(pid):
 				pig_bad_drop = true
-	check(pig_fur_drops > 20 and not pig_bad_drop, "roll_loot(pig_pink) yields 부드러운 털 at ~55%% and only pig_fur/potion_hp (%d/120)" % pig_fur_drops)
+	check(pig_fur_drops > 20 and not pig_bad_drop, "roll_loot(pig_pink) yields 부드러운 털 at ~55%% and only pig_fur/potion_hp/equipment drops (%d/120)" % pig_fur_drops)
+	check(pig_gear_drops > 0, "roll_loot(pig_pink) drops uncommon equipment (iron_helmet/chain_armor/silver_pendant) over 120 rolls (%d)" % pig_gear_drops)
 
 	# 4 → 5 : 포탈 이동 + 상태 유지 + 혼합 구성
 	var snap_pig_travel: Dictionary = _state_snapshot(gs)
@@ -1604,7 +1611,7 @@ func _run() -> void:
 	pig2._player_attack_cd = 0.0
 	var spotted_exp_before: int = _total_exp(gs, ch)
 	pig2._attack_monster(spotted_mob)
-	check(_total_exp(gs, ch) - spotted_exp_before == 200 and gs.codex_kill_count("pig_spotted") == 1, "점박이 돼지 kill grants +200 EXP and registers in codex")
+	check(_total_exp(gs, ch) - spotted_exp_before == 80 and gs.codex_kill_count("pig_spotted") == 1, "점박이 돼지 kill grants +80 EXP and registers in codex")
 
 	# 5 → 6 : 최상위 서식지 + 네임드 황금 돼지
 	var snap_pig_zone2: Dictionary = _state_snapshot(gs)
@@ -1632,7 +1639,7 @@ func _run() -> void:
 	check(pig3.monster_actors().size() == 25 and pig3_armor == 24 and pig3_kings.size() == 1, "돼지 서식지 3 spawns 24 흙갑옷 돼지 (4×6) + 1 named 황금 돼지")
 	var pig_king = pig3_kings[0]
 	check(pig_king.actor_name == "황금 돼지" and pig_king.monster_named and pig_king.monster_type_id == "pig_king" and is_equal_approx(pig_king.monster_scale, 1.55 * 0.7), "Named pig is 황금 돼지 with scale 1.55×0.7")
-	check(pig_king.monster_max_hp == 560 and pig_king.monster_hp == 560 and pig_king.position.distance_to(_L(266, 122)) <= 8.0 and pig3.is_walkable(pig_king.position), "황금 돼지 guards the north royal yard with 560 HP")
+	check(pig_king.monster_max_hp == 620 and pig_king.monster_hp == 620 and pig_king.position.distance_to(_L(266, 122)) <= 8.0 and pig3.is_walkable(pig_king.position), "황금 돼지 guards the north royal yard with 620 HP")
 	check(_state_snapshot(gs) == snap_pig_zone2, "HP/EXP/gold/inventory/codex persist across 돼지 2→3")
 	# 네임드 황금 돼지 처치
 	_place_player(pig3, pig_king.position + Vector2(-100.0, 0.0))
@@ -1644,9 +1651,9 @@ func _run() -> void:
 	var golden_before: int = _inventory_count(gs, "golden_piggy")
 	var mud_before: int = _inventory_count(gs, "pig_mud_plate")
 	pig3._attack_monster(pig_king)
-	check(pig_king.monster_state == "dying" and _total_exp(gs, ch) - pig_king_exp_before == 1500, "황금 돼지 kill grants +1500 EXP")
+	check(pig_king.monster_state == "dying" and _total_exp(gs, ch) - pig_king_exp_before == 430, "황금 돼지 kill grants +430 EXP")
 	var pig_king_gold_gain: int = int(ch.get("gold", 0)) - pig_king_gold_before
-	check(pig_king_gold_gain >= 405 and pig_king_gold_gain <= 517, "황금 돼지 grants ~450 gold (got %d)" % pig_king_gold_gain)
+	check(pig_king_gold_gain >= 230 and pig_king_gold_gain <= 281, "황금 돼지 grants ~255 gold (got %d)" % pig_king_gold_gain)
 	check(gs.codex_kill_count("pig_king") == 1 and _inventory_count(gs, "golden_piggy") == golden_before + 1 and _inventory_count(gs, "pig_mud_plate") == mud_before + 2, "황금 돼지 guarantees 황금 저금통 조각 + 2 흙갑옷 조각 and codex entry")
 	check(is_equal_approx(pig_king.monster_respawn_timer, pig3.NAMED_RESPAWN_TIME), "Named pig respawns after 20s (got %.1f)" % pig_king.monster_respawn_timer)
 	check(pig3.chat_history()[pig3.chat_history().size() - 1].contains("황금 돼지 처치") or pig3.chat_history()[pig3.chat_history().size() - 2].contains("황금 돼지 처치"), "황금 돼지 kill is logged")
@@ -1671,7 +1678,7 @@ func _run() -> void:
 	check(town_pig2 != null and town_pig2.name == "Town" and gs.hunting_zone == 1 and gs.hunting_prev_zone == 0 and _state_snapshot(gs) == snap_pig_after, "돼지 서식지 1 귀환 포탈 returns to Town and preserves state")
 
 	# =====================================================================
-	# 13) 멧돼지 서식지 (Lv.20~27) — 필드맵 입장 · 1↔2↔3 · 진화·네임드·전투/드랍/도감
+	# 13) 멧돼지 서식지 (Lv.10~15) — 필드맵 입장 · 1↔2↔3 · 진화·네임드·전투/드랍/도감
 	# =====================================================================
 	var boar1: Node = await _enter_region_from_town(town_pig2, "boar")
 	check(boar1 != null and boar1.name == "HuntingGround", "Selecting 멧돼지 서식지 from the field map enters HuntingGround")
@@ -1690,11 +1697,11 @@ func _run() -> void:
 	var boar1_mobs: Array = boar1.monster_actors()
 	var boar1_all_basic: bool = true
 	for m in boar1_mobs:
-		if m.monster_type_id != "boar_basic" or m.actor_name != "멧돼지" or m.monster_max_hp != 240 or m.monster_named or not boar1.is_walkable(m.position):
+		if m.monster_type_id != "boar_basic" or m.actor_name != "멧돼지" or m.monster_max_hp != 420 or m.monster_named or not boar1.is_walkable(m.position):
 			boar1_all_basic = false
 	check(boar1_mobs.size() == 28 and boar1_all_basic, "멧돼지 서식지 1 spawns 28 basic 멧돼지 = 4× the old 7 (Lv.20 · 240 HP)")
-	check(boar1.SPECIES["boar_basic"]["level"] == 20 and boar1.SPECIES["boar_tusk"]["level"] == 23 and boar1.SPECIES["boar_armor"]["level"] == 25 and boar1.SPECIES["boar_king"]["level"] == 27, "Boar line levels: 20 → 23 → 25 → named 27")
-	check(boar1.SPECIES["boar_king"]["named"] == true and boar1.SPECIES["boar_king"]["max_hp"] == 640 and boar1.SPECIES["boar_king"]["exp"] == 3800 and boar1.SPECIES["boar_king"]["gold"] == 980 and boar1.SPECIES["boar_king"]["scale"] == 1.55, "Named 대왕 멧돼지: 640 HP · 3800 EXP · 980 G · scale 1.55")
+	check(boar1.SPECIES["boar_basic"]["level"] == 10 and boar1.SPECIES["boar_tusk"]["level"] == 12 and boar1.SPECIES["boar_armor"]["level"] == 13 and boar1.SPECIES["boar_king"]["level"] == 15, "Boar line levels: 10 → 12 → 13 → named 15")
+	check(boar1.SPECIES["boar_king"]["named"] == true and boar1.SPECIES["boar_king"]["max_hp"] == 980 and boar1.SPECIES["boar_king"]["exp"] == 765 and boar1.SPECIES["boar_king"]["gold"] == 370 and boar1.SPECIES["boar_king"]["scale"] == 1.55, "Named 대왕 멧돼지: 980 HP · 765 EXP · 370 G · scale 1.55")
 	# 기본 멧돼지 처치
 	var boar_mob = boar1_mobs[0]
 	_place_player(boar1, _L(266, 430))
@@ -1704,21 +1711,27 @@ func _run() -> void:
 	var boar_exp_before: int = _total_exp(gs, ch)
 	var boar_gold_before: int = int(ch.get("gold", 0))
 	boar1._attack_monster(boar_mob)
-	check(boar_mob.monster_state == "dying" and _total_exp(gs, ch) - boar_exp_before == 430, "멧돼지 kill grants +430 EXP")
+	check(boar_mob.monster_state == "dying" and _total_exp(gs, ch) - boar_exp_before == 110, "멧돼지 kill grants +110 EXP")
 	var boar_gold_gain: int = int(ch.get("gold", 0)) - boar_gold_before
-	check(boar_gold_gain >= 198 and boar_gold_gain <= 253, "멧돼지 kill grants ~220 gold (got %d)" % boar_gold_gain)
+	check(boar_gold_gain >= 77 and boar_gold_gain <= 94, "멧돼지 kill grants ~85 gold (got %d)" % boar_gold_gain)
 	check(gs.codex_kill_count("boar_basic") == 1 and (boar1.chat_history()[boar1.chat_history().size() - 1].contains("멧돼지 처치") or boar1.chat_history()[boar1.chat_history().size() - 2].contains("멧돼지 처치")), "멧돼지 kill registers in codex and combat log")
 	var boar_rng := RandomNumberGenerator.new()
 	boar_rng.seed = 20261225
 	var bristle_drops: int = 0
+	var boar_gear_drops: int = 0
 	var boar_bad_drop: bool = false
+	var boar_allowed: Array = ["boar_bristle", "potion_hp", "iron_helmet", "chain_armor", "battle_belt"]
 	for i in range(120):
 		for d in boar1.roll_loot("boar_basic", boar_rng):
-			if str(d["id"]) == "boar_bristle":
+			var bid: String = str(d["id"])
+			if bid == "boar_bristle":
 				bristle_drops += 1
-			elif str(d["id"]) != "potion_hp":
+			elif bid == "iron_helmet" or bid == "chain_armor" or bid == "battle_belt":
+				boar_gear_drops += 1
+			elif not boar_allowed.has(bid):
 				boar_bad_drop = true
-	check(bristle_drops > 20 and not boar_bad_drop, "roll_loot(boar_basic) yields 단단한 멧돼지 털 at ~55%% and only boar_bristle/potion_hp (%d/120)" % bristle_drops)
+	check(bristle_drops > 20 and not boar_bad_drop, "roll_loot(boar_basic) yields 단단한 멧돼지 털 at ~55%% and only boar_bristle/potion_hp/equipment drops (%d/120)" % bristle_drops)
+	check(boar_gear_drops > 0, "roll_loot(boar_basic) drops uncommon equipment (iron_helmet/chain_armor/battle_belt) over 120 rolls (%d)" % boar_gear_drops)
 
 	# 7 → 8
 	var snap_boar_travel: Dictionary = _state_snapshot(gs)
@@ -1753,7 +1766,7 @@ func _run() -> void:
 	boar2._player_attack_cd = 0.0
 	var tusk_exp_before: int = _total_exp(gs, ch)
 	boar2._attack_monster(tusk_mob)
-	check(_total_exp(gs, ch) - tusk_exp_before == 630 and gs.codex_kill_count("boar_tusk") == 1, "엄니 멧돼지 kill grants +630 EXP and registers in codex")
+	check(_total_exp(gs, ch) - tusk_exp_before == 135 and gs.codex_kill_count("boar_tusk") == 1, "엄니 멧돼지 kill grants +135 EXP and registers in codex")
 
 	# 8 → 9
 	var snap_boar_zone2: Dictionary = _state_snapshot(gs)
@@ -1780,7 +1793,7 @@ func _run() -> void:
 	check(boar3.monster_actors().size() == 25 and boar3_armor == 24 and boar3_kings.size() == 1, "멧돼지 서식지 3 spawns 24 철갑 멧돼지 (4×6) + 1 named 대왕 멧돼지")
 	var boar_king = boar3_kings[0]
 	check(boar_king.actor_name == "대왕 멧돼지" and boar_king.monster_named and boar_king.monster_type_id == "boar_king" and is_equal_approx(boar_king.monster_scale, 1.55 * 0.7), "Named boar is 대왕 멧돼지 with scale 1.55×0.7")
-	check(boar_king.monster_max_hp == 640 and boar_king.monster_hp == 640 and boar_king.position.distance_to(_L(266, 122)) <= 8.0 and boar3.is_walkable(boar_king.position), "대왕 멧돼지 guards the northern den with 640 HP")
+	check(boar_king.monster_max_hp == 980 and boar_king.monster_hp == 980 and boar_king.position.distance_to(_L(266, 122)) <= 8.0 and boar3.is_walkable(boar_king.position), "대왕 멧돼지 guards the northern den with 980 HP")
 	check(_state_snapshot(gs) == snap_boar_zone2, "HP/EXP/gold/inventory/codex persist across 멧돼지 2→3")
 	# 네임드 대왕 멧돼지 처치
 	_place_player(boar3, boar_king.position + Vector2(-100.0, 0.0))
@@ -1792,9 +1805,9 @@ func _run() -> void:
 	var king_tusk_before: int = _inventory_count(gs, "king_boar_tusk")
 	var red_mane_before: int = _inventory_count(gs, "boar_red_mane")
 	boar3._attack_monster(boar_king)
-	check(boar_king.monster_state == "dying" and _total_exp(gs, ch) - boar_king_exp_before == 3800, "대왕 멧돼지 kill grants +3800 EXP")
+	check(boar_king.monster_state == "dying" and _total_exp(gs, ch) - boar_king_exp_before == 765, "대왕 멧돼지 kill grants +765 EXP")
 	var boar_king_gold_gain: int = int(ch.get("gold", 0)) - boar_king_gold_before
-	check(boar_king_gold_gain >= 882 and boar_king_gold_gain <= 1127, "대왕 멧돼지 grants ~980 gold (got %d)" % boar_king_gold_gain)
+	check(boar_king_gold_gain >= 333 and boar_king_gold_gain <= 407, "대왕 멧돼지 grants ~370 gold (got %d)" % boar_king_gold_gain)
 	check(gs.codex_kill_count("boar_king") == 1 and _inventory_count(gs, "king_boar_tusk") == king_tusk_before + 1 and _inventory_count(gs, "boar_red_mane") == red_mane_before + 2, "대왕 멧돼지 guarantees 대왕의 엄니 + 2 붉은 갈기 and codex entry")
 	check(is_equal_approx(boar_king.monster_respawn_timer, boar3.NAMED_RESPAWN_TIME), "Named boar respawns after 20s (got %.1f)" % boar_king.monster_respawn_timer)
 	check(boar3.chat_history()[boar3.chat_history().size() - 1].contains("대왕 멧돼지 처치") or boar3.chat_history()[boar3.chat_history().size() - 2].contains("대왕 멧돼지 처치"), "대왕 멧돼지 kill is logged")
@@ -2236,6 +2249,11 @@ func _run() -> void:
 	check(gs.calculate_pk_damage(5.0) == 1 and gs.calculate_pk_damage(0.0) == 1 and gs.calculate_pk_damage(-8.0) == 1, "PK damage is never below 1 (raw 5 / 0 / -8 → 1)")
 	check(gs.calculate_pk_damage(14.0) == 1 and gs.calculate_pk_damage(15.0) == 2, "PK damage rounds to nearest (14 → 1, 15 → 2)")
 	check(gs.calculate_pk_damage(50.0, 10.0) == 4 and gs.calculate_pk_damage(50.0, 999.0) == 1, "PK defense is reduced on the same 10%% scale and never zeroes the hit (raw 50 · def 10 → 4)")
+	check(gs.calculate_pk_damage(50.0, 0.0, "mage") == 5 and gs.calculate_pk_damage(50.0, 10.0, "mage") == 5 and gs.calculate_pk_damage(50.0, 999.0, "mage") == 5, "Mage PK ignores target defense completely (raw 50 · def 0/10/999 → 5)")
+	check(gs.calculate_pk_damage(50.0, 10.0, "warrior") == 4 and gs.calculate_pk_damage(50.0, 10.0, "ranger") == 4 and gs.calculate_pk_damage(50.0, 999.0, "warrior") == 1 and gs.calculate_pk_damage(50.0, 999.0, "ranger") == 1, "Warrior/Ranger PK damage is still reduced by target defense (raw 50 · def 10 → 4 · def 999 → 1)")
+	check(gs.calculate_pk_damage(100.0, 999.0, "mage", 30.0) == 7 and gs.calculate_pk_damage(100.0, 0.0, "mage", 30.0) == 7, "Mage PK ignores physical DEF but is reduced by target fire_res (raw 100 · def 999/0 · fire_res 30 → 7)")
+	check(gs.calculate_pk_damage(100.0, 999.0, "mage", 75.0) == 3 and gs.calculate_pk_damage(100.0, 999.0, "mage", 150.0) == 3, "Mage PK fire_res reduction caps at 75%% (raw 100 → min 3)")
+	check(gs.calculate_pk_damage(50.0, 10.0, "warrior", 50.0) == 4 and gs.calculate_pk_damage(50.0, 10.0, "ranger", 50.0) == 4, "Warrior/Ranger PK ignores fire_res and still uses target defense (raw 50 · def 10 · fire_res 50 → 4)")
 	check(gs.active_pk_status() == "normal" and is_equal_approx(gs.hunting_exp_multiplier(), 1.0) and gs.pk_penalty_percent() == 0 and gs.pk_status_text() == "", "PK starts normal: ×1.0 monster EXP · no penalty HUD text")
 
 	# 17-b) 가짜 AI 라이벌 0명 · 마을 안전 지대 · 프레즌스(_apply_online_players)로 들어온 실제 접속자만 라이벌로 표시
@@ -2423,7 +2441,7 @@ func _run() -> void:
 	var retal_rng := RandomNumberGenerator.new()
 	retal_rng.seed = 9002
 	var retal_raw: float = float(r0.rival_raw_atk) * retal_rng.randf_range(0.85, 1.15)
-	var retal_dmg_expected: int = gs.calculate_pk_damage(retal_raw, gs.character_defense(gs.active_character()))
+	var retal_dmg_expected: int = gs.calculate_pk_damage(retal_raw, gs.character_defense(gs.active_character()), str(r0.class_id), float(gs.character_fire_resistance(gs.active_character())))
 	var pk_hp_before_retal: int = int(pk_ch["hp"])
 	_step(pk, 0.05, 1)
 	check(int(pk_ch["hp"]) == pk_hp_before_retal - retal_dmg_expected, "An aggroed rival retaliates with PK damage (10%% of raw %d → %d)" % [r0.rival_raw_atk, retal_dmg_expected])
@@ -2464,7 +2482,7 @@ func _run() -> void:
 	var pk_badge: PanelContainer = _find(pk, "PkStatusBadge") as PanelContainer
 	var pk_label: Label = _find(pk, "PkStatusLabel") as Label
 	check(pk_badge != null and pk_label != null and pk_badge.visible, "Hunting HUD shows the PK penalty badge")
-	check(pk_label.text == "🔴 카오 -30% EXP (60:00)", "HUD badge reads 🔴 카오 -30% EXP (60:00) (%s)" % pk_label.text)
+	check(pk_label.text == "🔴 카오 -30% EXP (60:00)", "HUD badge reads 🔴 카오 -30%% EXP (60:00) (%s)" % pk_label.text)
 	var pk_badge_rect: Rect2 = pk_badge.get_global_rect()
 	var pk_char_badge_rect: Rect2 = (_find(pk, "CharacterBadge") as Control).get_global_rect()
 	check(pk_badge_rect.position.y >= pk_char_badge_rect.end.y - 1.0 and pk_badge_rect.end.x <= 720.5 and pk_badge_rect.end.y <= 250.0, "PK badge sits right under the hunting character badge in the viewport (%s vs %s)" % [str(pk_badge_rect), str(pk_char_badge_rect)])
@@ -2686,6 +2704,8 @@ func _run() -> void:
 	mk._player_attack_cd = 0.0
 	mk.fx_layer().clear_all()
 	mk._rival_rng.seed = 777
+	var saved_mv_defense: float = mv.rival_defense
+	mv.rival_defense = 999.0
 	var mage_hit: Dictionary = _expected_pk_damage(gs, mk, mv, 777)
 	check(mk._attack_rival(mv), "Mage can PK a rival from 300px with a magic missile")
 	check(mk.fx_layer().projectile_count() == 1 and mk.fx_layer().projectile_kinds().has("magic_missile"), "Mage PK launches a visible magic missile")
@@ -2697,6 +2717,8 @@ func _run() -> void:
 		if mv.rival_hp < mv.rival_max_hp:
 			break
 	check(mv.rival_hp == mv.rival_max_hp - int(mage_hit["damage"]), "Magic missile PK hits the rival for 10%% PK damage (raw %.1f → %d)" % [float(mage_hit["raw"]), int(mage_hit["damage"])])
+	check(int(mage_hit["damage"]) == maxi(1, int(round(float(mage_hit["raw"]) * 0.10))), "Mage PK ignores the rival's 999 DEF — same 10%% damage as against 0 DEF (raw %.1f → %d)" % [float(mage_hit["raw"]), int(mage_hit["damage"])])
+	mv.rival_defense = saved_mv_defense
 	check(mk.fx_layer().projectile_count() == 0 and mk.fx_layer().burst_count() > 0, "Magic missile PK impact spawns a magic burst")
 	check(not mk._attack_rival(mv), "Mage PK attack is rejected during the 2.2s cooldown")
 	gs.set_pk_now_override(-1.0)
@@ -2783,6 +2805,60 @@ func _run() -> void:
 	cloud.handle_realtime_message_text(JSON.stringify({"topic": "realtime:kingrpg:hunt_1", "event": "broadcast", "payload": {"type": "broadcast", "event": "chat", "payload": {"account_id": "acc_harin", "nickname": "접속하린", "text": "사냥 같이해요"}}}))
 	check(rt_rival.has_bubble() and rt_rival.bubble_text() == "사냥 같이해요", "realtime chat shows the speech bubble on the hunting rival")
 	check("\n".join(mk.chat_history()).contains("[접속하린]: 사냥 같이해요"), "realtime chat appends to the hunting chat log")
+
+	# =====================================================================
+	# v13 사냥터 드랍 장비 — 몬스터 드랍은 고급(uncommon · 초록)만, 네임드 보스도 고급 확률 드랍, 상점 장비보다 성능 우위
+	# =====================================================================
+	var drop_unknown_grade: Array = []
+	var drop_in_shop: Array = []
+	var drop_ids_seen: Dictionary = {}
+	var drop_ids_by_slot: Dictionary = {}
+	for sid in mk.SPECIES.keys():
+		for entry in mk.SPECIES[sid].get("drops", []):
+			var did: String = str(entry["id"])
+			if not gs.is_equipment_item(did):
+				continue
+			drop_ids_seen[did] = true
+			var dslot: String = str(gs.item_info(did).get("slot", ""))
+			if not drop_ids_by_slot.has(dslot):
+				drop_ids_by_slot[dslot] = {}
+			drop_ids_by_slot[dslot][did] = true
+			if gs.item_grade(did) != "uncommon":
+				drop_unknown_grade.append("%s:%s:%s" % [str(sid), did, gs.item_grade(did)])
+			if gs.SHOP_ITEM_IDS.has(did):
+				drop_in_shop.append(did)
+	check(drop_unknown_grade.is_empty(), "Every hunting-ground drop equipment is uncommon(green) — rare/unique/legendary not added yet — bad: %s" % str(drop_unknown_grade))
+	check(drop_in_shop.is_empty(), "No hunting-ground drop equipment is sold in the Town Shop — bad: %s" % str(drop_in_shop))
+	check(drop_ids_seen.size() == 13 and drop_ids_seen.has("knight_longsword") and drop_ids_seen.has("wind_composite_bow") and drop_ids_seen.has("rune_staff") and drop_ids_seen.has("iron_kite_shield") and drop_ids_seen.has("feather_quiver") and drop_ids_seen.has("mana_crystal_orb") and drop_ids_seen.has("iron_helmet") and drop_ids_seen.has("chain_armor") and drop_ids_seen.has("steel_gauntlets") and drop_ids_seen.has("light_battle_boots") and drop_ids_seen.has("ruby_ring") and drop_ids_seen.has("silver_pendant") and drop_ids_seen.has("battle_belt"), "Drop tables cover all 13 uncommon Lv.10 equipment pieces across all 3 habitats (%d distinct drop gear ids)" % drop_ids_seen.size())
+	for pair in [["slime_king", "rune_staff"], ["slime_king", "ruby_ring"], ["slime_king", "silver_pendant"], ["pig_king", "wind_composite_bow"], ["pig_king", "iron_helmet"], ["pig_king", "chain_armor"], ["pig_king", "silver_pendant"], ["boar_king", "knight_longsword"], ["boar_king", "rune_staff"], ["boar_king", "iron_kite_shield"], ["boar_king", "battle_belt"]]:
+		var boss_found: bool = false
+		for entry in mk.SPECIES[pair[0]].get("drops", []):
+			if str(entry["id"]) == pair[1]:
+				boss_found = true
+		check(boss_found and gs.item_grade(pair[1]) == "uncommon", "Named boss %s drops uncommon(고급) equipment %s" % [pair[0], pair[1]])
+
+	# 상점 장비 성능 < 드랍 장비 성능 (같은 부위 · 같은 등급 요구 레벨 이상)
+	var score_of := func(item_id: String) -> int:
+		var b: Dictionary = gs.item_bonus(item_id)
+		return int(b.get("atk", 0)) * 10 + int(b.get("def", 0)) * 10 + int(b.get("hp", 0)) + int(b.get("mp", 0)) + (int(b.get("str", 0)) + int(b.get("vit", 0)) + int(b.get("int", 0)) + int(b.get("dex", 0)) + int(b.get("mp_stat", 0)) + int(b.get("luk", 0))) * 10
+	var balance_bad: Array = []
+	for shop_gid in gs.SHOP_ITEM_IDS:
+		if gs.is_stackable(str(shop_gid)):
+			continue
+		var shop_slot: String = str(gs.item_info(str(shop_gid)).get("slot", ""))
+		var shop_req: int = gs.item_req_level(str(shop_gid))
+		var shop_score: int = int(score_of.call(str(shop_gid)))
+		var slot_drops: Dictionary = drop_ids_by_slot.get(shop_slot, {})
+		for drop_did in slot_drops.keys():
+			if gs.item_req_level(str(drop_did)) < shop_req:
+				continue
+			if int(score_of.call(str(drop_did))) <= shop_score:
+				balance_bad.append("%s(%d) vs %s(%d)" % [str(shop_gid), shop_score, str(drop_did), int(score_of.call(str(drop_did)))])
+	check(balance_bad.is_empty(), "Every Town Shop equipment is strictly weaker than hunting-ground drop gear of the same slot at same/higher req_level — bad: %s" % str(balance_bad))
+
+	# 드랍 로그 색상 아키텍처 — 채팅 RichText 변환(고급 초록 · 희귀 파랑 · 유니크 보라 · 전설 검붉은색; 희귀 이상은 추후 콘텐츠용)
+	var grade_markup: String = mk._chat_markup_line("획득: {{UNCOMMON}}기사단의 장검{{/UNCOMMON}} · {{RARE}}왕실 대검{{/RARE}} · {{UNIQUE}}심연의 마검{{/UNIQUE}} · {{LEGENDARY}}용살자의 성검{{/LEGENDARY}}")
+	check(grade_markup.contains("[color=#59eb73]기사단의 장검[/color]") and grade_markup.contains("[color=#59adff]왕실 대검[/color]") and grade_markup.contains("[color=#bf66ff]심연의 마검[/color]") and grade_markup.contains("[color=#c71f2e]용살자의 성검[/color]"), "Drop log grade colors ready: uncommon green · rare blue · unique purple · legendary dark crimson (%s)" % grade_markup)
 
 	# 정리 — 세션/클라우드 상태 원복
 	gs.active_character()["pk_status"] = "normal"

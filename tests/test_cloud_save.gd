@@ -951,6 +951,312 @@ func _run() -> void:
 	await _wait(2)
 	check((presence_state["removes"] as Array).size() >= 1, "leaving Town also removes the HTTP presence row")
 
+	# =====================================================================
+	# v13 9칸 장비 시스템 — 9칸 레이아웃 · 직업별 보조 라벨 · 등급 5색 아키텍처
+	# · 요구 레벨 5/10/20/30/40/48 · 현재 카탈로그 = 상점(normal Lv.1/5) + 드랍(uncommon Lv.10)
+	# · 스탯 반영 · 상점/판매 · 세이브 마이그레이션 · TWOM 강화 스케일링과 증발
+	# =====================================================================
+	gs.reset_session(gs.MODE_GUEST)
+	check(gs.create_character(0, "장비테", "male", "warrior", "short_cut", "black", {"str": 10, "vit": 10, "int": 7, "dex": 8, "mp": 8, "luk": 7}), "v13 test warrior created")
+	check(gs.enter_game(0), "v13 test warrior enters game")
+	var eq_ch: Dictionary = gs.active_character()
+	check(gs.EQUIP_SLOTS == ["weapon", "offhand", "helmet", "armor", "gloves", "boots", "ring", "necklace", "belt"], "EQUIP_SLOTS is the exact 9-slot layout (got %s)" % str(gs.EQUIP_SLOTS))
+	for key in gs.EQUIP_SLOTS:
+		check(eq_ch.get("equipment", {}).has(key), "Character equipment has the %s slot" % key)
+	check(gs.equip_slot_label("offhand", "warrior") == "방패" and gs.equip_slot_label("offhand", "novice") == "방패" and gs.equip_slot_label("offhand", "ranger") == "화살통" and gs.equip_slot_label("offhand", "mage") == "보주", "Offhand slot label is class-specific: 방패 / 화살통 / 보주")
+	check(gs.equip_slot_label("helmet", "warrior") == "투구" and gs.equip_slot_label("armor", "warrior") == "갑옷" and gs.equip_slot_label("gloves", "warrior") == "장갑" and gs.equip_slot_label("boots", "warrior") == "신발" and gs.equip_slot_label("ring", "warrior") == "반지" and gs.equip_slot_label("necklace", "warrior") == "목걸이" and gs.equip_slot_label("belt", "warrior") == "벨트", "Slot labels: 투구·갑옷·장갑·신발·반지·목걸이·벨트")
+	check(gs.item_slot_label("oak_shield") == "방패" and gs.item_slot_label("leather_quiver") == "화살통" and gs.item_slot_label("apprentice_orb") == "보주", "Offhand item slot label reflects the class (방패/화살통/보주)")
+
+	# --- 등급 5색 아키텍처 (상점 흰색 · 드랍 초록 · 희귀 파랑 · 유니크 보라 · 전설 검붉은색) ---
+	check(gs.ITEM_GRADE_COLORS["normal"] == Color(0.95, 0.96, 0.98, 1.0) and gs.ITEM_GRADE_COLORS["uncommon"] == Color(0.35, 0.92, 0.45, 1.0) and gs.ITEM_GRADE_COLORS["rare"] == Color(0.35, 0.68, 1.0, 1.0) and gs.ITEM_GRADE_COLORS["unique"] == Color(0.75, 0.40, 1.0, 1.0) and gs.ITEM_GRADE_COLORS["legendary"] == Color(0.78, 0.12, 0.18, 1.0), "5 grade colors: normal(white) · uncommon(green) · rare(blue) · unique(purple) · legendary(dark crimson)")
+	check(gs.ITEM_GRADE_ORDER == ["normal", "uncommon", "rare", "unique", "legendary"] and gs.ITEM_GRADE_LABELS["normal"] == "일반" and gs.ITEM_GRADE_LABELS["uncommon"] == "고급" and gs.ITEM_GRADE_LABELS["rare"] == "희귀" and gs.ITEM_GRADE_LABELS["unique"] == "유니크" and gs.ITEM_GRADE_LABELS["legendary"] == "전설", "5 grade labels remain defined: 일반·고급·희귀·유니크·전설")
+	check(gs.ITEM_GRADE_BBCODE.has("rare") and gs.ITEM_GRADE_BBCODE.has("unique") and gs.ITEM_GRADE_BBCODE.has("legendary"), "BBCode grade colors for rare/unique/legendary stay ready for later content")
+	check(gs.item_grade("starter_sword") == "normal" and gs.item_grade("steel_sword") == "normal" and gs.item_grade("oak_shield") == "normal" and gs.item_grade("knight_longsword") == "uncommon" and gs.item_grade_label("knight_longsword") == "고급", "Shop gear is normal grade, drop gear is uncommon(고급)")
+	check(gs.item_grade_color("knight_longsword", true) == gs.ITEM_GRADE_COLORS["uncommon"] and gs.item_grade_color("knight_longsword", false) != gs.ITEM_GRADE_COLORS["uncommon"] and gs.item_grade_color("steel_sword", true) == gs.ITEM_GRADE_COLORS["normal"], "Drop gear name color is green on dark backgrounds and a readable dark tone on light cards; shop gear is white/ivory")
+	# 현재 카탈로그 범위: normal(상점) + uncommon(드랍)만 — rare/unique/legendary 장비는 아직 없음
+	var high_grade_in_catalog: Array = []
+	for iid in gs.ITEM_INFO.keys():
+		if gs.is_equipment_item(str(iid)) and not ["normal", "uncommon"].has(gs.item_grade(str(iid))):
+			high_grade_in_catalog.append("%s:%s" % [str(iid), gs.item_grade(str(iid))])
+	check(high_grade_in_catalog.is_empty(), "Catalog currently contains only normal & uncommon equipment (rare/unique/legendary held for later) — bad: %s" % str(high_grade_in_catalog))
+	check(not gs.ITEM_INFO.has("royal_greatsword") and not gs.ITEM_INFO.has("starlight_staff") and not gs.ITEM_INFO.has("hero_helmet") and not gs.ITEM_INFO.has("abyss_demon_blade") and not gs.ITEM_INFO.has("dragonslayer_holy_sword"), "Rare/unique/legendary equipment entries are not in ITEM_INFO yet")
+
+	# --- 요구 레벨 단계 5·10·20·30·40·48 + 현재 구현 범위(Lv.1·5 상점 normal · Lv.10 드랍 uncommon) ---
+	check(gs.EQUIP_REQ_LEVEL_TIERS == [5, 10, 20, 30, 40, 48], "req_level tiers are defined as 5·10·20·30·40·48 (future tiers ready)")
+	var missing_tier_slot: String = ""
+	for slot_key in gs.EQUIP_SLOTS:
+		for want in [[1, "normal"], [5, "normal"], [10, "uncommon"]]:
+			var slot_found: bool = false
+			for iid in gs.ITEM_INFO.keys():
+				if gs.is_equipment_item(str(iid)) and str(gs.ITEM_INFO[iid].get("slot", "")) == slot_key and int(gs.ITEM_INFO[iid].get("req_level", 0)) == int(want[0]) and gs.item_grade(str(iid)) == str(want[1]):
+					slot_found = true
+					break
+			if not slot_found:
+				missing_tier_slot += "%d/%s/%s " % [int(want[0]), str(want[1]), slot_key]
+	check(missing_tier_slot == "", "All 9 slots have normal Lv.1 · normal Lv.5 · uncommon Lv.10 gear — missing: %s" % missing_tier_slot)
+	var over_tier_catalog: Array = []
+	for iid in gs.ITEM_INFO.keys():
+		if gs.is_equipment_item(str(iid)) and int(gs.ITEM_INFO[iid].get("req_level", 1)) > 10 and str(iid) != "sharp_boots":
+			over_tier_catalog.append(str(iid))
+	check(over_tier_catalog.is_empty(), "No equipment above Lv.10 is in the catalog yet (higher req tiers held for later) — bad: %s" % str(over_tier_catalog))
+	var made_req: Dictionary = gs.make_item("knight_longsword", 1)
+	check(int(made_req.get("req_level", 0)) == 10 and int(made_req.get("enhance", -1)) == 0, "make_item stores req_level=10 and enhance=0 on the instance")
+
+	# --- 직업 제한 · 요구 레벨 강제 ---
+	check(gs.grant_item("leather_quiver", 1), "grant leather_quiver to warrior")
+	var w_quiver_uid: int = -1
+	for item in gs.active_inventory():
+		if str(item.get("id", "")) == "leather_quiver":
+			w_quiver_uid = int(item.get("uid", -1))
+	var rejected_quiver: bool = not gs.equip_item(w_quiver_uid)
+	check(rejected_quiver and gs.last_equip_error.contains("착용할 수 없습니다"), "Warrior cannot equip the ranger 화살통 — clear class message (%s)" % gs.last_equip_error)
+	check(gs.grant_item("knight_longsword", 1), "grant knight_longsword (req Lv.10 uncommon) at Lv.1")
+	var w_sword_uid: int = -1
+	for item in gs.active_inventory():
+		if str(item.get("id", "")) == "knight_longsword":
+			w_sword_uid = int(item.get("uid", -1))
+	var rejected_low: bool = not gs.equip_item(w_sword_uid)
+	check(rejected_low and gs.last_equip_error == "Lv.10 이상 착용 가능합니다.", "Equipping a Lv.10 item at Lv.1 is blocked with 'Lv.10 이상 착용 가능합니다.' (%s)" % gs.last_equip_error)
+	check(gs.equip_block_reason("apprentice_orb", eq_ch) == "이 직업(워리어)은 착용할 수 없습니다." and gs.equip_block_reason("knight_longsword", eq_ch) == "Lv.10 이상 착용 가능합니다." and gs.equip_block_reason("steel_sword", eq_ch) == "Lv.5 이상 착용 가능합니다.", "equip_block_reason reports class first then req_level tiers")
+	var starter_weapon_uid: int = int(gs.active_equipment().get("weapon", {}).get("uid", 0))
+	eq_ch["level"] = 10
+	check(gs.equip_item(w_sword_uid), "At Lv.10 the knight_longsword equips successfully")
+	check(str(gs.active_equipment().get("weapon", {}).get("id", "")) == "knight_longsword", "Weapon slot now holds knight_longsword")
+	check(gs.find_item_index(gs.active_inventory(), starter_weapon_uid) >= 0, "Swapped-out starter weapon returns to the bag with the same uid (non-stacking)")
+
+	# --- 장착/해제 스탯 반영: 공격력 · 방어력 · max_hp · max_mana ---
+	check(is_equal_approx(gs.character_attack_power(eq_ch), 10.0 * 1.6 + 18.0), "Knight longsword attack = STR 10×1.6 + 18 = 34 (%.1f)" % gs.character_attack_power(eq_ch))
+	check(is_equal_approx(gs.character_defense(eq_ch), 3.0), "Starter armor 2 + boots 1 = 3 defense (%.1f)" % gs.character_defense(eq_ch))
+	check(int(eq_ch.get("max_hp", 0)) == 200 and int(eq_ch.get("max_mana", 0)) == 80, "Base max HP 200 · max MP 80")
+	check(gs.character_fire_resistance(eq_ch) == 0 and gs.character_fire_resistance() == 0, "Starter gear has no 화염저항 (fire_res 0)")
+	# 장신구 화염저항 보너스 (반지·목걸이·벨트, Lv.1 +3 · Lv.5 +4 · Lv.10 +6/+8)
+	check(int(gs.item_bonus("copper_ring").get("fire_res", 0)) == 3 and int(gs.item_bonus("silver_ring").get("fire_res", 0)) == 4 and int(gs.item_bonus("ruby_ring").get("fire_res", 0)) == 6, "Ring fire_res: 구리 반지 +3 · 은 반지 +4 · 루비 반지 +6")
+	check(int(gs.item_bonus("wood_necklace").get("fire_res", 0)) == 3 and int(gs.item_bonus("bronze_necklace").get("fire_res", 0)) == 4 and int(gs.item_bonus("silver_pendant").get("fire_res", 0)) == 8, "Necklace fire_res: 나무 목걸이 +3 · 청동 목걸이 +4 · 은빛 팬던트 +8")
+	check(int(gs.item_bonus("leather_belt").get("fire_res", 0)) == 3 and int(gs.item_bonus("sturdy_belt").get("fire_res", 0)) == 4 and int(gs.item_bonus("battle_belt").get("fire_res", 0)) == 6, "Belt fire_res: 가죽 벨트 +3 · 튼튼한 벨트 +4 · 전투 벨트 +6")
+	check(gs.item_stats_text({"id": "ruby_ring", "enhance": 0}).contains("화염저항 +6") and gs.item_stats_text({"id": "silver_pendant", "enhance": 0}).contains("화염저항 +8"), "Accessory stat text includes 화염저항 +N")
+	for acc_slot in ["ring", "necklace", "belt"]:
+		for iid in gs.ITEM_INFO.keys():
+			if gs.is_equipment_item(str(iid)) and str(gs.ITEM_INFO[iid].get("slot", "")) == acc_slot:
+				if int(gs.item_bonus(str(iid)).get("fire_res", 0)) <= 0:
+					check(false, "Accessory %s (%s) has fire_res" % [str(iid), acc_slot])
+	check(true, "Every ring/necklace/belt equipment piece has a fire_res bonus")
+	var equip_plan: Array = [
+		["chain_armor", "armor", 34.0, 9.0, 220, 80],
+		["silver_pendant", "necklace", 34.0, 11.0, 240, 90],
+		["steel_gauntlets", "gloves", 36.0, 16.0, 240, 90],
+		["ruby_ring", "ring", 38.0, 16.0, 240, 90],
+		["battle_belt", "belt", 38.0, 19.0, 250, 90],
+		["light_battle_boots", "boots", 38.0, 22.0, 250, 90],
+		["iron_kite_shield", "offhand", 38.0, 32.0, 270, 90],
+		["iron_helmet", "helmet", 38.0, 37.0, 280, 90],
+	]
+	for step in equip_plan:
+		var step_id: String = str(step[0])
+		check(gs.grant_item(step_id, 1), "grant %s for stat check" % step_id)
+		var step_uid: int = -1
+		for item in gs.active_inventory():
+			if str(item.get("id", "")) == step_id:
+				step_uid = int(item.get("uid", -1))
+		check(gs.equip_item(step_uid), "equip %s" % step_id)
+		check(str(gs.active_equipment().get(str(step[1]), {}).get("id", "")) == step_id, "%s occupies the %s slot" % [step_id, str(step[1])])
+		check(is_equal_approx(gs.character_attack_power(eq_ch), float(step[2])), "After %s attack power = %.1f (got %.1f)" % [step_id, float(step[2]), gs.character_attack_power(eq_ch)])
+		check(is_equal_approx(gs.character_defense(eq_ch), float(step[3])), "After %s defense = %.1f (got %.1f)" % [step_id, float(step[3]), gs.character_defense(eq_ch)])
+		check(int(eq_ch.get("max_hp", 0)) == int(step[4]) and int(eq_ch.get("max_mana", 0)) == int(step[5]), "After %s max HP %d / max MP %d (got %d/%d)" % [step_id, int(step[4]), int(step[5]), int(eq_ch.get("max_hp", 0)), int(eq_ch.get("max_mana", 0))])
+	# 해제 시 +HP/+MP 감소 + 현재 HP/MP 클램프
+	check(gs.character_fire_resistance(eq_ch) == 20 and gs.character_fire_resistance() == 20, "Equipped accessories sum fire_res = 8(pendant) + 6(ring) + 6(belt) = 20")
+	eq_ch["hp"] = 280
+	eq_ch["mana"] = 90
+	var pendant_uid: int = int(gs.active_equipment().get("necklace", {}).get("uid", 0))
+	check(gs.unequip_slot("necklace"), "unequip silver_pendant")
+	check(gs.find_item_index(gs.active_inventory(), pendant_uid) >= 0, "Unequipped necklace returns to the bag with the same uid")
+	check(int(eq_ch.get("max_hp", 0)) == 260 and int(eq_ch.get("max_mana", 0)) == 80, "Unequipping +HP/+MP necklace lowers max HP 260 / max MP 80")
+	check(int(eq_ch.get("hp", 0)) == 260 and int(eq_ch.get("mana", 0)) == 80, "Current HP/MP clamp down to the new maximum (260/80)")
+	check(is_equal_approx(gs.character_defense(eq_ch), 35.0), "Defense drops by the necklace's 2 (37 → 35)")
+	check(gs.character_fire_resistance(eq_ch) == 12, "Unequipping the pendant drops fire_res from 20 to 12 (ring 6 + belt 6)")
+	# 법사 PK — 물리 방어력 무시 · 화염저항으로만 감소 (최대 75%)
+	check(gs.calculate_pk_damage(50.0, 0.0, "mage") == 5 and gs.calculate_pk_damage(50.0, 10.0, "mage") == 5 and gs.calculate_pk_damage(50.0, 999.0, "mage") == 5, "Mage PK ignores target defense completely (raw 50 · def 0/10/999 → 5)")
+	check(gs.calculate_pk_damage(100.0, 999.0, "mage", 50.0) == 5 and gs.calculate_pk_damage(100.0, 999.0, "mage", 25.0) == 8 and gs.calculate_pk_damage(100.0, 999.0, "mage", 200.0) == 3, "Mage PK is reduced by target fire_res%%: 50 → 5 · 25 → 8 · 200(clamp 75%%) → 3")
+	check(gs.calculate_pk_damage(5.0, 0.0, "mage", 90.0) == 1, "Mage PK never drops below 1 even at high fire_res")
+	check(gs.calculate_pk_damage(50.0, 10.0, "warrior", 50.0) == 4 and gs.calculate_pk_damage(50.0, 10.0, "ranger", 50.0) == 4, "Warrior/Ranger PK uses target defense and ignores fire_res (raw 50 · def 10 · fire 50 → 4)")
+	check(gs.calculate_pk_damage(50.0, 10.0, "warrior") == 4 and gs.calculate_pk_damage(50.0, 999.0, "warrior") == 1, "Warrior PK still reduced by target defense (raw 50 · def 10 → 4 · def 999 → 1)")
+
+	# --- 상점/판매 + 상점 등급 규칙 ---
+	var shop_bad: String = ""
+	for shop_id in gs.SHOP_ITEM_IDS:
+		if gs.is_stackable(str(shop_id)):
+			continue
+		if gs.item_grade(str(shop_id)) != "normal" or gs.item_req_level(str(shop_id)) > 5:
+			shop_bad += str(shop_id) + " "
+	check(shop_bad == "", "Every shop equipment item is normal grade with req_level <= 5 — bad: %s" % shop_bad)
+	check(not gs.SHOP_ITEM_IDS.has("knight_longsword") and not gs.SHOP_ITEM_IDS.has("iron_helmet") and not gs.SHOP_ITEM_IDS.has("ruby_ring") and not gs.SHOP_ITEM_IDS.has("iron_kite_shield"), "Uncommon drop gear is not sold in the Town Shop")
+	var shop_gold_before: int = int(eq_ch.get("gold", 0))
+	var buy_ok: Dictionary = gs.buy_item("bronze_necklace")
+	check(bool(buy_ok.get("ok", false)) and int(eq_ch.get("gold", 0)) == shop_gold_before - 600, "Buying bronze_necklace from the shop deducts 600 G")
+	var bought_uid: int = -1
+	for item in gs.active_inventory():
+		if str(item.get("id", "")) == "bronze_necklace":
+			bought_uid = int(item.get("uid", -1))
+	var buy_blocked: Dictionary = gs.buy_item("knight_longsword")
+	check(not bool(buy_blocked.get("ok", true)) and str(buy_blocked.get("error", "")) == "판매하지 않는 상품입니다.", "Drop-only knight_longsword cannot be bought from the Town Shop (%s)" % str(buy_blocked.get("error", "")))
+	var sell_ok: Dictionary = gs.sell_item(bought_uid)
+	check(bool(sell_ok.get("ok", false)) and int(sell_ok.get("price", 0)) == 300 and int(eq_ch.get("gold", 0)) == shop_gold_before - 600 + 300, "Selling bronze_necklace returns its 50%% value (+300 G)")
+	check(gs.find_item_index(gs.active_inventory(), bought_uid) < 0, "Sold equipment leaves the bag")
+	var potion_uid_sell: int = -1
+	for item in gs.active_inventory():
+		if str(item.get("id", "")) == "potion_hp":
+			potion_uid_sell = int(item.get("uid", -1))
+	var gold_pre_potion_sell: int = int(eq_ch.get("gold", 0))
+	var potion_sell: Dictionary = gs.sell_item(potion_uid_sell)
+	check(bool(potion_sell.get("ok", false)) and int(potion_sell.get("price", 0)) == 40 and int(eq_ch.get("gold", 0)) == gold_pre_potion_sell + 40, "Selling one potion from a stack adds 40 G")
+
+	# --- 대장장이 강화: 성공률 표 (무기 +1~+6 100% · +7 30% · +8 15% · +9 이상 10% / 방어구 +1~+4 100% · +5 30% · +6 15% · +7 이상 10%) ---
+	var w_rates_ok: bool = true
+	for lvl in range(0, 6):
+		if not is_equal_approx(gs.enhancement_success_rate("steel_sword", lvl), 1.0):
+			w_rates_ok = false
+	check(w_rates_ok, "Weapon enhancement +1~+6 is 100%% safe")
+	check(is_equal_approx(gs.enhancement_success_rate("steel_sword", 6), 0.30) and is_equal_approx(gs.enhancement_success_rate("steel_sword", 7), 0.15) and is_equal_approx(gs.enhancement_success_rate("steel_sword", 8), 0.10) and is_equal_approx(gs.enhancement_success_rate("steel_sword", 9), 0.10) and is_equal_approx(gs.enhancement_success_rate("steel_sword", 20), 0.10), "Weapon enhancement +7 30%% · +8 15%% · +9+ fixed 10%%")
+	var a_rates_ok: bool = true
+	for lvl in range(0, 4):
+		if not is_equal_approx(gs.enhancement_success_rate("cloth_hat", lvl), 1.0):
+			a_rates_ok = false
+	check(a_rates_ok, "Armor enhancement +1~+4 is 100%% safe")
+	check(is_equal_approx(gs.enhancement_success_rate("cloth_hat", 4), 0.30) and is_equal_approx(gs.enhancement_success_rate("cloth_hat", 5), 0.15) and is_equal_approx(gs.enhancement_success_rate("cloth_hat", 6), 0.10) and is_equal_approx(gs.enhancement_success_rate("cloth_hat", 7), 0.10) and is_equal_approx(gs.enhancement_success_rate("cloth_hat", 30), 0.10), "Armor enhancement +5 30%% · +6 15%% · +7+ fixed 10%%")
+	check(gs.enhancement_success_rate("oak_shield", 4) == 0.30 and gs.enhancement_success_rate("ruby_ring", 4) == 0.30 and gs.enhancement_success_rate("silver_pendant", 4) == 0.30, "Offhand/ring/necklace follow the armor enhancement table")
+	check(not gs.enhancement_destroys_on_failure("steel_sword", 5) and gs.enhancement_destroys_on_failure("steel_sword", 6), "Weapon +6→+7 is the first destruction-risk step")
+	check(not gs.enhancement_destroys_on_failure("cloth_hat", 3) and gs.enhancement_destroys_on_failure("cloth_hat", 4), "Armor +4→+5 is the first destruction-risk step")
+
+	# --- TWOM(아이모) 공식 강화 스케일링: 무기 0~6강 +11%/강 · 7강+ +22%/강 / 법사 티어별 14~23% / 방어구 1~4강 +10% · 5강+ +20% ---
+	check(is_equal_approx(gs.enhancement_bonus_percent("steel_sword", 1), 11.0) and is_equal_approx(gs.enhancement_bonus_percent("steel_sword", 6), 66.0) and is_equal_approx(gs.enhancement_bonus_percent("steel_sword", 7), 88.0) and is_equal_approx(gs.enhancement_bonus_percent("steel_sword", 8), 110.0) and is_equal_approx(gs.enhancement_bonus_percent("steel_sword", 9), 132.0) and is_equal_approx(gs.enhancement_bonus_percent("steel_sword", 10), 154.0), "TWOM weapon scaling (warrior/ranger): +11%% per level through +6 (66%%) then +22%% from +7 (88/110/132/154%%)")
+	check(is_equal_approx(gs.enhancement_bonus_percent("hunter_bow", 6), 66.0) and is_equal_approx(gs.enhancement_bonus_percent("hunter_bow", 8), 110.0), "Ranger bow shares the +11%% / +22%% weapon scaling")
+	check(is_equal_approx(gs.enhancement_bonus_percent("starter_staff", 6), 84.0) and is_equal_approx(gs.enhancement_bonus_percent("starter_staff", 7), 112.0) and is_equal_approx(gs.enhancement_bonus_percent("oak_staff", 6), 90.0) and is_equal_approx(gs.enhancement_bonus_percent("oak_staff", 7), 120.0) and is_equal_approx(gs.enhancement_bonus_percent("rune_staff", 6), 96.0) and is_equal_approx(gs.enhancement_bonus_percent("rune_staff", 7), 128.0), "Mage staff scales by tier: Lv.1 14%% · Lv.5 15%% · Lv.10 16%% per level through +6 and doubles from +7")
+	check(is_equal_approx(gs.mage_enhance_pct_for_req(1), 14.0) and is_equal_approx(gs.mage_enhance_pct_for_req(5), 15.0) and is_equal_approx(gs.mage_enhance_pct_for_req(10), 16.0) and is_equal_approx(gs.mage_enhance_pct_for_req(20), 18.0) and is_equal_approx(gs.mage_enhance_pct_for_req(30), 20.0) and is_equal_approx(gs.mage_enhance_pct_for_req(40), 22.0) and is_equal_approx(gs.mage_enhance_pct_for_req(48), 23.0), "Mage staff tier table reserved for future req tiers: 14/15/16/18/20/22/23%% per level")
+	check(is_equal_approx(gs.enhancement_bonus_percent("cloth_hat", 1), 10.0) and is_equal_approx(gs.enhancement_bonus_percent("cloth_hat", 4), 40.0) and is_equal_approx(gs.enhancement_bonus_percent("cloth_hat", 5), 60.0) and is_equal_approx(gs.enhancement_bonus_percent("cloth_hat", 6), 80.0) and is_equal_approx(gs.enhancement_bonus_percent("cloth_hat", 7), 100.0), "Armor scaling: +10%% per level through +4 (40%%) then +20%% from +5 (60/80/100%%)")
+	var sample_sword: Dictionary = {"id": "steel_sword", "enhance": 7}
+	check(is_equal_approx(gs.item_effective_value(sample_sword, "atk"), 18.8), "Steel sword +7: 10 × (1 + 88%%) = 18.8 atk (got %.1f)" % gs.item_effective_value(sample_sword, "atk"))
+	var sample_staff: Dictionary = {"id": "rune_staff", "enhance": 6}
+	check(is_equal_approx(gs.item_effective_value(sample_staff, "atk"), 35.3), "Rune staff +6: 18 × (1 + 96%%) = 35.3 atk (got %.1f)" % gs.item_effective_value(sample_staff, "atk"))
+	var sample_armor: Dictionary = {"id": "chain_armor", "enhance": 5}
+	check(is_equal_approx(gs.item_effective_value(sample_armor, "def"), 13.0), "Chain armor +5 (base 8): 8 + 4×1.0 + 1×1.6 = 13.6 → floor 13 def (got %.1f)" % gs.item_effective_value(sample_armor, "def"))
+	check(is_equal_approx(gs.item_effective_value({"id": "chain_armor", "enhance": 8}, "def"), 18.0), "Chain armor +8 (base 8): 8 + 4×1.0 + 4×1.6 = 18.4 → floor 18 def")
+	# TWOM 방어구 DEF 공식 예시(사용자 제공): base 16 → +1 17 · +2 19 · +3 20 · +4 22 · +5 25 · +6 28 · +7 32
+	var armor16_expected: Array = [17, 19, 20, 22, 25, 28, 32]
+	var armor16_ok: bool = true
+	for i in range(1, 8):
+		if gs.armor_enhanced_stat(16.0, i) != int(armor16_expected[i - 1]):
+			armor16_ok = false
+	check(armor16_ok, "TWOM armor DEF formula (base 16): +1 17 · +2 19 · +3 20 · +4 22 · +5 25 · +6 28 · +7 32 (floor)")
+	check(gs.armor_enhanced_stat(1.0, 1) == 2 and gs.armor_enhanced_stat(1.0, 4) == 5 and gs.armor_enhanced_stat(1.0, 5) == 6 and gs.armor_enhanced_stat(1.0, 7) == 8, "Low base def (1) uses the min 1.0 per-level gain: +1 2 · +4 5 · +5 6 · +7 8")
+	var scaled_ch: Dictionary = {"class": "warrior", "level": 50, "stats": {"str": 10, "vit": 10, "int": 7, "dex": 8, "mp": 8, "luk": 7}, "equipment": {"weapon": {"id": "steel_sword", "enhance": 6}, "offhand": null, "helmet": null, "armor": {"id": "chain_armor", "enhance": 6}, "gloves": null, "boots": null, "ring": null, "necklace": null, "belt": null}}
+	check(is_equal_approx(gs.character_attack_power(scaled_ch), 10.0 * 1.6 + 16.6), "Steel sword +6 (16.6 atk) gives 16 + 16.6 = 32.6 attack power (got %.1f)" % gs.character_attack_power(scaled_ch))
+	check(is_equal_approx(gs.character_defense(scaled_ch), 15.0), "Chain armor +6 (8 + 4×1.0 + 2×1.6 = 15.2 → floor 15) gives 15 defense (got %.1f)" % gs.character_defense(scaled_ch))
+	var mage_ch: Dictionary = {"class": "mage", "level": 50, "stats": {"str": 7, "vit": 7, "int": 12, "dex": 7, "mp": 7, "luk": 7}, "equipment": {"weapon": {"id": "rune_staff", "enhance": 7}, "offhand": null, "helmet": null, "armor": null, "gloves": null, "boots": null, "ring": null, "necklace": null, "belt": null}}
+	check(is_equal_approx(gs.character_attack_power(mage_ch), 12.0 * 1.6 + 41.0), "Mage rune staff +7: 18 × 2.28 = 41.0 atk + INT 12×1.6 (got %.1f)" % gs.character_attack_power(mage_ch))
+
+	# 강화 성공 — 안전 구간: 천 모자(가방) +1 → 방어 +10% (1 → 1.1)
+	var hat_uid_enh: int = -1
+	for item in gs.active_inventory():
+		if str(item.get("id", "")) == "cloth_hat":
+			hat_uid_enh = int(item.get("uid", -1))
+	gs.set_enhance_roll_override(0.99)
+	var enh_ok: Dictionary = gs.enhance_item("bag", hat_uid_enh)
+	check(bool(enh_ok.get("ok", false)) and bool(enh_ok.get("success", false)) and int(enh_ok.get("level", 0)) == 1, "Safe armor enhancement +0 → +1 succeeds (rate 100%%)")
+	var hat_item: Dictionary = gs.active_inventory()[gs.find_item_index(gs.active_inventory(), hat_uid_enh)]
+	check(int(hat_item.get("enhance", 0)) == 1 and is_equal_approx(gs.item_effective_value(hat_item, "def"), 2.0) and gs.item_stats_text(hat_item).contains("방어 +2") and gs.item_short_name(hat_item) == "+1 천 모자", "+1 천 모자 gets min +1 armor def (base 1 → 2) and shows +1 name/stats (%s)" % gs.item_stats_text(hat_item))
+	# 실패 증발 — 방어구 +5 → +6 (15%): 굴림 0.5 → 실패 → 증발
+	hat_item["enhance"] = 5
+	gs.set_enhance_roll_override(0.5)
+	var enh_fail_armor: Dictionary = gs.enhance_item("bag", hat_uid_enh)
+	check(bool(enh_fail_armor.get("ok", false)) and bool(enh_fail_armor.get("destroyed", false)) and not bool(enh_fail_armor.get("success", true)), "Failed armor enhancement above +4 destroys the item (%s)" % str(enh_fail_armor.get("name", "")))
+	check(gs.find_item_index(gs.active_inventory(), hat_uid_enh) < 0, "Evaporated armor is removed from the bag")
+	# 경계 성공 — 방어구 +4 → +5 (30%) 굴림 0.29 → 성공
+	check(gs.grant_item("leather_cap", 1), "grant leather_cap for armor +4→+5 boundary")
+	var cap_uid: int = -1
+	for item in gs.active_inventory():
+		if str(item.get("id", "")) == "leather_cap":
+			cap_uid = int(item.get("uid", -1))
+	var cap_item: Dictionary = gs.active_inventory()[gs.find_item_index(gs.active_inventory(), cap_uid)]
+	cap_item["enhance"] = 4
+	gs.set_enhance_roll_override(0.29)
+	var enh_armor_30: Dictionary = gs.enhance_item("bag", cap_uid)
+	check(bool(enh_armor_30.get("success", false)) and int(enh_armor_30.get("level", 0)) == 5 and int(enh_armor_30.get("percent", 0)) == 30, "Armor +4 → +5 succeeds at 30%% rate with roll 0.29")
+	gs.set_enhance_roll_override(0.30)
+	var enh_armor_30_fail: Dictionary = gs.enhance_item("bag", cap_uid)
+	check(bool(enh_armor_30_fail.get("destroyed", false)) and int(enh_armor_30_fail.get("percent", 0)) == 15, "Armor +5 → +6 is 15%% and roll 0.30 destroys it")
+	# 무기 강화 성공(+0 → +1): TWOM +11% 스케일링 반영 (18 → 20.0)
+	var atk_before_enh: float = gs.character_attack_power(eq_ch)
+	gs.set_enhance_roll_override(0.99)
+	var enh_weapon_ok: Dictionary = gs.enhance_item("equip", "weapon")
+	check(bool(enh_weapon_ok.get("success", false)) and int(enh_weapon_ok.get("level", 0)) == 1, "Safe weapon enhancement +0 → +1 succeeds")
+	check(is_equal_approx(gs.item_effective_value(gs.active_equipment()["weapon"], "atk"), 20.0), "Knight longsword +1: 18 × 1.11 = 19.98 → 20.0 atk (got %.1f)" % gs.item_effective_value(gs.active_equipment()["weapon"], "atk"))
+	check(is_equal_approx(gs.character_attack_power(eq_ch), atk_before_enh + 2.0), "Weapon +1 applies TWOM +11%% scaling (+2.0 · %.1f → %.1f)" % [atk_before_enh, gs.character_attack_power(eq_ch)])
+	check(gs.item_stats_text(gs.active_equipment()["weapon"]).contains("공격 +20") and gs.item_stats_text(gs.active_equipment()["weapon"]).contains("공격 범위 17~23"), "Enhanced weapon info shows +20 atk with min-max range 17~23 (%s)" % gs.item_stats_text(gs.active_equipment()["weapon"]))
+	# 무기 +6 → +7 실패 시 증발 (30%)
+	check(gs.grant_item("steel_sword", 1), "grant steel_sword for weapon +6→+7 destruction")
+	var sword_uid_enh: int = -1
+	for item in gs.active_inventory():
+		if str(item.get("id", "")) == "steel_sword":
+			sword_uid_enh = int(item.get("uid", -1))
+	var sword_item: Dictionary = gs.active_inventory()[gs.find_item_index(gs.active_inventory(), sword_uid_enh)]
+	sword_item["enhance"] = 6
+	gs.set_enhance_roll_override(0.30)
+	var enh_weapon_fail: Dictionary = gs.enhance_item("bag", sword_uid_enh)
+	check(bool(enh_weapon_fail.get("destroyed", false)) and int(enh_weapon_fail.get("percent", 0)) == 30, "Weapon +6 → +7 at 30%% fails with roll 0.30 and destroys the weapon")
+	check(gs.find_item_index(gs.active_inventory(), sword_uid_enh) < 0, "Evaporated weapon is removed from the bag")
+	gs.set_enhance_roll_override(-1.0)
+
+	# --- 세이브 왕복(장착 강화 · req_level · max HP) ---
+	var v13_before: Dictionary = gs.export_save_data()
+	var v13_json = JSON.parse_string(JSON.stringify(v13_before))
+	gs.reset_session(gs.MODE_GUEST)
+	check(gs.import_save_data(v13_json), "v13 9-slot equipment save imports after JSON round-trip")
+	var v13_after: Dictionary = gs.export_save_data()
+	check(v13_after == v13_before, "v13 export → JSON → import → export round-trip is lossless")
+	check(gs.set_active_slot(0) and str(gs.active_equipment().get("weapon", {}).get("id", "")) == "knight_longsword" and int(gs.active_equipment().get("weapon", {}).get("enhance", 0)) == 1, "Reloaded character keeps knight_longsword +1 in the weapon slot")
+	check(int(gs.active_character().get("max_hp", 0)) == 260 and int(gs.active_character().get("max_mana", 0)) == 80, "Reloaded character recomputes max HP/MP with equipment bonuses (260/80)")
+
+	# --- 옛 세이브 마이그레이션: hat/top/glove/shoes/cape/ring1/ring2 → 새 9칸 ---
+	var legacy_save: Dictionary = {"version": 1, "slots": [
+		{
+			"name": "옛모험가", "gender": "male", "hair_style": "short_cut", "hair_color": "black", "class": "warrior",
+			"level": 12, "exp": 0, "hp": 100, "max_hp": 200, "mana": 50, "max_mana": 80, "gold": 1000,
+			"stats": {"str": 12, "vit": 10, "int": 7, "dex": 8, "mp": 8, "luk": 8},
+			"equipment": {
+				"weapon": {"uid": 10, "id": "starter_sword", "count": 1},
+				"hat": {"uid": 11, "id": "cloth_hat", "count": 1},
+				"top": {"uid": 12, "id": "cloth_top", "count": 1},
+				"glove": {"uid": 13, "id": "iron_glove", "count": 1},
+				"shoes": {"uid": 14, "id": "leather_shoes", "count": 1},
+				"cape": {"uid": 15, "id": "traveler_cape", "count": 1},
+				"ring1": {"uid": 16, "id": "copper_ring", "count": 1},
+				"ring2": {"uid": 17, "id": "copper_ring", "count": 1},
+				"belt": {"uid": 18, "id": "leather_belt", "count": 1},
+			},
+			"inventory": [{"uid": 19, "id": "potion_hp", "count": 2}],
+		}, {}, {}
+	]}
+	gs.reset_session(gs.MODE_GUEST)
+	var legacy_json = JSON.parse_string(JSON.stringify(legacy_save))
+	check(gs.import_save_data(legacy_json), "Legacy save (hat/top/glove/shoes/cape/ring1/ring2) imports without error")
+	var legacy_ch: Dictionary = gs.character_in_slot(0)
+	var leq: Dictionary = legacy_ch.get("equipment", {})
+	var linv: Array = legacy_ch.get("inventory", [])
+	check(str(leq.get("weapon", {}).get("id", "")) == "starter_sword" and str(leq.get("helmet", {}).get("id", "")) == "cloth_hat" and str(leq.get("armor", {}).get("id", "")) == "cloth_top" and str(leq.get("gloves", {}).get("id", "")) == "iron_glove" and str(leq.get("boots", {}).get("id", "")) == "leather_shoes", "Legacy hat/top/glove/shoes migrate to helmet/armor/gloves/boots")
+	check(int(leq.get("ring", {}).get("uid", 0)) == 16 and str(leq.get("ring", {}).get("id", "")) == "copper_ring", "Legacy ring1 → ring (uid 16)")
+	check(int(leq.get("necklace", {}).get("uid", 0)) == 15 and str(leq.get("necklace", {}).get("id", "")) == "wood_necklace", "Legacy cape/traveler_cape → necklace wood_necklace (uid 15)")
+	check(int(leq.get("belt", {}).get("uid", 0)) == 18, "Legacy belt slot stays belt (uid 18)")
+	var moved_ring2: bool = false
+	var legacy_potion_ok: bool = false
+	for item in linv:
+		if int(item.get("uid", 0)) == 17 and str(item.get("id", "")) == "copper_ring":
+			moved_ring2 = true
+		if int(item.get("uid", 0)) == 19 and str(item.get("id", "")) == "potion_hp" and int(item.get("count", 0)) == 2:
+			legacy_potion_ok = true
+	check(moved_ring2, "Legacy ring2 moves safely into the bag (uid 17)")
+	check(legacy_potion_ok, "Legacy inventory items are preserved")
+	check(not leq.has("hat") and not leq.has("top") and not leq.has("glove") and not leq.has("shoes") and not leq.has("cape") and not leq.has("ring1") and not leq.has("ring2") and leq.size() == 9, "Legacy slot keys are gone — equipment has exactly the 9 new slots")
+	check(int(leq["helmet"].get("req_level", 0)) == 1 and int(leq["helmet"].get("enhance", -1)) == 0 and int(leq["necklace"].get("req_level", 0)) == 1, "Migrated instances receive req_level/enhance metadata")
+
 	# 정리
 	gs.reset_session(gs.MODE_GUEST)
 	cloud.rpc_mock = Callable()

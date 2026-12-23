@@ -11,19 +11,40 @@ const SIZE := 16
 
 const TIER_STYLES := {
 	"일반": {
-		"bg": Color(0.94, 0.96, 1.0, 1.0),
-		"border": Color(0.56, 0.64, 0.82, 1.0),
+		"bg": Color(0.95, 0.96, 0.99, 1.0),
+		"border": Color(0.60, 0.66, 0.80, 1.0),
 		"label": Color(0.18, 0.28, 0.5, 1.0),
+		"glow": Color(0.95, 0.96, 0.98, 1.0),
+	},
+	"고급": {
+		"bg": Color(0.91, 1.0, 0.93, 1.0),
+		"border": Color(0.20, 0.70, 0.34, 1.0),
+		"label": Color(0.06, 0.48, 0.2, 1.0),
+		"glow": Color(0.35, 0.92, 0.45, 1.0),
+	},
+	"희귀": {
+		"bg": Color(0.90, 0.95, 1.0, 1.0),
+		"border": Color(0.22, 0.52, 0.94, 1.0),
+		"label": Color(0.08, 0.34, 0.78, 1.0),
+		"glow": Color(0.35, 0.68, 1.0, 1.0),
+	},
+	"유니크": {
+		"bg": Color(0.96, 0.91, 1.0, 1.0),
+		"border": Color(0.64, 0.30, 0.94, 1.0),
+		"label": Color(0.44, 0.16, 0.80, 1.0),
+		"glow": Color(0.75, 0.40, 1.0, 1.0),
+	},
+	"전설": {
+		"bg": Color(1.0, 0.90, 0.91, 1.0),
+		"border": Color(0.78, 0.12, 0.18, 1.0),
+		"label": Color(0.60, 0.05, 0.11, 1.0),
+		"glow": Color(0.78, 0.12, 0.18, 1.0),
 	},
 	"에픽": {
 		"bg": Color(0.94, 0.89, 1.0, 1.0),
 		"border": Color(0.6, 0.36, 0.86, 1.0),
 		"label": Color(0.45, 0.2, 0.7, 1.0),
-	},
-	"전설": {
-		"bg": Color(1.0, 0.94, 0.82, 1.0),
-		"border": Color(0.92, 0.62, 0.16, 1.0),
-		"label": Color(0.72, 0.42, 0.05, 1.0),
+		"glow": Color(0.6, 0.36, 0.86, 1.0),
 	},
 }
 
@@ -660,12 +681,273 @@ const ICONS := {
 	},
 }
 
+## 부위 종류별 16×16 도트 아트 — k 외곽선 · a 주 재질 · b 음영 · c 장식(금/나무) · w 하이라이트 · g 보석/발광.
+const TYPE_ART := {
+	"sword": [
+		"................",
+		".......kk.......",
+		"......kwwk......",
+		"......kwak......",
+		"......kwak......",
+		"......kwak......",
+		"......kwak......",
+		"......kwak......",
+		"......kwak......",
+		"......kwak......",
+		"....kkkkkkkk....",
+		"....kcccccck....",
+		"......kbck......",
+		"......kbck......",
+		"......kcck......",
+		"......kkkk......",
+	],
+	"bow": [
+		"................",
+		".....kkkk.......",
+		"....kbaakkk.....",
+		"...kbaak..k.....",
+		"...kbak...k.....",
+		"..kbak....k.....",
+		"..kbak....k.....",
+		"..kbak....k.....",
+		"..kbak....k.....",
+		"..kbak....k.....",
+		"..kbak....k.....",
+		"..kbak....k.....",
+		"...kbak...k.....",
+		"...kbaak..k.....",
+		"....kbaakkk.....",
+		".....kkkk.......",
+	],
+	"staff": [
+		"................",
+		"......kkkk......",
+		".....kgaagk.....",
+		"....kgwgaagk....",
+		"....kgagaagk....",
+		"....kgaaggak....",
+		".....kgaaak.....",
+		"......kbbk......",
+		"......kbck......",
+		"......kbck......",
+		"......kbck......",
+		"......kbck......",
+		"......kbck......",
+		"......kbck......",
+		"......kcck......",
+		"......kkkk......",
+	],
+	"shield": [
+		"................",
+		"...kkkkkkkkkk...",
+		"..kwwaaaaaabbk..",
+		"..kwgaaaaaaabk..",
+		"..kwgaaaaaaabk..",
+		"..kwaagaaaaabk..",
+		"..kwaagaaaaabk..",
+		"..kwaaggaaaabk..",
+		"..kwaaggaaaabk..",
+		"..kwaagggaaabk..",
+		"...kwaaggaabk...",
+		"...kwaagaaabk...",
+		"....kwgaaabk....",
+		".....kgaabk.....",
+		"......kggk......",
+		".......kk.......",
+	],
+	"quiver": [
+		"................",
+		"...k...k...k....",
+		"..kwk.kwk.kwk...",
+		"..kwk.kwk.kwk...",
+		"..kwk.kwk.kwk...",
+		"..kkk.kkk.kkk...",
+		"..kkkkkkkkkkk...",
+		"..kbaaaaaaaabk..",
+		"..kbaaaaaaaabk..",
+		"..kbaagaaaaabk..",
+		"..kbaagaaaaabk..",
+		"..kbaaaaaaaabk..",
+		"...kbaaaaabk....",
+		"...kbbbbbbbk....",
+		"....kkkkkkk.....",
+		"................",
+	],
+	"orb": [
+		"................",
+		"......kkkk......",
+		"....kkggggkk....",
+		"...kggggggggk...",
+		"..kggwwggggggk..",
+		"..kgwwggggggbk..",
+		"..kgwggggggbbk..",
+		"..kgggggggbbbk..",
+		"..kggggggbbbbk..",
+		"...kggggbbbbk...",
+		"....kgggbbbkk...",
+		".....kggbbk.....",
+		"......kkk.......",
+		"......kck.......",
+		"......kck.......",
+		".......k........",
+	],
+	"helmet": [
+		"................",
+		"................",
+		".....kkkkkk.....",
+		"....kwwaaaak....",
+		"...kwwaaaaaak...",
+		"...kwaaaaaaabk..",
+		"...kwaagaaaabk..",
+		"...kaaagaaaabk..",
+		"..kkkkkkkkkkkk..",
+		"..kbbbbbbbbbbk..",
+		"..kbccccccccbk..",
+		"..kbbbbbbbbbbk..",
+		"...kkkkkkkkkk...",
+		"................",
+		"................",
+		"................",
+	],
+	"armor": [
+		"................",
+		"....kk....kk....",
+		"...kaak..kaak...",
+		"..kaaaakkaaaak..",
+		"..kaaaaaaaaaabk.",
+		"..kaaaaaaaaaabk.",
+		"..kaaaccccaaabk.",
+		"..kaaaaaaaaaabk.",
+		"..kaaabaaabaaabk",
+		"..kaaabaaabaaabk",
+		"..kaaaaaaaaaabk.",
+		"...kaaaaaaaabk..",
+		"...kaaaaaaaabk..",
+		"...kaaaaaaaabk..",
+		"....kkkkkkkk....",
+		"................",
+	],
+	"gloves": [
+		"................",
+		"...kkkkkkkkkk...",
+		"..kaaaaaaaaaak..",
+		"..kawaaaaaabck..",
+		"..kawaaaaaabck..",
+		"..kaakaaakaabck.",
+		"..kaakaaakaabck.",
+		"..kaaaaaaaaabck.",
+		"..kawaaaaaabck..",
+		"...kaaaaaaabck..",
+		"....kaaaaabck...",
+		"....kaaaaabck...",
+		"....kaaaabck....",
+		".....kaabbck....",
+		"......kkkk......",
+		"................",
+	],
+	"boots": [
+		"................",
+		"....kkkkkk......",
+		"...kaaaaaak.....",
+		"...kaaaaaak.....",
+		"...kawaaaak.....",
+		"...kaaaaaak.....",
+		"...kaaaaaak.....",
+		"...kaaaaaakkk...",
+		"...kaaaaaaaaak..",
+		"...kabaaaaaaak..",
+		"...kaaaaaaaaak..",
+		"..kaaaaaaaaaak..",
+		"..kbbbbbbbbbbk..",
+		"..kkkkkkkkkkkk..",
+		"................",
+		"................",
+	],
+	"ring": [
+		"................",
+		"................",
+		"......kkkk......",
+		".....kgaagk.....",
+		"....kgaaagak....",
+		"....kgaaagak....",
+		".....kgaagk.....",
+		"....kkkkkkkk....",
+		"...kbaaaaaabk...",
+		"..kbcaaaaaacbk..",
+		"..kbaaaaaaaaak..",
+		"..kbaaaaaaaaak..",
+		"..kbaaaaaaaaak..",
+		"...kbaaaaaabk...",
+		"....kkkkkkkk....",
+		"................",
+	],
+	"necklace": [
+		"................",
+		"...kk......kk...",
+		"...kck....kck...",
+		"....kck..kck....",
+		".....kckkck.....",
+		"......kcck......",
+		".......kk.......",
+		"......kkkk......",
+		".....kgaagk.....",
+		"....kgaaagak....",
+		"....kgaaagak....",
+		"....kgaaagak....",
+		".....kgaagk.....",
+		"......kkkk......",
+		"................",
+		"................",
+	],
+	"belt": [
+		"................",
+		"................",
+		"................",
+		"..kkkkkkkkkkkk..",
+		"..kaaaaaaaaaak..",
+		"..kabbaaaabbak..",
+		"..kaaccccccaak..",
+		"..kaacabbaacak..",
+		"..kaacabbaacak..",
+		"..kaaccccccaak..",
+		"..kabbaaaabbak..",
+		"..kaaaaaaaaaak..",
+		"..kkkkkkkkkkkk..",
+		"................",
+		"................",
+		"................",
+	],
+}
+
+## 등급별 재질 팔레트 — 일반(흰/강철) · 고급(초록) · 희귀(파랑) · 유니크(보라) · 전설(검붉은색).
+const GRADE_PALETTES := {
+	"normal": {"k": "#160f1a", "a": "#c6cfdd", "b": "#7f8aa0", "c": "#c9954a", "w": "#ffffff", "g": "#9fc3ea"},
+	"uncommon": {"k": "#102418", "a": "#7fdc93", "b": "#3f9a58", "c": "#e0c05a", "w": "#f2fff4", "g": "#a8ffc0"},
+	"rare": {"k": "#101a34", "a": "#8fc0ff", "b": "#2f62c4", "c": "#ffd45a", "w": "#ffffff", "g": "#c8e8ff"},
+	"unique": {"k": "#1e1233", "a": "#c59cff", "b": "#6a35c4", "c": "#ffd45a", "w": "#f8f0ff", "g": "#eabcff"},
+	"legendary": {"k": "#200a0e", "a": "#d66a72", "b": "#7c121c", "c": "#f2c24a", "w": "#ffe0e2", "g": "#ff5a66"},
+}
+
 static var _images: Dictionary = {}
 static var _textures: Dictionary = {}
 
 
 static func has_icon(item_id: String) -> bool:
-	return ICONS.has(item_id)
+	return ICONS.has(item_id) or _is_equipment_item(item_id)
+
+
+static func _session() -> Node:
+	var loop = Engine.get_main_loop()
+	if loop is SceneTree:
+		return (loop as SceneTree).root.get_node_or_null("GameSession")
+	return null
+
+
+static func _is_equipment_item(item_id: String) -> bool:
+	var gs: Node = _session()
+	if gs == null:
+		return false
+	return gs.is_equipment_item(item_id)
 
 
 static func resolved_id(item_id: String) -> String:
@@ -676,14 +958,23 @@ static func tier_style(tier: String) -> Dictionary:
 	return TIER_STYLES.get(tier, TIER_STYLES["일반"])
 
 
-## 16×16 원본 픽셀 아트 이미지 (테스트 · 검증용).
-static func source_image(item_id: String) -> Image:
-	var id: String = resolved_id(item_id)
-	if _images.has(id):
-		return _images[id]
-	var def: Dictionary = ICONS[id]
-	var pal: Dictionary = def["pal"]
-	var rows: Array = def["rows"]
+static func grade_palette(grade: String) -> Dictionary:
+	return GRADE_PALETTES.get(grade, GRADE_PALETTES["normal"])
+
+
+## 장비 1종의 16×16 픽셀 아트(행 + 팔레트) — 부위 종류 × 등급 색.
+static func equipment_art(item_id: String) -> Dictionary:
+	var gs: Node = _session()
+	if gs == null:
+		return {}
+	var type_key: String = str(gs.item_icon_type(item_id))
+	if not TYPE_ART.has(type_key):
+		return {}
+	var grade: String = str(gs.item_grade(item_id))
+	return {"rows": TYPE_ART[type_key], "pal": grade_palette(grade)}
+
+
+static func _build_image(rows: Array, pal: Dictionary) -> Image:
 	var img := Image.create(SIZE, SIZE, false, Image.FORMAT_RGBA8)
 	for y in range(rows.size()):
 		var row: String = str(rows[y])
@@ -692,18 +983,35 @@ static func source_image(item_id: String) -> Image:
 			if ch == "." or not pal.has(ch):
 				continue
 			img.set_pixel(x, y, Color(str(pal[ch])))
-	_images[id] = img
+	return img
+
+
+## 16×16 원본 픽셀 아트 이미지 (테스트 · 검증용).
+## 장비는 부위 종류 × 등급 팔레트로 그려지고, 소모품/재료는 ICONS 의 고유 아트를 쓴다.
+static func source_image(item_id: String) -> Image:
+	if _images.has(item_id):
+		return _images[item_id]
+	var img: Image
+	var art: Dictionary = equipment_art(item_id)
+	if not art.is_empty():
+		img = _build_image(art["rows"], art["pal"])
+	elif ICONS.has(item_id):
+		var def: Dictionary = ICONS[item_id]
+		img = _build_image(def["rows"], def["pal"])
+	else:
+		var fallback: Dictionary = ICONS["misc"]
+		img = _build_image(fallback["rows"], fallback["pal"])
+	_images[item_id] = img
 	return img
 
 
 ## 요청 크기(pixels × pixels)로 NEAREST 확대한 아이콘 텍스처.
 static func texture_for(item_id: String, pixels: int = 48) -> ImageTexture:
-	var id: String = resolved_id(item_id)
 	var px: int = maxi(pixels, 1)
-	var key: String = "%s|%d" % [id, px]
+	var key: String = "%s|%d" % [item_id, px]
 	if _textures.has(key):
 		return _textures[key]
-	var img: Image = source_image(id).duplicate()
+	var img: Image = source_image(item_id).duplicate()
 	if px != SIZE:
 		img.resize(px, px, Image.INTERPOLATE_NEAREST)
 	var tex := ImageTexture.create_from_image(img)
