@@ -303,6 +303,40 @@ func cancel_cloud_login() -> void:
 		cloud.cancel_login()
 
 
+## 저장된 자동 로그인 정보 (user://kingrpg_prefs.json).
+func auto_login_info() -> Dictionary:
+	if cloud == null:
+		return {"enabled": false, "account_id": "", "pass_hash": ""}
+	return cloud.auto_login_info()
+
+
+## 타이틀 시작 시 저장된 계정/해시로 바로 클라우드 로그인을 시작한다.
+## 비밀번호 원문 없이 저장된 SHA-256 해시만으로 요청한다.
+func start_auto_login() -> Dictionary:
+	if cloud == null:
+		return {"ok": false, "error": "네트워크 오류 — 다시 시도해 주세요."}
+	var info: Dictionary = cloud.auto_login_info()
+	if not bool(info.get("enabled", false)):
+		return {"ok": false, "error": "자동 로그인 정보가 없습니다."}
+	var normalized: String = normalize_account_id(str(info.get("account_id", "")))
+	var hashed: String = str(info.get("pass_hash", ""))
+	if account_error_message(normalized) != "" or hashed.is_empty():
+		cloud.clear_auto_login()
+		return {"ok": false, "error": "자동 로그인 정보가 올바르지 않습니다."}
+	_pending_login_account = normalized
+	_pending_login_hash = hashed
+	cloud.request_login(normalized, hashed)
+	return {"ok": true, "account_id": normalized}
+
+
+## 명시적 로그아웃 — 저장된 자동 로그인을 지우고 게스트 상태로 돌아간다.
+func logout() -> void:
+	if cloud != null:
+		cloud.clear_auto_login()
+		cloud.cancel_login()
+	reset_session(MODE_GUEST)
+
+
 func has_offline_backup(account: String, password: String) -> bool:
 	if cloud == null:
 		return false
@@ -332,13 +366,17 @@ func start_offline_login(account: String, password: String) -> Dictionary:
 	login_mode = MODE_CLOUD
 	account_id = normalized
 	pass_hash = hashed
-	cloud.write_last_account(account_id)
+	cloud.write_auto_login(account_id, hashed)
 	_set_cloud_status(STATUS_OFFLINE)
 	return {"ok": true, "account_id": account_id}
 
 
 func _on_cloud_login_finished(result: Dictionary) -> void:
 	if not bool(result.get("ok", false)):
+		var error_code: String = str(result.get("error_code", ""))
+		if error_code == "wrong_password" and cloud != null:
+			# 저장된 자동 로그인 해시가 더 이상 맞지 않으므로 자동 로그인을 해제한다.
+			cloud.clear_auto_login()
 		_pending_login_account = ""
 		_pending_login_hash = ""
 		cloud_login_finished.emit(result)
@@ -358,7 +396,7 @@ func _on_cloud_login_finished(result: Dictionary) -> void:
 		trade_partners = {}
 		_next_uid = 1
 	if cloud != null:
-		cloud.write_last_account(account_id)
+		cloud.write_auto_login(account_id, hashed)
 	_set_cloud_status(STATUS_SAVED)
 	cloud_login_finished.emit({
 		"ok": true,

@@ -178,9 +178,8 @@ func _texture_rgba(tex: Texture2D) -> Image:
 	return img
 
 
-## 플레이어를 대상 액터 옆의 걸을 수 있는 칸으로 옮겨 화면 중앙 근처에 오게 한 뒤,
-## 실제 화면 좌표를 터치해 액터를 선택한다.
-func _tap_actor(town: Node, actor: Node) -> void:
+## 플레이어를 대상 액터 옆의 걸을 수 있는 칸으로 옮긴다.
+func _place_player_near_actor(town: Node, actor: Node) -> void:
 	var player = town.player_actor()
 	var offsets := [Vector2(0.0, 96.0), Vector2(0.0, -96.0), Vector2(-96.0, 0.0), Vector2(96.0, 0.0), Vector2(0.0, 0.0)]
 	var chosen: Vector2 = actor.position
@@ -190,10 +189,34 @@ func _tap_actor(town: Node, actor: Node) -> void:
 			chosen = spot
 			break
 	player.position = chosen
-	await _wait(3)
+
+
+func _actor_screen_pos(actor: Node) -> Vector2:
 	var hit_offset := Vector2(0.0, -76.0) if actor.is_portal else Vector2(0.0, -56.0)
-	var screen_pos: Vector2 = actor.get_global_transform_with_canvas() * hit_offset
-	await _tap(screen_pos)
+	return actor.get_global_transform_with_canvas() * hit_offset
+
+
+## 다른 모험가들이 흔들리지 않게 홈 위치에 고정한다(자동 타겟팅 테스트 결정성).
+func _freeze_partners(town: Node) -> void:
+	var partners_dict: Dictionary = town.partner_actors()
+	for partner_name in partners_dict:
+		var actor = partners_dict[partner_name]
+		actor.position = actor.get_meta("home")
+		actor.set_meta("move_dir", Vector2.ZERO)
+		actor.set_meta("move_timer", 999.0)
+		actor.set_meta("speech_timer", 999.0)
+		actor.clear_speech()
+		actor.set_walking(false)
+
+
+## 플레이어를 대상 액터 옆의 걸을 수 있는 칸으로 옮겨 화면 중앙 근처에 오게 한 뒤,
+## 실제 화면 좌표를 터치해 액터를 선택한다. 첫 터치가 선택만 했으면 한 번 더 터치해 상호작용한다.
+func _tap_actor(town: Node, actor: Node) -> void:
+	_place_player_near_actor(town, actor)
+	await _wait(3)
+	await _tap(_actor_screen_pos(actor))
+	if town.active_overlay() == null:
+		await _tap(_actor_screen_pos(actor))
 
 
 func _run() -> void:
@@ -1042,6 +1065,169 @@ func _run() -> void:
 	check(guide_body != null and guide_body.text.contains("잡화상인") and guide_body.text.contains("사냥터 포탈") and guide_body.text.contains("1:1 거래"), "Guide modal lists NPCs and 1:1 trade")
 	await _tap_control(_find(town, "GuideCloseButton"))
 	check(not guide_modal.visible, "GuideCloseButton closes the guide modal")
+
+	# =====================================================================
+	# 9-b) 우측 대화하기 버튼 · 발밑 타겟 링 · 자동 타겟팅 · 자동 접근
+	# =====================================================================
+	_freeze_partners(town)
+	player.position = Vector2(800.0, 1078.0)
+	town.step_player(Vector2.ZERO, 0.016)
+	town.clear_target()
+	await _wait(2)
+
+	var action_pad: Control = _find(town, "ActionPad")
+	var talk_button: Button = _find(town, "TalkButton")
+	var target_button: Button = _find(town, "TargetButton")
+	var action_hint: Label = _find(town, "ActionHintLabel")
+	check(action_pad != null and talk_button != null and target_button != null, "Right-side action pad holds 대화하기 and 타겟 buttons")
+	check(talk_button != null and talk_button.text.contains("대화하기"), "Talk button is labelled 대화하기 (%s)" % (talk_button.text if talk_button != null else "<null>"))
+	check(target_button != null and target_button.text.contains("타겟"), "Target cycle button is labelled 타겟 (%s)" % (target_button.text if target_button != null else "<null>"))
+	_check_tappable(talk_button, "TalkButton")
+	_check_tappable(target_button, "TargetButton")
+	var talk_rect: Rect2 = talk_button.get_global_rect()
+	var pad_rect: Rect2 = action_pad.get_global_rect()
+	check(talk_rect.position.x > 360.0 and talk_rect.position.y > 640.0, "Talk button sits in the right-bottom thumb zone opposite the joystick (%s)" % str(talk_rect))
+	check(pad_rect.end.y <= 1280.0 - 174.0 + 0.5 and pad_rect.end.x <= 720.5, "Action pad stays above the chat panel inside the viewport (%s)" % str(pad_rect))
+	check(talk_rect.size.x >= 120.0 and talk_rect.size.y >= 120.0, "Talk button is big enough for a thumb tap (%s)" % str(talk_rect.size))
+
+	# --- TownActor 발밑 타겟 링 상태 ---
+	# (-s 테스트 스크립트는 오토로드 등록 전에 class_name 스크립트를 정적으로 컴파일하므로 런타임에 불러온다.)
+	var actor_consts = load("res://scripts/TownActor.gd")
+	check(not npc_shop.is_targeted and not player.is_targeted, "Actors start without a target ring")
+	check(npc_shop.default_target_ring_color() == actor_consts.TARGET_RING_COLOR_NPC, "NPC target ring defaults to warm gold")
+	check(npc_portal.default_target_ring_color() == actor_consts.TARGET_RING_COLOR_PORTAL, "Portal target ring defaults to cyan")
+	check(partners["검성민수"].default_target_ring_color() == actor_consts.TARGET_RING_COLOR_PLAYER, "Other player target ring defaults to sky blue")
+	check(actor_consts.TARGET_RING_COLOR_NPC.r > actor_consts.TARGET_RING_COLOR_NPC.b and actor_consts.TARGET_RING_COLOR_PORTAL.b > actor_consts.TARGET_RING_COLOR_PORTAL.r and actor_consts.TARGET_RING_COLOR_PLAYER.b > actor_consts.TARGET_RING_COLOR_PLAYER.r and actor_consts.TARGET_RING_COLOR_ENEMY.r > actor_consts.TARGET_RING_COLOR_ENEMY.g, "Target ring colors distinguish NPC / portal / player and reserve red for enemies")
+	check(not player.is_targetable() and npc_shop.is_targetable() and npc_portal.is_targetable() and partners["검성민수"].is_targetable(), "Targetable flags cover NPC/portal/player but not the player themself")
+	npc_shop.set_targeted(true, actor_consts.TARGET_RING_COLOR_NPC)
+	check(npc_shop.is_targeted and npc_shop.target_ring_color == actor_consts.TARGET_RING_COLOR_NPC, "set_targeted(true) turns the target ring on with the given color")
+	npc_shop.set_targeted(false, actor_consts.TARGET_RING_COLOR_NPC)
+	check(not npc_shop.is_targeted, "set_targeted(false) turns the target ring off")
+	npc_shop.set_targeted(true)
+	check(npc_shop.is_targeted and npc_shop.target_ring_color == actor_consts.TARGET_RING_COLOR_NPC, "set_targeted(true) without a color uses the NPC default")
+	npc_shop.set_targeted(false)
+
+	# --- find_nearest_target 헬퍼 ---
+	var nearest_npc = town.find_nearest_target(player.position, town.npc_actors())
+	check(nearest_npc == npc_exchange, "find_nearest_target picks the nearest NPC from the player position (%s)" % (nearest_npc.nameplate_text() if nearest_npc != null else "<null>"))
+	var nearest_any = town.find_nearest_target(player.position, town.all_town_actors())
+	check(nearest_any == partners["궁수하린"], "find_nearest_target searches NPCs, portals and other players together (%s)" % (nearest_any.nameplate_text() if nearest_any != null else "<null>"))
+	check(not town.all_town_actors().has(player), "Player actor is not part of the target candidate list")
+	check(town.find_nearest_target(Vector2(-5000.0, -5000.0), []) == null, "find_nearest_target returns null when no candidates exist")
+
+	# --- 직접 터치: 첫 터치는 선택 + 발밑 링, 두 번째 터치(이미 대상 + 사거리 안)는 상호작용 ---
+	_place_player_near_actor(town, npc_shop)
+	await _wait(3)
+	await _tap(_actor_screen_pos(npc_shop))
+	var ring_dialog: Control = _find(town, "NpcDialog")
+	check(town.target_actor() == npc_shop, "First direct tap selects the NPC as the current target")
+	check(npc_shop.is_targeted and npc_shop.target_ring_color == actor_consts.TARGET_RING_COLOR_NPC, "Selected NPC shows the target ring under its feet")
+	check(ring_dialog != null and not ring_dialog.visible, "First direct tap only selects — the dialog does not open yet")
+	await _tap(_actor_screen_pos(npc_shop))
+	check(ring_dialog.visible and (_find(town, "NpcDialogTitle") as Label).text.contains("잡화상인"), "Second tap on the already-targeted NPC in range opens the dialog")
+	await _tap_control(_find(town, "NpcDialogCloseButton"))
+	check(not ring_dialog.visible, "NPC dialog closes after the direct-tap interaction")
+	town.clear_target()
+	check(not npc_shop.is_targeted and town.target_actor() == null, "clear_target() removes the ring and current target")
+
+	# --- 대화하기: 대상 없음 → 가장 가까운 NPC 자동 타겟 + 사거리 안이면 바로 상호작용 ---
+	_place_player_near_actor(town, npc_shop)
+	await _wait(3)
+	town.clear_target()
+	await _tap_control(talk_button)
+	await _wait(2)
+	check(town.target_actor() == npc_shop, "대화하기 with no target auto-targets the nearest NPC")
+	check(npc_shop.is_targeted and npc_shop.target_ring_color == actor_consts.TARGET_RING_COLOR_NPC, "Auto-targeted NPC displays the target ring under its feet")
+	check(ring_dialog.visible and (_find(town, "NpcDialogTitle") as Label).text.contains("잡화상인"), "In-range 대화하기 opens the nearest NPC's dialog")
+	await _tap_control(_find(town, "NpcDialogCloseButton"))
+
+	# --- 대화하기: 대상 없음 → 가장 가까운 포탈 자동 타겟 + 상호작용 ---
+	_place_player_near_actor(town, npc_portal)
+	await _wait(3)
+	town.clear_target()
+	await _tap_control(talk_button)
+	await _wait(2)
+	check(town.target_actor() == npc_portal, "대화하기 near the portal auto-targets the portal")
+	check(npc_portal.is_targeted and npc_portal.target_ring_color == actor_consts.TARGET_RING_COLOR_PORTAL, "Portal target ring uses cyan")
+	check(ring_dialog.visible and (_find(town, "NpcDialogTitle") as Label).text.contains("사냥터 포탈"), "Portal auto-target opens the hunting ground portal dialog")
+	await _tap_control(_find(town, "NpcDialogCloseButton"))
+
+	# --- 대화하기: 대상 없음 → 가장 가까운 다른 모험가 자동 타겟 + 1:1 거래 메뉴 ---
+	var partner_ring = partners["검성민수"]
+	partner_ring.position = partner_ring.get_meta("home")
+	_place_player_near_actor(town, partner_ring)
+	await _wait(3)
+	town.clear_target()
+	await _tap_control(talk_button)
+	await _wait(2)
+	var ring_player_menu: Control = _find(town, "PlayerMenu")
+	check(town.target_actor() == partner_ring, "대화하기 near another player auto-targets that player")
+	check(partner_ring.is_targeted and partner_ring.target_ring_color == actor_consts.TARGET_RING_COLOR_PLAYER, "Other player target ring uses sky blue")
+	check(ring_player_menu.visible and (_find(town, "PlayerMenuTitle") as Label).text.contains("검성민수"), "In-range 대화하기 on another player opens the 1:1 trade menu")
+	await _tap_control(_find(town, "PlayerMenuCloseButton"))
+
+	# --- 타겟 버튼: 가까운 순서대로 대상 전환 ---
+	_freeze_partners(town)
+	player.position = Vector2(800.0, 1078.0)
+	await _wait(2)
+	town.clear_target()
+	await _tap_control(target_button)
+	await _wait(1)
+	check(town.target_actor() == partners["궁수하린"] and partners["궁수하린"].is_targeted, "타겟 button selects the nearest target first (%s)" % (town.target_actor().nameplate_text() if town.target_actor() != null else "<null>"))
+	await _tap_control(target_button)
+	await _wait(1)
+	check(town.target_actor() == partners["초보영수"], "타겟 button cycles to the next nearest target (%s)" % (town.target_actor().nameplate_text() if town.target_actor() != null else "<null>"))
+	check(not partners["궁수하린"].is_targeted and partners["초보영수"].is_targeted, "Cycling moves the target ring from the old target to the new one")
+	town.clear_target()
+
+	# --- 대화하기: 사거리 밖 → 안내 문구 + 타겟 링 유지 + 자동 접근, 수동 조이스틱은 즉시 취소 ---
+	_freeze_partners(town)
+	player.position = Vector2(800.0, 1078.0)
+	town.step_player(Vector2.ZERO, 0.016)
+	town.clear_target()
+	await _wait(2)
+	town.set_process(false)  # 자동 접근 중 실제 프레임 시간에 흔들리지 않게 수동으로 _process 를 돌린다.
+	await _tap_control(talk_button)
+	check(town.target_actor() == partners["궁수하린"], "Out-of-range 대화하기 auto-targets the nearest actor before moving")
+	check(partners["궁수하린"].is_targeted, "Out-of-range auto-target keeps the target ring visible")
+	check(town.is_auto_approaching(), "Out-of-range 대화하기 starts auto-approach toward the target")
+	check(action_hint != null and action_hint.visible and action_hint.text.contains("조금 더 가까이 가세요"), "Out-of-range 대화하기 prompts 조금 더 가까이 가세요 (%s)" % (action_hint.text if action_hint != null else "<null>"))
+	check(not (ring_player_menu as Control).visible, "Auto-approach has not opened the menu yet while out of range")
+
+	# 수동 조이스틱 입력 — 자동 접근을 그 즉시 취소하고 조이스틱 방향으로만 걷는다.
+	var manual_start: Vector2 = player.position
+	joystick.set_direction(Vector2(1.0, 0.0))
+	town._process(0.1)
+	check(not town.is_auto_approaching() and town.auto_approach_target() == null, "Manual joystick input cancels auto-approach immediately")
+	check(player.position.x > manual_start.x + 20.0 and absf(player.position.y - manual_start.y) <= 0.5, "After cancelling, the player walks in the joystick direction (%s -> %s)" % [str(manual_start), str(player.position)])
+	check(partners["궁수하린"].is_targeted, "Manual movement keeps the target ring on the selected target")
+	joystick.reset()
+	var stop_manual_pos: Vector2 = player.position
+	town._process(0.1)
+	check(player.position == stop_manual_pos and not town.is_auto_approaching(), "Releasing the joystick does not resume auto-approach")
+
+	# --- 자동 접근 완료 → 사거리 진입 시 상호작용 ---
+	_freeze_partners(town)
+	player.position = Vector2(800.0, 1078.0)
+	town.step_player(Vector2.ZERO, 0.016)
+	town.clear_target()
+	await _tap_control(talk_button)
+	check(town.is_auto_approaching() and town.target_actor() == partners["궁수하린"], "Auto-approach begins toward 궁수하린 from the plaza spawn")
+	var approached: bool = false
+	for i in range(30):
+		town._process(0.1)
+		if (ring_player_menu as Control).visible:
+			approached = true
+			break
+	check(approached, "Auto-approach reaches interaction range and opens the target menu (pos=%s)" % str(player.position))
+	check(town.target_actor() == partners["궁수하린"] and partners["궁수하린"].is_targeted, "Auto-approach keeps the target selected with its ring")
+	check(not town.is_auto_approaching(), "Auto-approach stops once it arrives")
+	await _tap_control(_find(town, "PlayerMenuCloseButton"))
+	town.clear_target()
+	player.position = Vector2(800.0, 1078.0)
+	town.set_process(true)
+	town._update_camera()
+	await _wait(2)
 
 	# =====================================================================
 	# 10) NPC 터치 → 대화 모달 (잡화상인 구매 · 대장장이 · 거래소 · 사냥터 포탈)

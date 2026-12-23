@@ -14,6 +14,15 @@ const PLAYER_SPEED := 285.0
 const PARTNER_SPEED := 64.0
 const PLAYER_SPAWN_REF := Vector2(512.0, 690.0)
 
+## 대상 상호작용 거리(월드 px) — 플레이어 발밑과 대상 발밑 사이 거리.
+const INTERACT_RANGE := 170.0
+## 자동 접근은 이 거리(INTERACT_RANGE * 비율) 안에 들어오면 멈추고 바로 상호작용한다.
+const AUTO_APPROACH_STOP_RATIO := 0.9
+## 자동 접근 최대 시간(초) — 막힌 길에서 영원히 걸어다니지 않게.
+const AUTO_APPROACH_TIMEOUT := 6.0
+## 우측 액션 패드 안내 문구 표시 시간(초).
+const ACTION_HINT_DURATION := 2.6
+
 ## 레퍼런스(1024) 좌표 기준 — 걸어 다닐 수 있는 영역(합집합).
 const WALK_REF := [
 	[18.0, 235.0, 988.0, 525.0],   # 중앙 광장
@@ -96,6 +105,11 @@ var _rng := RandomNumberGenerator.new()
 var _press_screen_pos := Vector2.ZERO
 var _press_tracking := false
 
+# --- 타겟팅 · 자동 접근 ---
+var _target_actor: TownActor = null
+var _auto_approach_target: TownActor = null
+var _auto_approach_time: float = 0.0
+
 # --- HUD ---
 var _hud_root: Control = null
 var _portrait: CharacterPortrait = null
@@ -112,6 +126,11 @@ var _bag_button: Button = null
 var _stats_button: Button = null
 var _guide_button: Button = null
 var _joystick: VirtualJoystick = null
+var _action_pad: Control = null
+var _talk_button: Button = null
+var _target_button: Button = null
+var _action_hint_label: Label = null
+var _action_hint_time: float = 0.0
 var _chat_log: RichTextLabel = null
 var _chat_edit: LineEdit = null
 var _chat_send_button: Button = null
@@ -241,6 +260,7 @@ func _ready() -> void:
 	_append_chat("[시스템] 마을 광장에 오신 것을 환영합니다!")
 	_append_chat("[시스템] 왼쪽 아래를 드래그해 이동하고, NPC·다른 모험가를 터치해 보세요.")
 	_append_chat("[시스템] 다른 모험가를 터치하면 1:1 거래를 신청할 수 있습니다.")
+	_append_chat("[시스템] 오른쪽 아래 [대화하기]를 누르면 가까운 대상을 찾아 다가가 대화합니다.")
 	if _player != null:
 		_player.say("마을 광장에 왔어!")
 
@@ -298,17 +318,30 @@ func is_walkable(pos: Vector2) -> bool:
 ## 수동 이동 — 클래식 2D MMORPG(〈아이모〉)처럼 8방향 · 풀 스피드로 즉시 반응한다.
 ## 속도 누적 · 가속/감속 보간 · 관성 상태가 전혀 없는 무상태 이동이라,
 ## 입력이 0이면 그 호출에서 바로 제자리에 선다. (한 프레임도 밀리지 않음)
+## 수동 조이스틱/방향 입력이 들어오면 진행 중인 자동 접근을 그 즉시 취소한다.
 func step_player(dir: Vector2, delta: float) -> void:
 	if _player == null:
 		return
+	if dir != Vector2.ZERO:
+		_cancel_auto_approach()
+	_apply_player_move(dir, delta)
+
+
+## 실제 이동 적용 — 수동 이동과 자동 접근이 같은 충돌 · 픽셀 스냅 규칙을 공유한다.
+## 이동이 실제로 일어났으면 true.
+func _apply_player_move(dir: Vector2, delta: float) -> bool:
+	if _player == null:
+		return false
 	var move_dir: Vector2 = VirtualJoystick.snap_direction(dir)
 	var moving: bool = move_dir != Vector2.ZERO
+	var before: Vector2 = _player.position
 	if moving:
 		var step: Vector2 = move_dir * PLAYER_SPEED * delta
 		_move_player_axis(Vector2(step.x, 0.0))
 		_move_player_axis(Vector2(0.0, step.y))
 		_player.set_facing_x(move_dir.x)
 	_player.set_walking(moving, delta)
+	return _player.position != before
 
 
 func _move_player_axis(offset: Vector2) -> void:
@@ -435,11 +468,25 @@ func _update_partners(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	if _action_hint_time > 0.0:
+		_action_hint_time -= delta
+		if _action_hint_time <= 0.0:
+			_action_hint_time = 0.0
+			if _action_hint_label != null:
+				_action_hint_label.text = ""
+				_action_hint_label.visible = false
 	if _player != null:
 		var dir: Vector2 = Vector2.ZERO
 		if _joystick != null and not _is_modal_open():
 			dir = _joystick.direction
-		step_player(dir, delta)
+		if dir != Vector2.ZERO:
+			# 수동 조이스틱 입력이 들어오면 자동 접근을 즉시 취소하고 손가락 방향으로만 걷는다.
+			_cancel_auto_approach()
+			_apply_player_move(dir, delta)
+		elif _auto_approach_target != null and not _is_modal_open():
+			_update_auto_approach(delta)
+		else:
+			_apply_player_move(Vector2.ZERO, delta)
 	_update_partners(delta)
 	_update_camera()
 
@@ -471,6 +518,28 @@ func handle_tap_screen(screen_pos: Vector2) -> void:
 
 
 func handle_tap_world(world_pos: Vector2) -> void:
+	var best_actor: TownActor = _find_actor_at_world(world_pos)
+	if best_actor == null:
+		# 빈 땅을 터치하면 대상 선택을 풀어 [대화하기]가 다시 가까운 대상을 찾게 한다.
+		if _target_actor != null:
+			_clear_target()
+		return
+	if best_actor == _target_actor:
+		# 이미 대상으로 잡힌 액터를 다시 터치 — 사거리 안이면 상호작용, 밖이면 안내.
+		if _is_in_interact_range(best_actor):
+			_interact_with_target(best_actor)
+		else:
+			_show_action_hint("조금 더 가까이 가세요")
+		return
+	# 처음 터치한 액터는 현재 대상으로 선택하고 발밑에 타겟 링을 표시한다.
+	_set_target(best_actor)
+	if not _is_in_interact_range(best_actor):
+		_show_action_hint("조금 더 가까이 가세요")
+	else:
+		_show_action_hint("대상: %s" % best_actor.nameplate_text())
+
+
+func _find_actor_at_world(world_pos: Vector2) -> TownActor:
 	var best_actor: TownActor = null
 	var best_dist: float = 99999.0
 	for actor in _actor_list:
@@ -478,12 +547,205 @@ func handle_tap_world(world_pos: Vector2) -> void:
 		if d <= actor.hit_radius() and d < best_dist:
 			best_dist = d
 			best_actor = actor
-	if best_actor == null:
+	return best_actor
+
+
+# ---------------------------------------------------------------------------
+# 타겟팅 · 자동 타겟팅 · 자동 접근
+# ---------------------------------------------------------------------------
+## 주어진 위치에서 가장 가까운 상호작용 대상을 고른다.
+## candidates 에 마을 NPC·포탈·다른 모험가 배열(앞으로는 사냥터 몬스터 배열)을 넘기면
+## 같은 기준(발밑 위치 거리)으로 가장 가까운 하나를 돌려준다 — 사냥터 [공격] 버튼도 이 헬퍼를 그대로 쓴다.
+func find_nearest_target(from_pos: Vector2, candidates: Array) -> TownActor:
+	var best: TownActor = null
+	var best_dist: float = INF
+	for candidate in candidates:
+		var actor := candidate as TownActor
+		if actor == null or actor == _player or not actor.is_targetable():
+			continue
+		var dist: float = from_pos.distance_to(actor.position)
+		if dist < best_dist:
+			best_dist = dist
+			best = actor
+	return best
+
+
+func _targets_sorted_by_distance() -> Array:
+	var targets: Array = []
+	for actor in _actor_list:
+		if actor != null and actor != _player and actor.is_targetable():
+			targets.append(actor)
+	var from_pos: Vector2 = _player.position if _player != null else Vector2.ZERO
+	targets.sort_custom(func(a, b): return from_pos.distance_squared_to(a.position) < from_pos.distance_squared_to(b.position))
+	return targets
+
+
+func _is_in_interact_range(actor: TownActor) -> bool:
+	if actor == null or _player == null:
+		return false
+	return _player.position.distance_to(actor.position) <= INTERACT_RANGE
+
+
+func _set_target(actor: TownActor) -> void:
+	if actor == null or actor == _player or not actor.is_targetable():
 		return
-	if best_actor.is_npc:
-		_open_npc_dialog(best_actor.npc_kind)
+	_cancel_auto_approach()
+	if _target_actor != null and _target_actor != actor and is_instance_valid(_target_actor):
+		_target_actor.set_targeted(false)
+	_target_actor = actor
+	actor.set_targeted(true, actor.default_target_ring_color())
+
+
+func _clear_target() -> void:
+	if _target_actor != null and is_instance_valid(_target_actor):
+		_target_actor.set_targeted(false)
+	_target_actor = null
+	_cancel_auto_approach()
+
+
+## 테스트 · 외부 제어용 — 현재 대상 선택을 해제한다.
+func clear_target() -> void:
+	_clear_target()
+
+
+func target_actor() -> TownActor:
+	return _target_actor
+
+
+func auto_approach_target() -> TownActor:
+	return _auto_approach_target
+
+
+func is_auto_approaching() -> bool:
+	return _auto_approach_target != null
+
+
+func talk_button() -> Button:
+	return _talk_button
+
+
+func target_button() -> Button:
+	return _target_button
+
+
+func action_pad() -> Control:
+	return _action_pad
+
+
+func action_hint_text() -> String:
+	return _action_hint_label.text if _action_hint_label != null else ""
+
+
+func _show_action_hint(text: String, duration: float = ACTION_HINT_DURATION) -> void:
+	if _action_hint_label == null:
+		return
+	_action_hint_label.text = text
+	_action_hint_label.visible = text != ""
+	_action_hint_time = duration if text != "" else 0.0
+
+
+func _hide_action_hint() -> void:
+	_show_action_hint("", 0.0)
+
+
+func _cancel_auto_approach() -> void:
+	_auto_approach_target = null
+	_auto_approach_time = 0.0
+
+
+func _start_auto_approach(actor: TownActor) -> void:
+	if actor == null:
+		return
+	_auto_approach_target = actor
+	_auto_approach_time = 0.0
+
+
+## 자동 접근 한 프레임 — 대상에게 8방향으로 다가가 사거리에 들어오면 바로 상호작용한다.
+func _update_auto_approach(delta: float) -> void:
+	var target: TownActor = _auto_approach_target
+	if target == null or not is_instance_valid(target) or not target.is_targetable():
+		_cancel_auto_approach()
+		_apply_player_move(Vector2.ZERO, delta)
+		return
+	var to_target: Vector2 = target.position - _player.position
+	var dist: float = to_target.length()
+	if dist <= INTERACT_RANGE * AUTO_APPROACH_STOP_RATIO:
+		_cancel_auto_approach()
+		_apply_player_move(Vector2.ZERO, delta)
+		_interact_with_target(target)
+		return
+	_auto_approach_time += delta
+	if _auto_approach_time > AUTO_APPROACH_TIMEOUT:
+		_cancel_auto_approach()
+		_apply_player_move(Vector2.ZERO, delta)
+		_show_action_hint("조금 더 가까이 가세요")
+		return
+	var dir: Vector2 = VirtualJoystick.snap_direction(to_target.normalized())
+	var moved: bool = _apply_player_move(dir, delta)
+	if not moved:
+		# 직선 경로가 막혀 있으면 수평/수직으로 미끄러져 본다.
+		var slide_dirs: Array = []
+		if absf(to_target.x) > 0.5:
+			slide_dirs.append(Vector2(signf(to_target.x), 0.0))
+		if absf(to_target.y) > 0.5:
+			slide_dirs.append(Vector2(0.0, signf(to_target.y)))
+		for slide_dir in slide_dirs:
+			if _apply_player_move(slide_dir, delta):
+				moved = true
+				break
+	if not moved:
+		_cancel_auto_approach()
+		_apply_player_move(Vector2.ZERO, delta)
+		_show_action_hint("조금 더 가까이 가세요")
+
+
+func _interact_with_target(actor: TownActor) -> void:
+	if actor == null or _player == null:
+		return
+	if not _is_in_interact_range(actor):
+		_show_action_hint("조금 더 가까이 가세요")
+		return
+	_cancel_auto_approach()
+	_hide_action_hint()
+	if actor.is_npc:
+		_open_npc_dialog(actor.npc_kind)
 	else:
-		_open_player_menu(best_actor.actor_name)
+		_open_player_menu(actor.actor_name)
+
+
+## 우측 [대화하기] — 대상이 없으면 가장 가까운 NPC·포탈·다른 모험가를 자동으로 잡고,
+## 사거리 안이면 바로 상호작용, 밖이면 자동으로 다가가 사거리에 들어오는 즉시 상호작용한다.
+func _on_talk_pressed() -> void:
+	if _is_modal_open() or _player == null:
+		return
+	if _target_actor == null or not is_instance_valid(_target_actor) or not _target_actor.is_targetable():
+		var nearest: TownActor = find_nearest_target(_player.position, _actor_list)
+		if nearest == null:
+			_show_action_hint("가까이에 대화할 상대가 없습니다")
+			return
+		_set_target(nearest)
+	if _is_in_interact_range(_target_actor):
+		_interact_with_target(_target_actor)
+	else:
+		_start_auto_approach(_target_actor)
+		_show_action_hint("조금 더 가까이 가세요")
+
+
+## 우측 [타겟] — 가까운 순서대로 다음 대상을 골라 발밑 타겟 링을 옮긴다.
+func _on_target_pressed() -> void:
+	if _is_modal_open() or _player == null:
+		return
+	var ordered: Array = _targets_sorted_by_distance()
+	if ordered.is_empty():
+		_show_action_hint("가까이에 대상이 없습니다")
+		return
+	var index: int = ordered.find(_target_actor)
+	var next_actor: TownActor = ordered[(index + 1) % ordered.size()] if index >= 0 else ordered[0]
+	_set_target(next_actor)
+	if _is_in_interact_range(next_actor):
+		_show_action_hint("대상: %s" % next_actor.nameplate_text())
+	else:
+		_show_action_hint("조금 더 가까이 가세요")
 
 
 # ---------------------------------------------------------------------------
@@ -792,6 +1054,8 @@ func _build_hud() -> void:
 	_chat_send_button.pressed.connect(_on_chat_send_pressed)
 	chat_row.add_child(_chat_send_button)
 
+	_build_action_pad()
+
 	_build_bag_modal()
 	_build_stats_modal()
 	_build_guide_modal()
@@ -799,6 +1063,83 @@ func _build_hud() -> void:
 	_build_player_menu()
 	_build_player_info_modal()
 	_build_trade_modal()
+
+
+# ---------------------------------------------------------------------------
+# 우측 액션 패드 — 오른손 엄지용 [대화하기] · [타겟]
+# ---------------------------------------------------------------------------
+## 오른손 엄지용 액션 버튼 하나 — 원형/캡슐형 스타일을 공유한다.
+## 마을의 [대화하기], 앞으로 사냥터의 [공격] · 스킬 버튼도 이 헬퍼로 같은 패드에 얹는다.
+func _make_action_button(node_name: String, text: String, size: Vector2, font_size: int) -> Button:
+	var button := Button.new()
+	button.name = node_name
+	button.text = text
+	button.custom_minimum_size = size
+	button.size = size
+	button.focus_mode = Control.FOCUS_NONE
+	var radius: int = int(minf(size.x, size.y) * 0.5)
+	var base := Color(0.14, 0.19, 0.36, 0.94)
+	var border := Color(0.96, 0.79, 0.34, 0.95)
+	button.add_theme_stylebox_override("normal", _stylebox(base, border, 4, radius, 6.0, 6.0))
+	button.add_theme_stylebox_override("hover", _stylebox(base.lightened(0.14), border.lightened(0.16), 4, radius, 6.0, 6.0))
+	button.add_theme_stylebox_override("pressed", _stylebox(base.darkened(0.14), Color(1.0, 0.9, 0.56, 1.0), 5, radius, 6.0, 6.0))
+	button.add_theme_stylebox_override("disabled", _stylebox(base.darkened(0.45), border.darkened(0.45), 4, radius, 6.0, 6.0))
+	var focus := _stylebox(Color(0, 0, 0, 0), Color(1.0, 0.9, 0.56, 1.0), 4, radius, 6.0, 6.0)
+	focus.draw_center = false
+	button.add_theme_stylebox_override("focus", focus)
+	button.add_theme_font_size_override("font_size", font_size)
+	button.add_theme_color_override("font_color", C_TEXT)
+	button.add_theme_color_override("font_hover_color", Color(1, 1, 1, 1))
+	button.add_theme_color_override("font_pressed_color", Color(1, 0.96, 0.82, 1))
+	button.add_theme_color_override("font_focus_color", C_TEXT)
+	button.add_theme_color_override("font_disabled_color", Color(0.55, 0.6, 0.7, 0.6))
+	return button
+
+
+func _build_action_pad() -> void:
+	# 왼쪽 아래 조이스틱과 좌우 대칭인 오른쪽 아래 엄지 영역.
+	# ActionPad 는 mouse_filter IGNORE 라서 버튼 밖 터치는 월드 클릭(액터 선택)으로 그대로 전달된다.
+	_action_pad = Control.new()
+	_action_pad.name = "ActionPad"
+	_action_pad.anchor_left = 1.0
+	_action_pad.anchor_right = 1.0
+	_action_pad.anchor_top = 1.0
+	_action_pad.anchor_bottom = 1.0
+	_action_pad.offset_left = -218.0
+	_action_pad.offset_top = -370.0
+	_action_pad.offset_right = -16.0
+	_action_pad.offset_bottom = -186.0
+	_action_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_action_pad)
+
+	_talk_button = _make_action_button("TalkButton", "💬\n대화하기", Vector2(140.0, 140.0), 23)
+	_talk_button.position = Vector2(62.0, 44.0)
+	_talk_button.tooltip_text = "가까운 NPC·다른 모험가에게 말 걸기 (자동 타겟팅)"
+	_talk_button.pressed.connect(_on_talk_pressed)
+	_action_pad.add_child(_talk_button)
+
+	_target_button = _make_action_button("TargetButton", "🎯 타겟", Vector2(104.0, 44.0), 17)
+	_target_button.position = Vector2(98.0, 0.0)
+	_target_button.tooltip_text = "가까운 순서대로 대상 전환"
+	_target_button.pressed.connect(_on_target_pressed)
+	_action_pad.add_child(_target_button)
+
+	_action_hint_label = _make_label("", 18, Color(1.0, 0.92, 0.66, 1.0))
+	_action_hint_label.name = "ActionHintLabel"
+	_action_hint_label.anchor_left = 1.0
+	_action_hint_label.anchor_right = 1.0
+	_action_hint_label.anchor_top = 1.0
+	_action_hint_label.anchor_bottom = 1.0
+	_action_hint_label.offset_left = -430.0
+	_action_hint_label.offset_top = -416.0
+	_action_hint_label.offset_right = -16.0
+	_action_hint_label.offset_bottom = -378.0
+	_action_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_action_hint_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_action_hint_label.add_theme_color_override("font_outline_color", Color(0.04, 0.05, 0.1, 0.95))
+	_action_hint_label.add_theme_constant_override("outline_size", 6)
+	_action_hint_label.visible = false
+	_hud_root.add_child(_action_hint_label)
 
 
 # ---------------------------------------------------------------------------
@@ -954,6 +1295,8 @@ func _make_header_row(content: VBoxContainer, title: String, title_color: Color,
 
 func _show_overlay(overlay: Control) -> void:
 	_close_all_modals()
+	_cancel_auto_approach()
+	_hide_action_hint()
 	_open_overlay = overlay
 	overlay.visible = true
 
@@ -963,6 +1306,7 @@ func _close_all_modals() -> void:
 		if overlay != null:
 			overlay.visible = false
 	_open_overlay = null
+	_cancel_auto_approach()
 	_bag_selected = {}
 	if _bag_item_info_panel != null:
 		_bag_item_info_panel.visible = false
@@ -1720,6 +2064,8 @@ func _build_guide_modal() -> void:
 		"👥 다른 모험가를 터치 → 1:1 거래 신청 / 정보 보기",
 		"",
 		"🕹️ 왼쪽 아래를 드래그하면 이동합니다.",
+		"💬 오른쪽 아래 [대화하기] — 가까운 NPC·모험가를 찾아 자동으로 다가가 대화합니다.",
+		"🎯 [타겟] — 가까운 순서대로 대상을 바꿔 선택합니다. (터치로도 선택)",
 		"💬 아래 채팅창에 입력하면 머리 위에 말풍선이 뜹니다.",
 	]
 	var body := _make_label("\n".join(body_lines), 19, C_TEXT)

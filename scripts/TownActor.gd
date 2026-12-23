@@ -57,6 +57,19 @@ const TAG_BY_NPC_KIND := {
 	"portal": "[곧 오픈]",
 }
 
+# --- 발밑 타겟 링 색상 (대상 유형별) ---
+# NPC: 따뜻한 금색 · 사냥터 포탈: 시안(청록) · 다른 모험가: 하늘색 + 주황 포인트
+# 사냥터 몬스터(향후)용 빨강은 예약해 둔다.
+const TARGET_RING_COLOR_NPC := Color(1.0, 0.84, 0.36, 1.0)
+const TARGET_RING_COLOR_PORTAL := Color(0.32, 0.9, 1.0, 1.0)
+const TARGET_RING_COLOR_PLAYER := Color(0.45, 0.74, 1.0, 1.0)
+const TARGET_RING_COLOR_PLAYER_ACCENT := Color(1.0, 0.62, 0.24, 1.0)
+const TARGET_RING_COLOR_ENEMY := Color(1.0, 0.3, 0.3, 1.0)
+const TARGET_RING_COLOR_ENEMY_ACCENT := Color(1.0, 0.72, 0.62, 1.0)
+const TARGET_RING_OUTER_RADIUS := 52.0
+const TARGET_RING_INNER_RADIUS := 43.0
+const TARGET_RING_SQUASH_Y := 0.42
+
 var actor_name: String = ""
 var class_id: String = ""
 var gender: String = "male"
@@ -67,6 +80,12 @@ var is_npc: bool = false
 var is_portal: bool = false
 var is_player: bool = false
 var npc_title: String = ""
+
+var is_enemy: bool = false
+
+## 현재 대상으로 선택되어 발밑 타겟 링이 표시되는지.
+var is_targeted: bool = false
+var target_ring_color: Color = TARGET_RING_COLOR_NPC
 
 var facing: int = 1
 var is_walking: bool = false
@@ -129,8 +148,43 @@ func configure_as_partner(data: Dictionary) -> void:
 	is_npc = false
 	is_player = false
 	is_portal = false
+	is_enemy = false
 	npc_kind = ""
 	npc_title = ""
+	queue_redraw()
+
+
+## 상호작용·자동 타겟팅 대상이 될 수 있는지 (플레이어 자신은 제외).
+## 향후 사냥터 몬스터도 is_enemy 로 표시해 같은 대상 탐색에 그대로 쓴다.
+func is_targetable() -> bool:
+	return not is_player
+
+
+## 이 액터 유형의 기본 타겟 링 색상.
+func default_target_ring_color() -> Color:
+	if is_enemy:
+		return TARGET_RING_COLOR_ENEMY
+	if is_npc:
+		return TARGET_RING_COLOR_PORTAL if is_portal else TARGET_RING_COLOR_NPC
+	return TARGET_RING_COLOR_PLAYER
+
+
+## 타겟 링 위에 도는 포인터(다이아몬드) 강조색.
+func target_ring_accent_color() -> Color:
+	if is_enemy:
+		return TARGET_RING_COLOR_ENEMY_ACCENT
+	if is_npc:
+		if is_portal:
+			return Color(0.82, 0.98, 1.0, 1.0)
+		return Color(1.0, 0.96, 0.76, 1.0)
+	return TARGET_RING_COLOR_PLAYER_ACCENT
+
+
+## 발밑 타겟 링을 켜고 끈다. ring_color 가 투명(기본값)이면 유형별 기본색을 쓴다.
+func set_targeted(active: bool, ring_color: Color = Color(0.0, 0.0, 0.0, 0.0)) -> void:
+	is_targeted = active
+	if active:
+		target_ring_color = ring_color if ring_color.a > 0.0 else default_target_ring_color()
 	queue_redraw()
 
 
@@ -520,10 +574,14 @@ func _process(delta: float) -> void:
 
 func _draw() -> void:
 	if is_portal:
+		_draw_target_ring(-2.0)
 		_draw_portal()
 		_draw_nameplate(-186.0)
 		_draw_bubble(-206.0)
 		return
+
+	# 발밑 타겟 링 — 캐릭터보다 먼저 그려 땅에 깔린 표시처럼 보이게 한다.
+	_draw_target_ring(-4.0)
 
 	# 걷기 상태에 따른 프레임 파라미터 — 정지 시 모두 0(제자리 대기).
 	var offset: Vector2 = walk_visual_offset()
@@ -569,6 +627,30 @@ func _draw() -> void:
 
 	_draw_nameplate(-124.0)
 	_draw_bubble(-148.0)
+
+
+## 발밑 타겟 링 — 대상으로 선택된 캐릭터의 발밑 땅에 유형별 색 링과 회전 포인터를 그린다.
+func _draw_target_ring(base_y: float) -> void:
+	if not is_targeted:
+		return
+	var pulse: float = 0.5 + 0.5 * sin(_time * 4.0)
+	var main: Color = target_ring_color
+	var accent: Color = target_ring_accent_color()
+	# 지면에 눕힌 타원 링 (세로 0.42배) — 발밑 그림자를 감싸고 바깥으로 보인다.
+	draw_set_transform(Vector2(0.0, base_y), 0.0, Vector2(1.0, TARGET_RING_SQUASH_Y))
+	draw_circle(Vector2.ZERO, TARGET_RING_OUTER_RADIUS - 4.0, Color(main.r, main.g, main.b, 0.12 + 0.06 * pulse))
+	draw_arc(Vector2.ZERO, TARGET_RING_OUTER_RADIUS + 2.0 * pulse, 0.0, TAU, 44, Color(main.r, main.g, main.b, 0.94), 5.0, true)
+	draw_arc(Vector2.ZERO, TARGET_RING_INNER_RADIUS, 0.0, TAU, 40, Color(accent.r, accent.g, accent.b, 0.88), 2.5, true)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	# 링을 따라 도는 작은 다이아몬드 포인터 4개 — 어떤 대상이 잡혔는지 한눈에 보이게.
+	for i in range(4):
+		var angle: float = _time * 1.8 + float(i) * TAU / 4.0
+		var px: float = cos(angle) * (TARGET_RING_OUTER_RADIUS + 3.0)
+		var py: float = base_y + sin(angle) * (TARGET_RING_OUTER_RADIUS + 3.0) * TARGET_RING_SQUASH_Y
+		var diamond := PackedVector2Array([
+			Vector2(px, py - 5.0), Vector2(px + 4.0, py), Vector2(px, py + 5.0), Vector2(px - 4.0, py),
+		])
+		draw_colored_polygon(diamond, Color(accent.r, accent.g, accent.b, 0.95))
 
 
 func _draw_portal() -> void:

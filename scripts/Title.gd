@@ -22,8 +22,12 @@ const COLOR_STATUS_OK := Color(0.58, 0.92, 0.7, 1.0)
 @onready var _guest_confirm: Control = %GuestConfirm
 @onready var _guest_cancel_button: Button = %GuestCancelButton
 @onready var _guest_ok_button: Button = %GuestConfirmButton
+@onready var _auto_login: Control = %AutoLogin
+@onready var _auto_login_status_label: Label = %AutoLoginStatusLabel
+@onready var _auto_login_cancel_button: Button = %AutoLoginCancelButton
 
 var _login_busy: bool = false
+var _auto_login_account: String = ""
 
 
 func _ready() -> void:
@@ -38,9 +42,11 @@ func _ready() -> void:
 	_guest_ok_button.pressed.connect(_on_guest_confirmed)
 	_cloud_login.visible = false
 	_guest_confirm.visible = false
+	_auto_login.visible = false
 	_offline_backup_button.visible = false
 	_login_status_label.text = ""
 	_cloud_submit_button.disabled = false
+	_auto_login_cancel_button.pressed.connect(_on_auto_login_cancel_pressed)
 
 	var remembered: String = GameSession.last_account_id()
 	if not remembered.is_empty():
@@ -48,9 +54,52 @@ func _ready() -> void:
 
 	GameSession.cloud_login_finished.connect(_on_cloud_login_finished)
 
+	# 저장된 자동 로그인 정보가 있으면 타이틀에서 바로 클라우드 로그인을 시작한다.
+	var auto_info: Dictionary = GameSession.auto_login_info()
+	if bool(auto_info.get("enabled", false)):
+		_begin_auto_login(str(auto_info.get("account_id", "")))
+
+
+func _begin_auto_login(account_id: String) -> void:
+	_auto_login_account = account_id
+	_guest_confirm.visible = false
+	_cloud_login.visible = false
+	_auto_login.visible = true
+	_login_busy = true
+	_login_status_label.text = ""
+	if not account_id.is_empty():
+		_account_edit.text = account_id
+	_set_auto_login_status("자동 로그인 중... (%s)" % account_id, COLOR_STATUS_NORMAL)
+	var started: Dictionary = GameSession.start_auto_login()
+	if not bool(started.get("ok", false)):
+		_login_busy = false
+		_auto_login.visible = false
+		_set_login_status(str(started.get("error", "자동 로그인 정보가 없습니다.")), COLOR_STATUS_NORMAL)
+		print("KINGrpg: auto login skipped (%s)" % str(started.get("error", "")))
+		return
+	print("KINGrpg: auto login requested (%s)" % account_id)
+
+
+func _set_auto_login_status(text: String, color: Color) -> void:
+	_auto_login_status_label.text = text
+	_auto_login_status_label.add_theme_color_override("font_color", color)
+
+
+func _on_auto_login_cancel_pressed() -> void:
+	if _login_busy:
+		GameSession.cancel_cloud_login()
+	_login_busy = false
+	_auto_login.visible = false
+	_cloud_login.visible = false
+	_guest_confirm.visible = false
+	_auto_login_account = ""
+	_set_login_status("자동 로그인을 취소했습니다. 계정 로그인 또는 게스트를 선택하세요.", COLOR_STATUS_NORMAL)
+	print("KINGrpg: auto login cancelled")
+
 
 func _on_cloud_pressed() -> void:
 	_guest_confirm.visible = false
+	_auto_login.visible = false
 	_cloud_login.visible = true
 	_offline_backup_button.visible = false
 	_login_busy = false
@@ -69,13 +118,15 @@ func _on_guest_pressed() -> void:
 	if _cloud_login.visible and _login_busy:
 		GameSession.cancel_cloud_login()
 	_cloud_login.visible = false
+	_auto_login.visible = false
 	_guest_confirm.visible = true
 
 
 func _close_dialogs() -> void:
-	if _cloud_login.visible and _login_busy:
+	if (_cloud_login.visible or _auto_login.visible) and _login_busy:
 		GameSession.cancel_cloud_login()
 	_cloud_login.visible = false
+	_auto_login.visible = false
 	_login_busy = false
 	_cloud_submit_button.disabled = false
 	_guest_confirm.visible = false
@@ -126,21 +177,36 @@ func _on_cloud_submit_pressed() -> void:
 
 
 func _on_cloud_login_finished(result: Dictionary) -> void:
-	if not _cloud_login.visible:
+	if not _cloud_login.visible and not _auto_login.visible:
 		return
+	var was_auto: bool = _auto_login.visible and not _cloud_login.visible
 	_login_busy = false
 	_cloud_submit_button.disabled = false
 	if bool(result.get("ok", false)):
-		_set_login_status("로그인 완료! 캐릭터 화면으로 이동합니다.", COLOR_STATUS_OK)
+		if was_auto:
+			_set_auto_login_status("로그인 완료! 캐릭터 화면으로 이동합니다.", COLOR_STATUS_OK)
+		else:
+			_set_login_status("로그인 완료! 캐릭터 화면으로 이동합니다.", COLOR_STATUS_OK)
 		_offline_backup_button.visible = false
 		print("KINGrpg: cloud login success (%s, created=%s)" % [str(result.get("account_id", "")), str(result.get("created", false))])
 		get_tree().call_deferred("change_scene_to_file", MAIN_SCENE)
 		return
 	var error_code: String = str(result.get("error_code", ""))
 	var message: String = str(result.get("message", "로그인에 실패했습니다."))
-	_show_login_error(message)
-	if error_code == "network_error" and GameSession.has_offline_backup(_account_edit.text, _password_edit.text):
-		_offline_backup_button.visible = true
+	if was_auto:
+		# 자동 로그인 실패 — 자동 로그인 창을 닫고 수동 로그인 패널로 넘겨 다시 시도하게 한다.
+		_auto_login.visible = false
+		_cloud_login.visible = true
+		_offline_backup_button.visible = false
+		_account_edit.text = _auto_login_account
+		_password_edit.text = ""
+		_auto_login_account = ""
+		_set_login_status(message, COLOR_STATUS_ERROR)
+		_password_edit.grab_focus.call_deferred()
+	else:
+		_show_login_error(message)
+		if error_code == "network_error" and GameSession.has_offline_backup(_account_edit.text, _password_edit.text):
+			_offline_backup_button.visible = true
 	print("KINGrpg: cloud login failed (%s)" % error_code)
 
 
@@ -161,6 +227,6 @@ func _on_guest_confirmed() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel") and (_cloud_login.visible or _guest_confirm.visible):
+	if event.is_action_pressed("ui_cancel") and (_cloud_login.visible or _guest_confirm.visible or _auto_login.visible):
 		_close_dialogs()
 		get_viewport().set_input_as_handled()

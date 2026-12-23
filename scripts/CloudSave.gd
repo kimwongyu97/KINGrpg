@@ -359,6 +359,38 @@ func last_account_id() -> String:
 	return str(read_prefs().get("last_account_id", ""))
 
 
+## 로그인 성공 시 자동 로그인 정보를 저장한다 — 평문 비밀번호는 절대 저장하지 않고
+## SHA-256 해시(last_pass_hash)만 보관한다.
+func write_auto_login(account_id: String, pass_hash: String) -> void:
+	var prefs: Dictionary = read_prefs()
+	prefs["last_account_id"] = account_id
+	prefs["last_pass_hash"] = pass_hash
+	prefs["auto_login"] = true
+	_write_json(prefs_path, prefs)
+
+
+## 자동 로그인 해제 — 명시적 로그아웃 또는 wrong_password 응답 시 호출한다.
+## 마지막 아이디는 입력창 자동완성을 위해 남기고, 저장된 해시는 지운다.
+func clear_auto_login() -> void:
+	var prefs: Dictionary = read_prefs()
+	prefs["auto_login"] = false
+	prefs.erase("last_pass_hash")
+	_write_json(prefs_path, prefs)
+
+
+## 자동 로그인 가능 여부와 저장된 계정/해시.
+func auto_login_info() -> Dictionary:
+	var prefs: Dictionary = read_prefs()
+	var account: String = str(prefs.get("last_account_id", ""))
+	var hash_str: String = str(prefs.get("last_pass_hash", ""))
+	var enabled: bool = bool(prefs.get("auto_login", false)) and not account.is_empty() and not hash_str.is_empty()
+	return {"enabled": enabled, "account_id": account, "pass_hash": hash_str}
+
+
+func should_auto_login() -> bool:
+	return bool(auto_login_info().get("enabled", false))
+
+
 func write_local_cache(account_id: String, pass_hash: String, save_data: Dictionary) -> void:
 	_write_json(cache_path, {
 		"account_id": account_id,

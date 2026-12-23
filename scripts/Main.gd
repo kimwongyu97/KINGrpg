@@ -25,6 +25,7 @@ const TOWN_SCENE := "res://scenes/Town.tscn"
 @onready var _delete_confirm_button: Button = %DeleteConfirmButton
 @onready var _mode_badge_label: Label = %ModeBadgeLabel
 @onready var _cloud_status_label: Label = %CloudStatusLabel
+@onready var _logout_button: Button = %LogoutButton
 @onready var _class_header: Label = %ClassHeader
 @onready var _preview: CharacterPreview = %CharacterPreview
 @onready var _preview_label: Label = %PreviewLabel
@@ -57,6 +58,8 @@ var _remaining_points: int = 0
 func _ready() -> void:
 	_refresh_cloud_ui()
 	GameSession.cloud_status_changed.connect(_on_cloud_status_changed)
+	_style_logout_button(_logout_button)
+	_logout_button.pressed.connect(_on_logout_pressed)
 
 	for i in range(GameSession.SLOT_COUNT):
 		var slot_button: Button = get_node("%Slot" + str(i + 1) + "Button")
@@ -339,6 +342,41 @@ func _on_class_back_pressed() -> void:
 func _on_title_pressed() -> void:
 	GameSession.sync_to_cloud()
 	get_tree().change_scene_to_file(TITLE_SCENE)
+
+
+func _style_logout_button(button: Button) -> void:
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(0.18, 0.11, 0.16, 0.94)
+	normal.border_color = Color(0.88, 0.45, 0.48, 0.95)
+	normal.set_border_width_all(2)
+	normal.set_corner_radius_all(8)
+	normal.content_margin_left = 8.0
+	normal.content_margin_right = 8.0
+	normal.content_margin_top = 4.0
+	normal.content_margin_bottom = 4.0
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = Color(0.26, 0.15, 0.21, 1.0)
+	hover.border_color = Color(1.0, 0.62, 0.6, 1.0)
+	var pressed := normal.duplicate() as StyleBoxFlat
+	pressed.bg_color = Color(0.12, 0.08, 0.12, 1.0)
+	pressed.border_color = Color(1.0, 0.82, 0.56, 1.0)
+	var focus := normal.duplicate() as StyleBoxFlat
+	focus.draw_center = false
+	focus.border_color = Color(1.0, 0.82, 0.56, 1.0)
+	button.add_theme_stylebox_override("normal", normal)
+	button.add_theme_stylebox_override("hover", hover)
+	button.add_theme_stylebox_override("pressed", pressed)
+	button.add_theme_stylebox_override("focus", focus)
+	button.add_theme_color_override("font_color", Color(1.0, 0.88, 0.88, 1.0))
+	button.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 1.0, 1.0))
+	button.add_theme_color_override("font_pressed_color", Color(1.0, 0.92, 0.82, 1.0))
+	button.add_theme_color_override("font_focus_color", Color(1.0, 0.88, 0.88, 1.0))
+
+
+func _on_logout_pressed() -> void:
+	GameSession.logout()
+	print("KINGrpg: logged out — auto-login cleared")
+	get_tree().call_deferred("change_scene_to_file", TITLE_SCENE)
 
 
 func _refresh_cloud_ui() -> void:

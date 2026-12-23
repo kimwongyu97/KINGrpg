@@ -375,6 +375,79 @@ func _run() -> void:
 		check(main_cloud_status.text.contains("저장됨"), "Main cloud status indicator shows 저장됨 (%s)" % main_cloud_status.text)
 
 	# =====================================================================
+	# 4-b) 자동 로그인 저장 · 타이틀 자동 로그인 시작/취소 · 성공 진입 · wrong_password 해제
+	# =====================================================================
+	var saved_prefs: Dictionary = cloud.read_prefs()
+	check(bool(saved_prefs.get("auto_login", false)), "Successful login saves auto_login: true in prefs")
+	check(str(saved_prefs.get("last_account_id", "")) == "wongyu", "Successful login saves last_account_id")
+	check(str(saved_prefs.get("last_pass_hash", "")) == gs.hash_password("wongyu", "pass1234"), "Successful login saves SHA-256 last_pass_hash")
+	var raw_prefs_text: String = FileAccess.get_file_as_string(TEST_PREF_PATH)
+	check(raw_prefs_text.contains("last_pass_hash") and not raw_prefs_text.contains("pass1234"), "Prefs store only the password hash, never the plaintext password")
+	check(cloud.should_auto_login(), "should_auto_login() is true after a successful login")
+	var auto_info: Dictionary = gs.auto_login_info()
+	check(bool(auto_info.get("enabled", false)) and str(auto_info.get("account_id", "")) == "wongyu" and str(auto_info.get("pass_hash", "")) == gs.hash_password("wongyu", "pass1234"), "GameSession.auto_login_info() exposes account and saved hash")
+
+	# 이전 Main 을 치우고 게스트 상태에서 타이틀 자동 로그인을 검증한다.
+	if main != null and is_instance_valid(main):
+		main.queue_free()
+	current_scene = null
+	await _wait(2)
+	gs.reset_session(gs.MODE_GUEST)
+
+	# --- 자동 로그인 시작 직후: '자동 로그인 중... (계정)' + 취소 버튼 ---
+	var calls_before_cancel: int = (mock_state["login_calls"] as Array).size()
+	var title_cancel: Control = load(TITLE_SCENE).instantiate()
+	root.add_child(title_cancel)
+	current_scene = title_cancel
+	var auto_overlay_cancel: Control = title_cancel.get_node("%AutoLogin")
+	var auto_status_cancel: Label = title_cancel.get_node("%AutoLoginStatusLabel")
+	var auto_cancel_button: Button = title_cancel.get_node("%AutoLoginCancelButton")
+	check(auto_overlay_cancel != null and auto_overlay_cancel.visible, "Title shows the auto-login overlay on startup when auto_login is enabled")
+	check(auto_status_cancel.text.contains("자동 로그인 중...") and auto_status_cancel.text.contains("wongyu"), "Auto-login status reads 자동 로그인 중... (wongyu) (%s)" % auto_status_cancel.text)
+	check(auto_cancel_button != null and auto_cancel_button.visible and auto_cancel_button.text.contains("취소"), "Auto-login provides a cancel button to switch accounts or play as guest")
+	check((mock_state["login_calls"] as Array).size() == calls_before_cancel + 1, "Title startup automatically sends one login RPC request")
+	var auto_call: Dictionary = mock_state["login_calls"][-1] if not (mock_state["login_calls"] as Array).is_empty() else {}
+	check(str(auto_call.get("p_account", "")) == "wongyu" and str(auto_call.get("p_pass_hash", "")) == gs.hash_password("wongyu", "pass1234"), "Auto-login sends the saved account id and stored SHA-256 hash")
+	auto_cancel_button.pressed.emit()
+	check(not auto_overlay_cancel.visible, "Auto-login cancel closes the auto-login overlay")
+	check(not (title_cancel.get_node("%CloudLogin") as Control).visible, "Cancelling auto-login returns to the title menu instead of forcing the login form")
+	await _wait(6)
+	check(current_scene == title_cancel and current_scene.name == "Title", "Cancelled auto-login stays on Title (current=%s)" % (str(current_scene.name) if current_scene != null else "<null>"))
+	check(gs.is_guest(), "Cancelled auto-login leaves the session as guest")
+	check(cloud.should_auto_login(), "Cancelling auto-login keeps the saved auto-login preference for next launch")
+	title_cancel.queue_free()
+	current_scene = null
+	await _wait(2)
+
+	# --- 자동 로그인 성공: 별도 입력 없이 Main 진입 ---
+	var calls_before_auto: int = (mock_state["login_calls"] as Array).size()
+	var title_auto: Control = load(TITLE_SCENE).instantiate()
+	root.add_child(title_auto)
+	current_scene = title_auto
+	var auto_overlay: Control = title_auto.get_node("%AutoLogin")
+	var auto_status: Label = title_auto.get_node("%AutoLoginStatusLabel")
+	check(auto_overlay.visible and auto_status.text.contains("자동 로그인 중...") and auto_status.text.contains("wongyu"), "Title starts auto-login automatically on startup")
+	check((mock_state["login_calls"] as Array).size() == calls_before_auto + 1, "Auto-login sends its own login request without tapping login")
+	await _wait(8)
+	check(current_scene != null and current_scene.name == "Main", "Auto-login success enters Main automatically (current=%s)" % (str(current_scene.name) if current_scene != null else "<null>"))
+	check(gs.login_mode == gs.MODE_CLOUD and gs.account_id == "wongyu", "Auto-login restores the cloud session for wongyu")
+	check(gs.character_in_slot(0).get("name", "") == "클라우드" and int(gs.character_in_slot(0).get("gold", 0)) == 7777, "Auto-login loads the cloud save slots")
+	check(cloud.should_auto_login(), "Auto-login success keeps auto_login enabled in prefs")
+
+	# --- wrong_password 응답 → 자동 로그인 해제 ---
+	mock_state["next_login_result"] = {"ok": false, "error": "wrong_password"}
+	var calls_before_wrong: int = (mock_state["login_calls"] as Array).size()
+	var started_wrong: Dictionary = gs.start_cloud_login("wongyu", "wrongpass")
+	check(bool(started_wrong.get("ok", false)), "start_cloud_login accepts valid-format credentials for the wrong_password check")
+	await _wait(4)
+	check((mock_state["login_calls"] as Array).size() == calls_before_wrong + 1, "Wrong-password login reached the login RPC")
+	var prefs_after_wrong: Dictionary = cloud.read_prefs()
+	check(not bool(prefs_after_wrong.get("auto_login", true)), "wrong_password clears auto_login in prefs")
+	check(str(prefs_after_wrong.get("last_pass_hash", "")) == "", "wrong_password erases the saved pass hash")
+	check(not cloud.should_auto_login(), "should_auto_login() is false after wrong_password")
+	check(str(prefs_after_wrong.get("last_account_id", "")) == "wongyu", "last_account_id stays for login id prefill after wrong_password")
+
+	# =====================================================================
 	# 5) 클라우드 모드 자동 저장 — 생성/삭제/장착/사용/구매/거래 · 로컬 백업
 	# =====================================================================
 	mock_state["save_calls"].clear()
@@ -435,6 +508,10 @@ func _run() -> void:
 	# =====================================================================
 	# 6) Town HUD — 계정 배지 · 클라우드 저장 상태 표시
 	# =====================================================================
+	if current_scene != null:
+		current_scene.queue_free()
+		current_scene = null
+		await _wait(2)
 	var town: Node = load(TOWN_SCENE).instantiate()
 	root.add_child(town)
 	current_scene = town
@@ -443,6 +520,35 @@ func _run() -> void:
 	var town_status_label: Label = _find(town, "CloudStatusLabel") as Label
 	check(town_account_label != null and town_account_label.text.contains("wongyu"), "Town HUD shows logged-in account badge")
 	check(town_status_label != null and town_status_label.text.contains("저장됨"), "Town HUD shows cloud sync status")
+
+	# =====================================================================
+	# 7) Main 로그아웃 버튼 — 자동 로그인 해제 후 Title 복귀
+	# =====================================================================
+	if current_scene != null:
+		current_scene.queue_free()
+		current_scene = null
+		await _wait(2)
+	cloud.write_auto_login("wongyu", gs.hash_password("wongyu", "pass1234"))
+	check(cloud.should_auto_login(), "Auto-login armed before testing logout")
+	var main_logout: Control = load(MAIN_SCENE).instantiate()
+	root.add_child(main_logout)
+	current_scene = main_logout
+	await _wait(3)
+	var logout_button: Button = main_logout.get_node_or_null("%LogoutButton")
+	check(logout_button != null and logout_button.visible and logout_button.text.contains("로그아웃"), "Main shows a small 로그아웃 button next to the account badge")
+	_check_tappable(logout_button, "LogoutButton")
+	var badge_rect: Rect2 = (main_logout.get_node("%ModeBadge") as Control).get_global_rect()
+	var logout_rect: Rect2 = logout_button.get_global_rect()
+	check(logout_rect.position.x >= badge_rect.end.x - 1.0 and absf(logout_rect.position.y - badge_rect.position.y) <= 12.0, "Logout button sits right next to the ☁️ account badge (%s vs %s)" % [str(logout_rect), str(badge_rect)])
+	await _tap_control(logout_button)
+	await _wait(6)
+	check(current_scene != null and current_scene.name == "Title", "로그아웃 returns to Title (current=%s)" % (str(current_scene.name) if current_scene != null else "<null>"))
+	check(gs.is_guest() and gs.account_id == "", "Logout clears the session back to guest")
+	var prefs_after_logout: Dictionary = cloud.read_prefs()
+	check(not bool(prefs_after_logout.get("auto_login", true)) and str(prefs_after_logout.get("last_pass_hash", "")) == "", "Logout clears auto-login prefs")
+	check(not cloud.should_auto_login(), "should_auto_login() is false after logout")
+	await _wait(6)
+	check(current_scene != null and current_scene.name == "Title" and not (current_scene.get_node("%AutoLogin") as Control).visible, "Title after logout does not auto-login again")
 
 	# 정리
 	gs.reset_session(gs.MODE_GUEST)
