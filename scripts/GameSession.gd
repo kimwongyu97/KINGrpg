@@ -1032,6 +1032,7 @@ func exp_to_next_level(level: int) -> int:
 
 
 ## 경험치를 넣고 레벨업을 처리한다. 레벨업 시 최대 HP +20 · 최대 MP +10 과 함께 HP/MP 완전 회복.
+## 레벨업은 최대 HP/MP만 올린다 — 스탯 · 공격력은 오르지 않는다 (장비 · 스탯으로 성장).
 ## 반환: {"gained": n, "leveled_up": bool, "levels_gained": k, "new_level": L, "exp": 현재 exp}
 func gain_exp(amount: int) -> Dictionary:
 	var character: Dictionary = active_character()
@@ -1085,7 +1086,8 @@ func _parse_equipment_bonus(desc: String, key: String) -> int:
 	return int(digits) if digits != "" else 0
 
 
-## 캐릭터 공격력 — 직업 주 스탯(힘/민첩/지능) * 1.6 + 레벨 * 2 + 장착 무기 공격/마공 보너스.
+## 캐릭터 공격력 — 직업 주 스탯(힘/민첩/지능) * 1.6 + 장착 무기 공격/마공 보너스.
+## 레벨은 공격력에 영향을 주지 않는다 — 레벨업은 최대 HP/MP만 상승 (스탯 · 공격력 변화 없음).
 func character_attack_power(character: Dictionary) -> float:
 	if character.is_empty():
 		return 1.0
@@ -1093,7 +1095,7 @@ func character_attack_power(character: Dictionary) -> float:
 	var stats: Dictionary = character.get("stats", {})
 	var stat_key: String = class_attack_stat(class_id)
 	var primary: int = int(stats.get(stat_key, BASE_STAT_VALUE))
-	var power: float = float(primary) * 1.6 + float(int(character.get("level", 1))) * 2.0
+	var power: float = float(primary) * 1.6
 	var equipment = character.get("equipment", {})
 	if typeof(equipment) == TYPE_DICTIONARY:
 		var weapon = equipment.get("weapon")

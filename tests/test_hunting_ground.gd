@@ -8,12 +8,12 @@ extends SceneTree
 ## 검증 항목:
 ##  - 마을 사냥터 포탈 → 사냥터 전체 지도(FieldMapModal, 챕터 1~6 × 2구역 = 12개 구역) → 슬라임 서식지 입장
 ##  - 잠금(준비 중) 구역 11개는 선택 불가 표시 · 탭하면 "준비 중" 안내만
-##  - 슬라임 서식지 1·2·3 맵 로드 · 1600×1600 맵 에셋 ×2(3200×3200 월드) · 구역별 충돌/워크 영역
+##  - 슬라임 서식지 1·2·3 맵 로드 · 1600×1600 크리스프(프리-3x) 맵 에셋 ×2(3200×3200 월드) · 구역별 충돌/워크 영역
 ##  - 2x 도트 몬스터 스프라이트(64×64 논리 격자, 128×128 PNG) — 5종 슬라임 서식지/형태 차이
 ##  - 구역별 몬스터 구성 · 난이도 차등(초록 → 뿔·독 → 날개 + 네임드 왕슬라임)
 ##  - 몬스터 배회 · 피격 어그로 · 반격 · 리스폰
 ##  - 터치 타겟팅(빨간 링) · 재터치 공격 · 멀티터치(조이스틱 + 둘째 손가락) · [공격] 자동 타겟팅/자동 접근/취소
-##  - 공격 피해 · 크리티컬 · 플로팅 데미지 · 처치 EXP/골드/드랍/도감 · 레벨업(최대 HP/MP 상승 + 완전 회복)
+##  - 공격 피해 · 크리티컬 · 플로팅 데미지 · 처치 EXP/골드/드랍/도감 · 레벨업(최대 HP/MP만 상승 · 스탯/공격력 불변 + 완전 회복) · 9개 구역 4배 스폰(28/32/25) 균등 배치
 ##  - 자동사냥 토글 · 조이스틱 수동 개입 시 일시정지/재개 · HP 25% 이하 자동 중지
 ##  - HUD(EXP 바 · 구역명 · ☰ 메뉴 통합 모달 · 몬스터 도감 탭 · 사냥터 안내 탭)
 ##  - 시안 필드 포탈로 서식지 1→2→3→2→1 이동 · 도착 포탈 앞 스폰 · 상태 유지 · 마을 귀환(포탈/기절)
@@ -252,10 +252,11 @@ func _kills_to_level(need: int, mob_exp: int) -> int:
 
 
 ## 기본 스탯(주 스탯 7) + 견습생 무기 + 직업별 공격력 계수로 몬스터 1마리를 잡는 공격 횟수.
+## 레벨은 공격력에 영향을 주지 않으므로(레벨업은 최대 HP/MP만 상승) 레벨 항이 없다.
 func _hits_to_kill(hunting: Node, species_id: String, class_id: String) -> int:
 	var species: Dictionary = hunting.SPECIES[species_id]
 	var weapon_bonus: int = 3 if class_id == "ranger" else 4
-	var base_power: float = 7.0 * 1.6 + float(int(species["level"])) * 2.0 + float(weapon_bonus)
+	var base_power: float = 7.0 * 1.6 + float(weapon_bonus)
 	var power: float = base_power * hunting.class_damage_scale(class_id)
 	var dmg: int = maxi(1, int(round(power - float(species.get("def", 0)))))
 	return int(ceil(float(int(species["max_hp"])) / float(dmg)))
@@ -328,7 +329,10 @@ func _check_sprite_set(sprites: Dictionary, label: String) -> Dictionary:
 	return masks
 
 
-func _retro_dot_ratio(tex: Texture2D) -> float:
+## 3x 레트로 도트(533 → 3배 NEAREST)가 아닌 고해상도(프리-3x) 배경인지 —
+## 가로 스캔라인에서 길이 ≤2px 인 색상 런의 비율. 3배 도트 맵은 모든 런이 ≥3px 라 0.0,
+## 네이티브 1600 렌더는 0.5 내외가 나온다.
+func _crisp_detail_ratio(tex: Texture2D) -> float:
 	if tex == null:
 		return 0.0
 	var img: Image = tex.get_image()
@@ -337,23 +341,25 @@ func _retro_dot_ratio(tex: Texture2D) -> float:
 	if img.is_compressed():
 		img.decompress()
 	img.convert(Image.FORMAT_RGBA8)
-	var uniform: int = 0
-	var total: int = 0
-	for y in range(0, 1596, 3):
-		for x in range(0, 1596, 3):
-			total += 1
+	var short_runs: int = 0
+	var total_runs: int = 0
+	for y in range(0, 1596, 32):
+		var run: int = 1
+		var prev: Color = img.get_pixel(0, y)
+		for x in range(1, 1600):
 			var c: Color = img.get_pixel(x, y)
-			var ok: bool = true
-			for dy in range(3):
-				for dx in range(3):
-					if img.get_pixel(x + dx, y + dy) != c:
-						ok = false
-						break
-				if not ok:
-					break
-			if ok:
-				uniform += 1
-	return float(uniform) / float(maxi(total, 1))
+			if c == prev:
+				run += 1
+			else:
+				total_runs += 1
+				if run <= 2:
+					short_runs += 1
+				run = 1
+				prev = c
+		total_runs += 1
+		if run <= 2:
+			short_runs += 1
+	return float(short_runs) / float(maxi(total_runs, 1))
 
 
 ## 필드 포탈을 터치해 이동하고 새 HuntingGround 를 돌려준다.
@@ -456,7 +462,13 @@ func _run() -> void:
 		exp_curve_prev = exp_need
 	check(exp_curve_monotonic, "TWOM 2× EXP curve is strictly increasing across Lv.1→49 (Lv.49 %d)" % gs.exp_to_next_level(49))
 	check(gs.exp_to_next_level(28) == 82500 and gs.exp_to_next_level(30) == int(round(75000.0 * 1.1 * 1.1 * 1.1)), "Beyond Lv.27 the EXP curve keeps rising ×1.1 per level (Lv.28→82,500, Lv.30 %d)" % gs.exp_to_next_level(30))
-	check(is_equal_approx(gs.character_attack_power(gs.active_character()), 12.0 * 1.6 + 2.0 + 4.0), "Warrior attack power = STR*1.6 + level*2 + weapon 4 (%.1f)" % gs.character_attack_power(gs.active_character()))
+	check(is_equal_approx(gs.character_attack_power(gs.active_character()), 12.0 * 1.6 + 4.0), "Warrior attack power = STR*1.6 + weapon 4 — no level term (%.1f)" % gs.character_attack_power(gs.active_character()))
+	var atk_probe: Dictionary = gs.active_character()
+	var atk_lv1: float = gs.character_attack_power(atk_probe)
+	atk_probe["level"] = 30
+	var atk_lv30: float = gs.character_attack_power(atk_probe)
+	atk_probe["level"] = 1
+	check(is_equal_approx(atk_lv1, atk_lv30), "Attack power does not grow with level: Lv.1 and Lv.30 both %.1f" % atk_lv30)
 	check(is_equal_approx(gs.character_defense(gs.active_character()), 3.0), "Starter defense = top 2 + shoes 1 = 3 (%.1f)" % gs.character_defense(gs.active_character()))
 	check(gs.is_field_region_open("slime") and gs.is_field_region_open("pig") and gs.is_field_region_open("boar") and not gs.is_field_region_open("skeleton"), "Field region table: slime · pig · boar open, skeleton locked")
 
@@ -539,19 +551,15 @@ func _run() -> void:
 		check(gs.ITEM_INFO.has(item_id), "New drop item registered: %s" % item_id)
 		check(ItemIcon.has_icon(item_id) and ItemIcon.texture_for(item_id, 32) != null, "%s has a 16x16 pixel icon" % item_id)
 
-	# 맵 에셋 9종 — 슬라임 3 + 돼지 3 + 멧돼지 3, 모두 1600×1600 3x 도트
-	for zone_number in [1, 2, 3]:
-		var map_path: String = "res://assets/maps/hunting_field_%d.png" % zone_number
-		check(ResourceLoader.exists(map_path), "hunting_field_%d.png exists" % zone_number)
+	# 맵 에셋 9종 — 슬라임 3 + 돼지 3 + 멧돼지 3, 모두 1600×1600 고해상도(프리-3x) 배경
+	var all_map_names: Array = ["hunting_field_1", "hunting_field_2", "hunting_field_3", "hunting_pig_1", "hunting_pig_2", "hunting_pig_3", "hunting_boar_1", "hunting_boar_2", "hunting_boar_3"]
+	for map_name in all_map_names:
+		var map_path: String = "res://assets/maps/%s.png" % str(map_name)
+		check(ResourceLoader.exists(map_path), "%s.png exists" % str(map_name))
 		var map_tex = load(map_path)
-		check(map_tex is Texture2D and map_tex.get_size() == Vector2(1600.0, 1600.0), "hunting_field_%d.png is 1600x1600 3x dot map" % zone_number)
-	for map_name in ["hunting_pig_1", "hunting_pig_2", "hunting_pig_3", "hunting_boar_1", "hunting_boar_2", "hunting_boar_3"]:
-		var map_path: String = "res://assets/maps/%s.png" % map_name
-		check(ResourceLoader.exists(map_path), "%s.png exists" % map_name)
-		var map_tex = load(map_path)
-		check(map_tex is Texture2D and map_tex.get_size() == Vector2(1600.0, 1600.0), "%s.png is 1600x1600" % map_name)
-		var dot_ratio: float = _retro_dot_ratio(map_tex)
-		check(dot_ratio >= 0.75, "%s.png uses chunky 3x retro dot blocks (aligned 3x3 uniform %.2f)" % [map_name, dot_ratio])
+		check(map_tex is Texture2D and map_tex.get_size() == Vector2(1600.0, 1600.0), "%s.png is a 1600x1600 hunting background" % str(map_name))
+		var crisp_ratio: float = _crisp_detail_ratio(map_tex)
+		check(crisp_ratio >= 0.25, "%s.png is crisp pre-3x detail — not chunky 3x NEAREST blocks (short-run ratio %.2f)" % [str(map_name), crisp_ratio])
 
 	# =====================================================================
 	# 3) 마을 사냥터 포탈 → 사냥터 전체 지도(FieldMapModal) → 슬라임 서식지 입장
@@ -700,10 +708,49 @@ func _run() -> void:
 	check(_find(hunting, "ChatPanel") != null and (_find(hunting, "ChatEdit") as LineEdit).placeholder_text.contains("전투 기록"), "Chat bar becomes a combat log in the hunting ground")
 
 	# =====================================================================
-	# 5) 구역 1 몬스터 — 초록 슬라임 7마리
+	# 5) 구역 1 몬스터 — 초록 슬라임 28마리 (기존 7마리 × 4배)
 	# =====================================================================
 	var monsters: Array = hunting.monster_actors()
-	check(monsters.size() == 7, "Zone 1 spawns 7 monsters (got %d)" % monsters.size())
+	check(monsters.size() == 28, "Zone 1 spawns 28 monsters = 4× the old 7 (got %d)" % monsters.size())
+	# 모든 9개 구역 스폰 배치 — 일반 몹 4배 · 네임드 1마리 유지 · 균등 분포 검증
+	var zone_expected_counts: Dictionary = {1: 28, 2: 32, 3: 25, 4: 28, 5: 32, 6: 25, 7: 28, 8: 32, 9: 25}
+	var named_types: Array = ["slime_king", "pig_king", "boar_king"]
+	for zid in range(1, 10):
+		var zcfg: Dictionary = hunting.zone_config(zid)
+		var zspawns: Array = zcfg["spawns"]
+		check(zspawns.size() == int(zone_expected_counts[zid]), "Zone %d spawns %d monsters = 4× normal population (got %d)" % [zid, int(zone_expected_counts[zid]), zspawns.size()])
+		var named_count: int = 0
+		var homes: Array = []
+		var homes_walkable: bool = true
+		for slot in zspawns:
+			var slot_type: String = str(slot["type"])
+			var home: Vector2 = slot["home"]
+			if named_types.has(slot_type):
+				named_count += 1
+			homes.append(home)
+			var inside_walk: bool = false
+			for wv in zcfg["walk"]:
+				if home.x >= float(wv[0]) and home.x <= float(wv[0]) + float(wv[2]) and home.y >= float(wv[1]) and home.y <= float(wv[1]) + float(wv[3]):
+					inside_walk = true
+					break
+			if not inside_walk:
+				homes_walkable = false
+			for bv in zcfg["block"]:
+				if home.x >= float(bv[0]) and home.x <= float(bv[0]) + float(bv[2]) and home.y >= float(bv[1]) and home.y <= float(bv[1]) + float(bv[3]):
+					homes_walkable = false
+		check(homes_walkable, "Zone %d — all %d spawn homes sit on walkable ground (outside blocks)" % [zid, zspawns.size()])
+		var expected_named: int = 1 if [3, 6, 9].has(zid) else 0
+		check(named_count == expected_named, "Zone %d — named boss count stays %d per habitat" % [zid, expected_named])
+		var min_pair: float = 9999.0
+		for i in range(homes.size()):
+			for j in range(i):
+				min_pair = minf(min_pair, (homes[i] as Vector2).distance_to(homes[j] as Vector2))
+		check(min_pair >= 15.0, "Zone %d — spawn homes are spread apart, nearest pair %.1f logical ≥ 15 (no stacking)" % [zid, min_pair])
+		var quads: Array = [0, 0, 0, 0]
+		for home in homes:
+			var hv: Vector2 = home
+			quads[(0 if hv.x < 266.0 else 1) + (0 if hv.y < 266.0 else 2)] += 1
+		check(int(quads[0]) > 0 and int(quads[1]) > 0 and int(quads[2]) > 0 and int(quads[3]) > 0, "Zone %d — spawns spread across all 4 quadrants of the map (%s)" % [zid, str(quads)])
 	var all_green: bool = true
 	for m in monsters:
 		if m.monster_type_id != "slime_green" or m.actor_name != "초록 슬라임" or not m.is_monster or not m.is_enemy or not m.is_targetable():
@@ -763,18 +810,23 @@ func _run() -> void:
 		if int(hunting.SPECIES[exp_ladder[i]]["exp"]) <= int(hunting.SPECIES[exp_ladder[i - 1]]["exp"]):
 			ladder_ok = false
 	check(ladder_ok, "Normal monster EXP rises strictly across Slime → Pig → Boar (22 → 40 → 50 → 95 → 130 → 200 → 340 → 430 → 630 → 850)")
+	# 레벨업으로 공격력이 오르지 않으므로(스탯 + 장비만) 견습생 장비 기준 타수를 검증한다.
 	for sid in ["slime_green", "slime_horn", "slime_poison", "slime_wing", "pig_pink", "pig_spotted", "pig_armor", "boar_basic", "boar_tusk", "boar_armor"]:
 		for cls in ["warrior", "ranger", "mage"]:
 			var nh: int = _hits_to_kill(hunting, str(sid), str(cls))
-			check(nh >= 2 and nh <= 9, "%s %s kills in %d hits (2~9 — crisp)" % [str(sid), str(cls), nh])
+			check(nh >= 2, "%s %s never one-shots with starter gear — %d hits" % [str(sid), str(cls), nh])
+	for sid in ["slime_green", "slime_horn", "slime_poison"]:
+		for cls in ["warrior", "ranger", "mage"]:
+			var eh: int = _hits_to_kill(hunting, str(sid), str(cls))
+			check(eh >= 2 and eh <= 8, "초반 %s %s kills in %d hits (2~8 — crisp with starter gear)" % [str(sid), str(cls), eh])
 	for sid in ["slime_king", "pig_king", "boar_king"]:
 		for cls in ["warrior", "ranger", "mage"]:
 			var bh: int = _hits_to_kill(hunting, str(sid), str(cls))
-			check(bh >= 6 and bh <= 16, "Named %s %s kills in %d hits (6~16 — chunky)" % [str(sid), str(cls), bh])
+			check(bh >= 6, "Named %s %s takes %d hits (≥6 — chunky boss)" % [str(sid), str(cls), bh])
 	check(is_equal_approx(hunting.class_damage_scale("warrior"), 1.0) and is_equal_approx(hunting.class_damage_scale("ranger"), 1.7 / 1.2) and is_equal_approx(hunting.class_damage_scale("mage"), 2.2 / 1.2), "Class damage scale: warrior 1.0 · ranger %.3f · mage %.3f" % [hunting.class_damage_scale("ranger"), hunting.class_damage_scale("mage")])
 	for cls in ["warrior", "ranger", "mage"]:
-		var cls_dps: float = 17.2 * hunting.class_damage_scale(cls) / hunting.class_attack_interval(cls)
-		check(is_equal_approx(cls_dps, 17.2 / 1.2), "%s DPS equals warrior DPS (%.2f/s)" % [cls, cls_dps])
+		var cls_dps: float = 15.2 * hunting.class_damage_scale(cls) / hunting.class_attack_interval(cls)
+		check(is_equal_approx(cls_dps, 15.2 / 1.2), "%s DPS equals warrior DPS (%.2f/s)" % [cls, cls_dps])
 
 	# =====================================================================
 	# 6) ☰ 메뉴 통합 모달 — 가방 · 스탯 · 몬스터 도감 · 사냥터 안내·설정
@@ -852,7 +904,7 @@ func _run() -> void:
 	var hp_after_hit1: int = mob.monster_hp
 	check(hp_after_hit1 < 500, "Second tap in range attacks the targeted slime (hp %d)" % hp_after_hit1)
 	var dmg1: int = 500 - hp_after_hit1
-	check(dmg1 >= 20 and dmg1 <= 58, "Damage derived from stats/weapon with variance (dmg=%d, normal ~24 / crit ~48)" % dmg1)
+	check(dmg1 >= 18 and dmg1 <= 54, "Damage derived from stats/weapon with variance (dmg=%d, normal ~22 / crit ~44)" % dmg1)
 	check(hunting.fx_layer().float_count() > 0 and hunting.fx_layer().last_damage_text().contains(str(dmg1)), "Floating damage number spawned (%s)" % hunting.fx_layer().last_damage_text())
 	check(mob.monster_aggro > 0.0, "Hit slime becomes aggroed")
 	check(is_equal_approx(hunting._player_attack_cd, 1.2), "Tap-to-attack sets the warrior's 1.2s attack cooldown (%.3f)" % hunting._player_attack_cd)
@@ -996,7 +1048,7 @@ func _run() -> void:
 	hunting._update_monsters(0.1)
 	check(mob.monster_state == "alive" and mob.monster_hp == 42 and mob.monster_max_hp == 42, "Dead slime respawns with full HP after its timer")
 	check(hunting.is_walkable(mob.position), "Respawned slime is on a walkable tile")
-	check(hunting._alive_monster_count() == 7, "Alive monster count is back to the cap (7)")
+	check(hunting._alive_monster_count() == 28, "Alive monster count is back to the cap (28)")
 
 	# (h) 도감 탭 갱신 확인
 	await _tap_control(menu_button)
@@ -1038,7 +1090,9 @@ func _run() -> void:
 	check(all_walkable, "Roaming monsters never walk through obstacles")
 	check(within_home, "Roaming monsters stay near their home area")
 
-	# (j) 레벨업 — 경험치 · 최대 HP/MP +20/+10 · HP/MP 완전 회복 · HUD 갱신
+	# (j) 레벨업 — 경험치 · 최대 HP/MP +20/+10 · HP/MP 완전 회복 · HUD 갱신 (스탯·공격력은 그대로)
+	var atk_before_levelup: float = gs.character_attack_power(ch)
+	var stats_before_levelup: Dictionary = (ch.get("stats", {}) as Dictionary).duplicate()
 	ch["exp"] = gs.exp_to_next_level(1) - 5
 	ch["hp"] = 30
 	ch["max_hp"] = 220
@@ -1058,6 +1112,7 @@ func _run() -> void:
 	check(int(ch.get("exp", 0)) == 115 + 22 - 120, "Carry-over EXP 17 after level-up (%d)" % int(ch.get("exp", 0)))
 	check(int(ch.get("max_hp", 0)) == 240 and int(ch.get("hp", 0)) == 240, "Level-up: max HP 220→240 and HP fully restored")
 	check(int(ch.get("max_mana", 0)) == 85 and int(ch.get("mana", 0)) == 85, "Level-up: max MP 75→85 and MP fully restored")
+	check(is_equal_approx(gs.character_attack_power(ch), atk_before_levelup) and (ch.get("stats", {}) as Dictionary) == stats_before_levelup, "Level-up changes neither stats nor attack power (%.1f stays %.1f) — only max HP/MP rise" % [atk_before_levelup, gs.character_attack_power(ch)])
 	check(level_label.text == "Lv.2" and hp_label.text == "240/240" and exp_label.text == "17/200", "HUD updates after level-up: Lv.2 · 240/240 · EXP 17/200")
 	check(int(exp_bar.max_value) == 200 and int(exp_bar.value) == 17, "EXP bar max/value updated to 17/200")
 	check(hunting.chat_history()[hunting.chat_history().size() - 1].contains("레벨업") or hunting.chat_history()[hunting.chat_history().size() - 2].contains("레벨업"), "Level-up message is logged")
@@ -1197,8 +1252,8 @@ func _run() -> void:
 	var zone2_types: Dictionary = {}
 	for m in hunting.monster_actors():
 		zone2_types[m.monster_type_id] = int(zone2_types.get(m.monster_type_id, 0)) + 1
-	check(hunting.monster_actors().size() == 8, "Zone 2 spawns 8 monsters (got %d)" % hunting.monster_actors().size())
-	check(int(zone2_types.get("slime_green", 0)) == 2 and int(zone2_types.get("slime_horn", 0)) == 4 and int(zone2_types.get("slime_poison", 0)) == 2, "Zone 2 mix: 초록 2 · 뿔 4 · 독 2 (%s)" % str(zone2_types))
+	check(hunting.monster_actors().size() == 32, "Zone 2 spawns 32 monsters = 4× the old 8 (got %d)" % hunting.monster_actors().size())
+	check(int(zone2_types.get("slime_green", 0)) == 8 and int(zone2_types.get("slime_horn", 0)) == 16 and int(zone2_types.get("slime_poison", 0)) == 8, "Zone 2 mix ×4: 초록 8 · 뿔 16 · 독 8 (%s)" % str(zone2_types))
 	var zone2_hp_ok: bool = true
 	var zone2_higher_tier: int = 0
 	for m in hunting.monster_actors():
@@ -1208,7 +1263,7 @@ func _run() -> void:
 		if int(species["exp"]) > 22 and int(species["level"]) > 2 and int(species["max_hp"]) > 42:
 			zone2_higher_tier += 1
 	check(zone2_hp_ok, "Zone 2 monsters spawn with their species max HP")
-	check(zone2_higher_tier == 6, "Zone 2 mixes 2 leftover 초록 슬라임 with 6 higher-tier 뿔/독 슬라임 (higher=%d)" % zone2_higher_tier)
+	check(zone2_higher_tier == 24, "Zone 2 mixes 8 leftover 초록 슬라임 with 24 higher-tier 뿔/독 슬라임 (higher=%d)" % zone2_higher_tier)
 	check(_state_snapshot(gs) == snap_before_travel, "HP/EXP/gold/inventory/codex are preserved across the 1→2 portal")
 
 	# 서식지 2 → 3
@@ -1243,8 +1298,8 @@ func _run() -> void:
 			z3_wing += 1
 		elif m.monster_type_id == "slime_king":
 			z3_kings.append(m)
-	check(hunting.monster_actors().size() == 7, "Zone 3 spawns 7 monsters (got %d)" % hunting.monster_actors().size())
-	check(z3_wing == 6, "Zone 3 has 6 날개 슬라임 (got %d)" % z3_wing)
+	check(hunting.monster_actors().size() == 25, "Zone 3 spawns 25 monsters = 24 wings + 1 named (got %d)" % hunting.monster_actors().size())
+	check(z3_wing == 24, "Zone 3 has 24 날개 슬라임 (got %d)" % z3_wing)
 	check(z3_kings.size() == 1, "Zone 3 has exactly 1 named king slime")
 	var king = z3_kings[0]
 	check(king.actor_name == "왕슬라임" and king.monster_named and king.is_monster and king.monster_type_id == "slime_king", "Named monster is 왕슬라임")
@@ -1394,7 +1449,7 @@ func _run() -> void:
 	check(pig1_next != null and pig1_next.actor_name == "포탈 → 돼지 서식지 2" and pig1_next.roleplate_text() == "[필드 포탈]", "돼지 서식지 1 has 포탈 → 돼지 서식지 2")
 	check(pig1.player_actor().position.distance_to(pig1_town.position) <= 180.0, "Entering 돼지 서식지 1 spawns beside the town-return portal")
 	var pig1_mobs: Array = pig1.monster_actors()
-	check(pig1_mobs.size() == 7, "돼지 서식지 1 spawns 7 monsters (got %d)" % pig1_mobs.size())
+	check(pig1_mobs.size() == 28, "돼지 서식지 1 spawns 28 monsters = 4× the old 7 (got %d)" % pig1_mobs.size())
 	var pig1_all_basic: bool = true
 	for m in pig1_mobs:
 		if m.monster_type_id != "pig_pink" or m.actor_name != "분홍 돼지" or m.monster_max_hp != 150 or m.monster_named or not is_equal_approx(m.monster_scale, 0.7) or not pig1.is_walkable(m.position):
@@ -1453,7 +1508,7 @@ func _run() -> void:
 		var sp: Dictionary = pig2.SPECIES[m.monster_type_id]
 		if m.monster_hp != int(sp["max_hp"]) or m.monster_max_hp != int(sp["max_hp"]) or not pig2.is_walkable(m.position):
 			pig2_hp_ok = false
-	check(pig2.monster_actors().size() == 8 and int(pig2_types.get("pig_pink", 0)) == 2 and int(pig2_types.get("pig_spotted", 0)) == 6, "돼지 서식지 2 mix: 분홍 2 · 점박이 6 (%s)" % str(pig2_types))
+	check(pig2.monster_actors().size() == 32 and int(pig2_types.get("pig_pink", 0)) == 8 and int(pig2_types.get("pig_spotted", 0)) == 24, "돼지 서식지 2 mix ×4: 분홍 8 · 점박이 24 (%s)" % str(pig2_types))
 	check(pig2_hp_ok, "돼지 서식지 2 monsters spawn with species max HP on walkable tiles")
 	check(_state_snapshot(gs) == snap_pig_travel, "HP/EXP/gold/inventory/codex persist across 돼지 1→2")
 	# 점박이 돼지 처치
@@ -1494,7 +1549,7 @@ func _run() -> void:
 			pig3_armor += 1
 		elif m.monster_type_id == "pig_king":
 			pig3_kings.append(m)
-	check(pig3.monster_actors().size() == 7 and pig3_armor == 6 and pig3_kings.size() == 1, "돼지 서식지 3 spawns 6 흙갑옷 돼지 + 1 named 황금 돼지")
+	check(pig3.monster_actors().size() == 25 and pig3_armor == 24 and pig3_kings.size() == 1, "돼지 서식지 3 spawns 24 흙갑옷 돼지 (4×6) + 1 named 황금 돼지")
 	var pig_king = pig3_kings[0]
 	check(pig_king.actor_name == "황금 돼지" and pig_king.monster_named and pig_king.monster_type_id == "pig_king" and is_equal_approx(pig_king.monster_scale, 1.55 * 0.7), "Named pig is 황금 돼지 with scale 1.55×0.7")
 	check(pig_king.monster_max_hp == 560 and pig_king.monster_hp == 560 and pig_king.position.distance_to(_L(266, 122)) <= 8.0 and pig3.is_walkable(pig_king.position), "황금 돼지 guards the north royal yard with 560 HP")
@@ -1557,7 +1612,7 @@ func _run() -> void:
 	for m in boar1_mobs:
 		if m.monster_type_id != "boar_basic" or m.actor_name != "멧돼지" or m.monster_max_hp != 240 or m.monster_named or not boar1.is_walkable(m.position):
 			boar1_all_basic = false
-	check(boar1_mobs.size() == 7 and boar1_all_basic, "멧돼지 서식지 1 spawns 7 basic 멧돼지 (Lv.20 · 240 HP)")
+	check(boar1_mobs.size() == 28 and boar1_all_basic, "멧돼지 서식지 1 spawns 28 basic 멧돼지 = 4× the old 7 (Lv.20 · 240 HP)")
 	check(boar1.SPECIES["boar_basic"]["level"] == 20 and boar1.SPECIES["boar_tusk"]["level"] == 23 and boar1.SPECIES["boar_armor"]["level"] == 25 and boar1.SPECIES["boar_king"]["level"] == 27, "Boar line levels: 20 → 23 → 25 → named 27")
 	check(boar1.SPECIES["boar_king"]["named"] == true and boar1.SPECIES["boar_king"]["max_hp"] == 640 and boar1.SPECIES["boar_king"]["exp"] == 3800 and boar1.SPECIES["boar_king"]["gold"] == 980 and boar1.SPECIES["boar_king"]["scale"] == 1.55, "Named 대왕 멧돼지: 640 HP · 3800 EXP · 980 G · scale 1.55")
 	# 기본 멧돼지 처치
@@ -1603,7 +1658,7 @@ func _run() -> void:
 	var boar2_types: Dictionary = {}
 	for m in boar2.monster_actors():
 		boar2_types[m.monster_type_id] = int(boar2_types.get(m.monster_type_id, 0)) + 1
-	check(boar2.monster_actors().size() == 8 and int(boar2_types.get("boar_basic", 0)) == 2 and int(boar2_types.get("boar_tusk", 0)) == 6, "멧돼지 서식지 2 mix: 멧돼지 2 · 엄니 멧돼지 6 (%s)" % str(boar2_types))
+	check(boar2.monster_actors().size() == 32 and int(boar2_types.get("boar_basic", 0)) == 8 and int(boar2_types.get("boar_tusk", 0)) == 24, "멧돼지 서식지 2 mix ×4: 멧돼지 8 · 엄니 멧돼지 24 (%s)" % str(boar2_types))
 	check(_state_snapshot(gs) == snap_boar_travel, "HP/EXP/gold/inventory/codex persist across 멧돼지 1→2")
 	# 엄니 멧돼지 처치
 	var tusk_mob = null
@@ -1642,7 +1697,7 @@ func _run() -> void:
 			boar3_armor += 1
 		elif m.monster_type_id == "boar_king":
 			boar3_kings.append(m)
-	check(boar3.monster_actors().size() == 7 and boar3_armor == 6 and boar3_kings.size() == 1, "멧돼지 서식지 3 spawns 6 철갑 멧돼지 + 1 named 대왕 멧돼지")
+	check(boar3.monster_actors().size() == 25 and boar3_armor == 24 and boar3_kings.size() == 1, "멧돼지 서식지 3 spawns 24 철갑 멧돼지 (4×6) + 1 named 대왕 멧돼지")
 	var boar_king = boar3_kings[0]
 	check(boar_king.actor_name == "대왕 멧돼지" and boar_king.monster_named and boar_king.monster_type_id == "boar_king" and is_equal_approx(boar_king.monster_scale, 1.55 * 0.7), "Named boar is 대왕 멧돼지 with scale 1.55×0.7")
 	check(boar_king.monster_max_hp == 640 and boar_king.monster_hp == 640 and boar_king.position.distance_to(_L(266, 122)) <= 8.0 and boar3.is_walkable(boar_king.position), "대왕 멧돼지 guards the northern den with 640 HP")
