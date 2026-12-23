@@ -13,7 +13,7 @@ extends SceneTree
 ##  - 구역별 몬스터 구성 · 난이도 차등(초록 → 뿔·독 → 날개 + 네임드 왕슬라임)
 ##  - 몬스터 배회 · 피격 어그로 · 반격 · 리스폰
 ##  - 터치 타겟팅(빨간 링) · 재터치 공격 · 멀티터치(조이스틱 + 둘째 손가락) · [공격] 자동 타겟팅/자동 접근/취소
-##  - 공격 피해 · 크리티컬 · 플로팅 데미지 · 처치 EXP/골드/드랍/도감 · 레벨업(최대 HP/MP 스탯 기반 확률 성장 ±1 25%/50%/25% · 스탯/공격력 불변 + 완전 회복) · 9개 구역 4배 스폰(28/32/25) 균등 배치
+##  - 공격 피해 · 크리티컬 · 플로팅 데미지 · 처치 EXP/골드/드랍/도감 · 레벨업(직업 배율 HP/MP 확률 성장: HP 전사·노비스 1.3×·궁수 1.0×·법사 0.7× / MP 전사·노비스 0.7×·궁수 1.0×·법사 1.3× · ±1 25%/50%/25% · 소수점 누적 · 스탯/공격력 불변 + 완전 회복) · 9개 구역 4배 스폰(28/32/25) 균등 배치
 ##  - 자동사냥 토글 · 조이스틱 수동 개입 시 일시정지/재개 · HP 25% 이하 자동 중지
 ##  - HUD(EXP 바 · 구역명 · ☰ 메뉴 통합 모달 · 몬스터 도감 탭 · 사냥터 안내 탭)
 ##  - 시안 필드 포탈로 서식지 1→2→3→2→1 이동 · 도착 포탈 앞 스폰 · 상태 유지 · 마을 귀환(포탈/기절)
@@ -859,7 +859,7 @@ func _run() -> void:
 	check((_find(hunting, "SettingsTab") as Control).is_visible_in_tree(), "안내·설정 tab opens")
 	var guide_body: Label = _find(hunting, "GuideBody") as Label
 	check(guide_body != null and guide_body.text.contains("사냥터 지도") and guide_body.text.contains("슬라임 서식지 1") and guide_body.text.contains("돼지 서식지 1") and guide_body.text.contains("멧돼지 서식지 1") and guide_body.text.contains("자동사냥"), "Hunting guide explains field map, all three regions and auto-hunt")
-	check(guide_body != null and guide_body.text.contains("체력(VIT) 스탯 ±1(25%/50%/25%)") and guide_body.text.contains("마나(MP) 스탯 ±1(25%/50%/25%)"), "Hunting guide explains stat-based ±1 (25%%/50%%/25%%) level-up HP/MP growth (%s)" % (guide_body.text if guide_body != null else "<null>"))
+	check(guide_body != null and guide_body.text.contains("체력(VIT) × HP 배율") and guide_body.text.contains("마나(MP) × MP 배율") and guide_body.text.contains("25%/50%/25%") and guide_body.text.contains("전사·노비스 1.3×") and guide_body.text.contains("법사 1.3×") and guide_body.text.contains("8.1/9.1/10.1"), "Hunting guide explains class-multiplied ±1 (25%%/50%%/25%%) level-up HP/MP growth (HP 1.3/1.0/0.7 · MP 0.7/1.0/1.3) (%s)" % (guide_body.text if guide_body != null else "<null>"))
 	var field_map_open_button: Button = _find(hunting, "FieldMapOpenButton") as Button
 	_check_tappable(field_map_open_button, "FieldMapOpenButton")
 	await _tap_control(field_map_open_button)
@@ -1091,18 +1091,18 @@ func _run() -> void:
 	check(all_walkable, "Roaming monsters never walk through obstacles")
 	check(within_home, "Roaming monsters stay near their home area")
 
-	# (j) 레벨업 — 경험치 · 스탯 기반 확률 성장(최대 HP: 체력(VIT) ±1 · 최대 MP: 마나(MP) ±1, 25%/50%/25%) · HP/MP 완전 회복 · HUD 갱신 (스탯·공격력은 그대로)
+	# (j) 레벨업 — 직업 배율 확률 성장(전사 HP = VIT × 1.3 ± 1 · MP = MP × 0.7 ± 1, 25%/50%/25%) · HP/MP 완전 회복 · HUD 갱신 (스탯·공격력은 그대로)
 	var atk_before_levelup: float = gs.character_attack_power(ch)
 	var stats_before_levelup: Dictionary = (ch.get("stats", {}) as Dictionary).duplicate()
-	var vit_stat: int = int((ch.get("stats", {}) as Dictionary).get("vit", 7))
-	var mp_stat: int = int((ch.get("stats", {}) as Dictionary).get("mp", 7))
 	ch["exp"] = gs.exp_to_next_level(1) - 5
 	ch["hp"] = 30
 	ch["max_hp"] = 220
+	ch["max_hp_exact"] = 220.0
 	ch["max_mana"] = 75
+	ch["max_mana_exact"] = 75.0
 	ch["mana"] = 10
-	ch["hp_bonus_from_levels"] = 0
-	ch["mp_bonus_from_levels"] = 0
+	ch["hp_bonus_from_levels"] = 0.0
+	ch["mp_bonus_from_levels"] = 0.0
 	hunting._refresh_hud()
 	check(exp_label.text == "115/120", "EXP bar shows 115/120 before the level-up kill (%s)" % exp_label.text)
 	var mob_lvl = monsters[1]
@@ -1115,14 +1115,18 @@ func _run() -> void:
 	hunting._attack_monster(mob_lvl)
 	check(int(ch.get("level", 1)) == 2, "Killing a slime at 115 EXP levels up to Lv.2 (lv=%d)" % int(ch.get("level", 1)))
 	check(int(ch.get("exp", 0)) == 115 + 22 - 120, "Carry-over EXP 17 after level-up (%d)" % int(ch.get("exp", 0)))
-	var hp_gained: int = int(ch.get("max_hp", 0)) - 220
-	var mp_gained: int = int(ch.get("max_mana", 0)) - 75
-	check(hp_gained >= vit_stat - 1 and hp_gained <= vit_stat + 1, "Level-up: max HP rose by the rolled VIT ±1 growth (%d; VIT %d)" % [hp_gained, vit_stat])
-	check(mp_gained >= mp_stat - 1 and mp_gained <= mp_stat + 1, "Level-up: max MP rose by the rolled MP ±1 growth (%d; MP %d)" % [mp_gained, mp_stat])
+	var hp_gained: float = float(ch.get("hp_bonus_from_levels", 0.0))
+	var mp_gained: float = float(ch.get("mp_bonus_from_levels", 0.0))
+	# 전사(slot 0) · 체력 12 → 12 × 1.3 = 15.6 ± 1 (14.6 / 15.6 / 16.6) · 마나 7 → 7 × 0.7 = 4.9 ± 1 (3.9 / 4.9 / 5.9)
+	var hp_gain_ok: bool = is_equal_approx(hp_gained, 14.6) or is_equal_approx(hp_gained, 15.6) or is_equal_approx(hp_gained, 16.6)
+	var mp_gain_ok: bool = is_equal_approx(mp_gained, 3.9) or is_equal_approx(mp_gained, 4.9) or is_equal_approx(mp_gained, 5.9)
+	check(hp_gain_ok, "Level-up: warrior max HP rose by VIT 12 × 1.3 ± 1 (HP +%.1f)" % hp_gained)
+	check(mp_gain_ok, "Level-up: warrior max MP rose by MP 7 × 0.7 ± 1 (MP +%.1f)" % mp_gained)
 	var max_hp_after_lvl: int = int(ch.get("max_hp", 0))
 	var max_mp_after_lvl: int = int(ch.get("max_mana", 0))
+	check(max_hp_after_lvl == int(round(220.0 + hp_gained)) and is_equal_approx(float(ch.get("max_hp_exact", 0.0)), 220.0 + hp_gained), "Integer max HP mirrors exact 220 + %.1f = %.1f → %d" % [hp_gained, 220.0 + hp_gained, max_hp_after_lvl])
+	check(max_mp_after_lvl == int(round(75.0 + mp_gained)) and is_equal_approx(float(ch.get("max_mana_exact", 0.0)), 75.0 + mp_gained), "Integer max MP mirrors exact 75 + %.1f = %.1f → %d" % [mp_gained, 75.0 + mp_gained, max_mp_after_lvl])
 	check(int(ch.get("hp", 0)) == max_hp_after_lvl and int(ch.get("mana", 0)) == max_mp_after_lvl, "Level-up fully restores HP (%d/%d) and MP (%d/%d)" % [int(ch.get("hp", 0)), max_hp_after_lvl, int(ch.get("mana", 0)), max_mp_after_lvl])
-	check(int(ch.get("hp_bonus_from_levels", -1)) == hp_gained and int(ch.get("mp_bonus_from_levels", -1)) == mp_gained, "Cumulative level-up HP/MP bonus fields record the rolled gains (HP +%d · MP +%d)" % [int(ch.get("hp_bonus_from_levels", 0)), int(ch.get("mp_bonus_from_levels", 0))])
 	check(is_equal_approx(gs.character_attack_power(ch), atk_before_levelup) and (ch.get("stats", {}) as Dictionary) == stats_before_levelup, "Level-up changes neither stats nor attack power (%.1f stays %.1f) — only max HP/MP rise" % [atk_before_levelup, gs.character_attack_power(ch)])
 	check(level_label.text == "Lv.2" and hp_label.text == "%d/%d" % [max_hp_after_lvl, max_hp_after_lvl] and exp_label.text == "17/200", "HUD updates after level-up: Lv.2 · %d/%d · EXP 17/200" % [max_hp_after_lvl, max_hp_after_lvl])
 	check(int(exp_bar.max_value) == 200 and int(exp_bar.value) == 17, "EXP bar max/value updated to 17/200")
@@ -1131,7 +1135,7 @@ func _run() -> void:
 		if str(hunting.chat_history()[i]).contains("레벨업"):
 			levelup_chat = str(hunting.chat_history()[i])
 			break
-	check(levelup_chat.contains("최대 HP +%d" % hp_gained) and levelup_chat.contains("최대 MP +%d" % mp_gained) and levelup_chat.contains("완전 회복"), "Level-up log shows the exact rolled gains (%s)" % levelup_chat)
+	check(levelup_chat.contains("최대 HP +%s" % gs.format_growth_amount(hp_gained)) and levelup_chat.contains("최대 MP +%s" % gs.format_growth_amount(mp_gained)) and levelup_chat.contains("완전 회복"), "Level-up log shows the exact rolled gains (%s)" % levelup_chat)
 	check(player.has_bubble() and player.bubble_text().contains("레벨 업"), "Player says 레벨 업 speech bubble")
 
 	# =====================================================================
@@ -1980,106 +1984,172 @@ func _run() -> void:
 	check(hm._attack_monster(hm_mob), "Mage can attack again after 2.2s at 2.2s per attack")
 
 	# =====================================================================
-	# 16) 스탯 기반 확률 성장 — roll_stat_growth 경계값 · 25/50/25 분포 · gain_exp 적용 · 세이브/로드 유지
+	# 16) 레벨업 직업 배율 확률 성장 — HP/MP 교차 배율(전사·노비스 HP 1.3×·MP 0.7× · 궁수 1.0×/1.0× · 법사 HP 0.7×·MP 1.3×)
+	#     roll_stat_growth 경계값(스탯 7 → 8.1/9.1/10.1 등) · 25/50/25 분포 · gain_exp 적용 · 소수점 누적 · 세이브/로드 유지
 	# =====================================================================
-	var roll_cases := [
-		[7, 0.0, 6], [7, 0.2499, 6], [7, 0.25, 7], [7, 0.5, 7], [7, 0.7499, 7], [7, 0.75, 8], [7, 0.9999, 8],
-		[10, 0.0, 9], [10, 0.2499, 9], [10, 0.25, 10], [10, 0.7499, 10], [10, 0.75, 11], [10, 0.9999, 11],
-		[1, 0.1, 1], [1, 0.5, 1], [1, 0.9, 2],
+	# 16-a) stat 7 · 전 직업 HP/MP 배율 표 — 낮음(25%) / 그대로(50%) / 높음(25%)
+	# [class, is_mp, stat, roll, expected]
+	var growth_cases := [
+		["warrior", false, 7, 0.0, 8.1], ["warrior", false, 7, 0.2499, 8.1], ["warrior", false, 7, 0.25, 9.1], ["warrior", false, 7, 0.5, 9.1], ["warrior", false, 7, 0.7499, 9.1], ["warrior", false, 7, 0.75, 10.1], ["warrior", false, 7, 0.9999, 10.1],
+		["novice", false, 7, 0.0, 8.1], ["novice", false, 7, 0.25, 9.1], ["novice", false, 7, 0.75, 10.1],
+		["ranger", false, 7, 0.0, 6.0], ["ranger", false, 7, 0.25, 7.0], ["ranger", false, 7, 0.75, 8.0],
+		["mage", false, 7, 0.0, 3.9], ["mage", false, 7, 0.25, 4.9], ["mage", false, 7, 0.75, 5.9],
+		["warrior", true, 7, 0.0, 3.9], ["warrior", true, 7, 0.25, 4.9], ["warrior", true, 7, 0.75, 5.9],
+		["novice", true, 7, 0.0, 3.9], ["novice", true, 7, 0.25, 4.9], ["novice", true, 7, 0.75, 5.9],
+		["ranger", true, 7, 0.0, 6.0], ["ranger", true, 7, 0.25, 7.0], ["ranger", true, 7, 0.75, 8.0],
+		["mage", true, 7, 0.0, 8.1], ["mage", true, 7, 0.25, 9.1], ["mage", true, 7, 0.75, 10.1],
+		["warrior", false, 10, 0.0, 12.0], ["warrior", false, 10, 0.5, 13.0], ["warrior", false, 10, 0.9, 14.0],
+		["mage", true, 10, 0.0, 12.0], ["mage", true, 10, 0.5, 13.0], ["mage", true, 10, 0.9, 14.0],
+		["mage", false, 10, 0.5, 7.0], ["warrior", true, 10, 0.5, 7.0],
+		["mage", false, 1, 0.0, 0.5], ["mage", false, 1, 0.5, 0.7], ["mage", false, 1, 0.9, 1.7],
 	]
-	var roll_cases_ok: bool = true
-	for c in roll_cases:
-		var got_growth: int = gs.roll_stat_growth(int(c[0]), float(c[1]))
-		if got_growth != int(c[2]):
-			roll_cases_ok = false
-			check(false, "roll_stat_growth(%d, %.4f) = %d (expected %d)" % [int(c[0]), float(c[1]), got_growth, int(c[2])])
-	check(roll_cases_ok, "roll_stat_growth: stat 7 → 6 (<0.25) / 7 (0.25..0.749) / 8 (≥0.75) · stat 10 → 9/10/11 · floor 1")
-	check(gs.roll_stat_growth(7) >= 6 and gs.roll_stat_growth(7) <= 8 and gs.roll_stat_growth(10) >= 9 and gs.roll_stat_growth(10) <= 11, "roll_stat_growth without an explicit roll stays within stat ±1")
+	var growth_cases_ok: bool = true
+	for c in growth_cases:
+		var got_growth: float = gs.roll_stat_growth(int(c[2]), str(c[0]), float(c[3]), bool(c[1]))
+		if not is_equal_approx(got_growth, float(c[4])):
+			growth_cases_ok = false
+			check(false, "roll_stat_growth(stat %d, %s, roll %.4f, mp=%s) = %.1f (expected %.1f)" % [int(c[2]), str(c[0]), float(c[3]), str(c[1]), got_growth, float(c[4])])
+	check(growth_cases_ok, "roll_stat_growth stat 7: HP warrior·novice 8.1/9.1/10.1 · ranger 6/7/8 · mage 3.9/4.9/5.9 | MP warrior·novice 3.9/4.9/5.9 · ranger 6/7/8 · mage 8.1/9.1/10.1 | floor 0.5")
+	check(gs.format_growth_amount(9.1) == "9.1" and gs.format_growth_amount(7.0) == "7" and gs.format_growth_amount(8.1) == "8.1" and gs.format_growth_amount(10.0) == "10", "format_growth_amount prints whole numbers as int and fractional ones as %.1f")
+	var random_probe_ok: bool = true
+	for probe_i in range(30):
+		var probe_hp: float = gs.roll_stat_growth(7, "warrior", -1.0, false)
+		var probe_mp: float = gs.roll_stat_growth(7, "mage", -1.0, true)
+		if not (is_equal_approx(probe_hp, 8.1) or is_equal_approx(probe_hp, 9.1) or is_equal_approx(probe_hp, 10.1)):
+			random_probe_ok = false
+		if not (is_equal_approx(probe_mp, 8.1) or is_equal_approx(probe_mp, 9.1) or is_equal_approx(probe_mp, 10.1)):
+			random_probe_ok = false
+	check(random_probe_ok, "roll_stat_growth without explicit roll stays in warrior HP / mage MP 8.1 · 9.1 · 10.1")
 
+	# 25/50/25 분포 — 궁수 HP(6/7/8) · 마법사 MP(8.1/9.1/10.1)
 	seed(20261223)
-	var low_7: int = 0
-	var mid_7: int = 0
-	var high_7: int = 0
+	var low_r7: int = 0
+	var mid_r7: int = 0
+	var high_r7: int = 0
 	for i in range(4000):
-		var rolled_7: int = gs.roll_stat_growth(7)
-		if rolled_7 == 6:
-			low_7 += 1
-		elif rolled_7 == 7:
-			mid_7 += 1
-		elif rolled_7 == 8:
-			high_7 += 1
-	check(low_7 + mid_7 + high_7 == 4000 and low_7 >= 850 and low_7 <= 1150 and mid_7 >= 1800 and mid_7 <= 2200 and high_7 >= 850 and high_7 <= 1150, "roll_stat_growth(7) over 4000 rolls is 25/50/25 (6:%d 7:%d 8:%d)" % [low_7, mid_7, high_7])
-	var low_10: int = 0
-	var mid_10: int = 0
-	var high_10: int = 0
+		var rolled_r7: float = gs.roll_stat_growth(7, "ranger", -1.0, false)
+		if is_equal_approx(rolled_r7, 6.0):
+			low_r7 += 1
+		elif is_equal_approx(rolled_r7, 7.0):
+			mid_r7 += 1
+		elif is_equal_approx(rolled_r7, 8.0):
+			high_r7 += 1
+	check(low_r7 + mid_r7 + high_r7 == 4000 and low_r7 >= 850 and low_r7 <= 1150 and mid_r7 >= 1800 and mid_r7 <= 2200 and high_r7 >= 850 and high_r7 <= 1150, "Ranger HP stat 7 over 4000 rolls is 25/50/25 (6:%d 7:%d 8:%d)" % [low_r7, mid_r7, high_r7])
+	var low_m7: int = 0
+	var mid_m7: int = 0
+	var high_m7: int = 0
 	for i in range(4000):
-		var rolled_10: int = gs.roll_stat_growth(10)
-		if rolled_10 == 9:
-			low_10 += 1
-		elif rolled_10 == 10:
-			mid_10 += 1
-		elif rolled_10 == 11:
-			high_10 += 1
-	check(low_10 + mid_10 + high_10 == 4000 and low_10 >= 850 and low_10 <= 1150 and mid_10 >= 1800 and mid_10 <= 2200 and high_10 >= 850 and high_10 <= 1150, "roll_stat_growth(10) over 4000 rolls is 25/50/25 (9:%d 10:%d 11:%d)" % [low_10, mid_10, high_10])
+		var rolled_m7: float = gs.roll_stat_growth(7, "mage", -1.0, true)
+		if is_equal_approx(rolled_m7, 8.1):
+			low_m7 += 1
+		elif is_equal_approx(rolled_m7, 9.1):
+			mid_m7 += 1
+		elif is_equal_approx(rolled_m7, 10.1):
+			high_m7 += 1
+	check(low_m7 + mid_m7 + high_m7 == 4000 and low_m7 >= 850 and low_m7 <= 1150 and mid_m7 >= 1800 and mid_m7 <= 2200 and high_m7 >= 850 and high_m7 <= 1150, "Mage MP stat 7 over 4000 rolls is 25/50/25 (8.1:%d 9.1:%d 10.1:%d)" % [low_m7, mid_m7, high_m7])
 
-	# gain_exp — 시드 고정으로 굴림값을 예측해 실제 적용값과 정확히 대조한다 (전역 randf() 두 번 = HP 굴림, MP 굴림).
+	# 16-b) gain_exp — 활성 슬롯 2 법사: VIT 10 → HP 10 × 0.7 = 7.0 ± 1 (6 / 7 / 8) · MP 10 → MP 10 × 1.3 = 13.0 ± 1 (12 / 13 / 14)
 	var growth_slot: int = gs.active_slot
 	var growth_ch: Dictionary = gs.active_character()
+	check(str(growth_ch.get("class", "")) == "mage" and growth_slot == 2, "Active character for the gain_exp checks is the mage in slot 2 (slot %d, class %s)" % [growth_slot, str(growth_ch.get("class", ""))])
 	growth_ch["level"] = 1
 	growth_ch["exp"] = 0
 	growth_ch["stats"] = {"str": 7, "vit": 10, "int": 12, "dex": 7, "mp": 10, "luk": 7}
 	growth_ch["max_hp"] = 170
 	growth_ch["hp"] = 170
+	growth_ch["max_hp_exact"] = 170.0
 	growth_ch["max_mana"] = 70
 	growth_ch["mana"] = 70
-	growth_ch["hp_bonus_from_levels"] = 0
-	growth_ch["mp_bonus_from_levels"] = 0
+	growth_ch["max_mana_exact"] = 70.0
+	growth_ch["hp_bonus_from_levels"] = 0.0
+	growth_ch["mp_bonus_from_levels"] = 0.0
 	var growth_stats_before: Dictionary = (growth_ch["stats"] as Dictionary).duplicate()
 	var growth_atk_before: float = gs.character_attack_power(growth_ch)
 	var growth_seed: int = 424242
 	seed(growth_seed)
 	var growth_roll_hp: float = randf()
 	var growth_roll_mp: float = randf()
-	var expect_hp_gain: int = 9 if growth_roll_hp < 0.25 else (10 if growth_roll_hp < 0.75 else 11)
-	var expect_mp_gain: int = 9 if growth_roll_mp < 0.25 else (10 if growth_roll_mp < 0.75 else 11)
+	var expect_hp_gain: float = 6.0 if growth_roll_hp < 0.25 else (7.0 if growth_roll_hp < 0.75 else 8.0)
+	var expect_mp_gain: float = 12.0 if growth_roll_mp < 0.25 else (13.0 if growth_roll_mp < 0.75 else 14.0)
 	seed(growth_seed)
 	var growth_result: Dictionary = gs.gain_exp(gs.exp_to_next_level(1))
-	check(bool(growth_result.get("leveled_up", false)) and int(growth_result.get("levels_gained", 0)) == 1 and int(growth_result.get("new_level", 0)) == 2, "gain_exp levels VIT/MP 10 character from Lv.1 to Lv.2")
-	check(int(growth_result.get("hp_gained", -1)) == expect_hp_gain and int(growth_result.get("mp_gained", -1)) == expect_mp_gain, "gain_exp returns the rolled gains for VIT/MP 10 (HP +%d · MP +%d, expected +%d/+%d)" % [int(growth_result.get("hp_gained", -1)), int(growth_result.get("mp_gained", -1)), expect_hp_gain, expect_mp_gain])
-	check(int(growth_ch["max_hp"]) == 170 + expect_hp_gain and int(growth_ch["hp"]) == int(growth_ch["max_hp"]), "gain_exp applies rolled max HP (+%d) and fully restores HP (%d)" % [expect_hp_gain, int(growth_ch["hp"])])
-	check(int(growth_ch["max_mana"]) == 70 + expect_mp_gain and int(growth_ch["mana"]) == int(growth_ch["max_mana"]), "gain_exp applies rolled max MP (+%d) and fully restores MP (%d)" % [expect_mp_gain, int(growth_ch["mana"])])
-	check(int(growth_ch.get("hp_bonus_from_levels", -1)) == expect_hp_gain and int(growth_ch.get("mp_bonus_from_levels", -1)) == expect_mp_gain, "gain_exp accumulates hp_bonus_from_levels / mp_bonus_from_levels")
+	check(bool(growth_result.get("leveled_up", false)) and int(growth_result.get("levels_gained", 0)) == 1 and int(growth_result.get("new_level", 0)) == 2, "gain_exp levels the mage from Lv.1 to Lv.2")
+	check(is_equal_approx(float(growth_result.get("hp_gained", -1.0)), expect_hp_gain) and is_equal_approx(float(growth_result.get("mp_gained", -1.0)), expect_mp_gain), "Mage gain_exp returns the rolled gains for VIT/MP 10 (HP +%.1f · MP +%.1f, expected +%.1f/+%.1f)" % [float(growth_result.get("hp_gained", -1.0)), float(growth_result.get("mp_gained", -1.0)), expect_hp_gain, expect_mp_gain])
+	check(int(growth_ch["max_hp"]) == 170 + int(round(expect_hp_gain)) and is_equal_approx(float(growth_ch["max_hp_exact"]), 170.0 + expect_hp_gain) and int(growth_ch["hp"]) == int(growth_ch["max_hp"]), "Mage gain_exp applies rolled max HP (+%.1f → exact %.1f · int %d) and fully restores HP" % [expect_hp_gain, float(growth_ch["max_hp_exact"]), int(growth_ch["max_hp"])])
+	check(int(growth_ch["max_mana"]) == 70 + int(round(expect_mp_gain)) and is_equal_approx(float(growth_ch["max_mana_exact"]), 70.0 + expect_mp_gain) and int(growth_ch["mana"]) == int(growth_ch["max_mana"]), "Mage gain_exp applies rolled max MP (+%.1f → exact %.1f · int %d) and fully restores MP" % [expect_mp_gain, float(growth_ch["max_mana_exact"]), int(growth_ch["max_mana"])])
+	check(is_equal_approx(float(growth_ch.get("hp_bonus_from_levels", -1.0)), expect_hp_gain) and is_equal_approx(float(growth_ch.get("mp_bonus_from_levels", -1.0)), expect_mp_gain), "gain_exp accumulates float hp_bonus_from_levels / mp_bonus_from_levels (HP +%.1f · MP +%.1f)" % [float(growth_ch.get("hp_bonus_from_levels", 0.0)), float(growth_ch.get("mp_bonus_from_levels", 0.0))])
 	check((growth_ch["stats"] as Dictionary) == growth_stats_before and is_equal_approx(gs.character_attack_power(growth_ch), growth_atk_before), "gain_exp leaves stats and attack power unchanged (%.1f → %.1f)" % [growth_atk_before, gs.character_attack_power(growth_ch)])
 
-	# 한 번에 2레벨 — 오른 레벨 수만큼 굴려 합산한다.
-	var multi_hp_before: int = int(growth_ch["max_hp"])
-	var multi_mp_before: int = int(growth_ch["max_mana"])
-	var multi_bonus_hp_before: int = int(growth_ch["hp_bonus_from_levels"])
-	var multi_bonus_mp_before: int = int(growth_ch["mp_bonus_from_levels"])
+	# 한 번에 2레벨 — 오른 레벨 수만큼 굴려 합산한다 (법사 HP 6~8 × 2 · MP 12~14 × 2).
+	var multi_hp_before_exact: float = float(growth_ch["max_hp_exact"])
+	var multi_mp_before_exact: float = float(growth_ch["max_mana_exact"])
+	var multi_bonus_hp_before: float = float(growth_ch["hp_bonus_from_levels"])
+	var multi_bonus_mp_before: float = float(growth_ch["mp_bonus_from_levels"])
 	var multi_exp: int = gs.exp_to_next_level(2) + gs.exp_to_next_level(3)
 	var multi_result: Dictionary = gs.gain_exp(multi_exp)
-	var multi_hp_gain: int = int(multi_result.get("hp_gained", 0))
-	var multi_mp_gain: int = int(multi_result.get("mp_gained", 0))
+	var multi_hp_gain: float = float(multi_result.get("hp_gained", 0.0))
+	var multi_mp_gain: float = float(multi_result.get("mp_gained", 0.0))
 	check(int(multi_result.get("levels_gained", 0)) == 2, "gain_exp can grant two levels at once (%d)" % int(multi_result.get("levels_gained", 0)))
-	check(multi_hp_gain >= 18 and multi_hp_gain <= 22 and multi_mp_gain >= 18 and multi_mp_gain <= 22, "Two level-ups roll VIT/MP 10 ±1 twice (HP +%d · MP +%d)" % [multi_hp_gain, multi_mp_gain])
-	check(int(growth_ch["max_hp"]) == multi_hp_before + multi_hp_gain and int(growth_ch["max_mana"]) == multi_mp_before + multi_mp_gain, "Two level-ups add both rolls to max HP/MP (%d · %d)" % [int(growth_ch["max_hp"]), int(growth_ch["max_mana"])])
-	check(int(growth_ch["hp_bonus_from_levels"]) == multi_bonus_hp_before + multi_hp_gain and int(growth_ch["mp_bonus_from_levels"]) == multi_bonus_mp_before + multi_mp_gain, "Cumulative level-up bonuses sum every rolled level")
+	check(multi_hp_gain >= 12.0 and multi_hp_gain <= 16.0 and multi_mp_gain >= 24.0 and multi_mp_gain <= 28.0, "Two mage level-ups roll HP 7.0 ± 1 twice (HP +%.1f) and MP 13.0 ± 1 twice (MP +%.1f)" % [multi_hp_gain, multi_mp_gain])
+	check(is_equal_approx(float(growth_ch["max_hp_exact"]), multi_hp_before_exact + multi_hp_gain) and int(growth_ch["max_hp"]) == int(round(float(growth_ch["max_hp_exact"]))) and is_equal_approx(float(growth_ch["max_mana_exact"]), multi_mp_before_exact + multi_mp_gain) and int(growth_ch["max_mana"]) == int(round(float(growth_ch["max_mana_exact"]))), "Two level-ups add both rolls to exact max HP/MP and keep ints rounded (HP %.1f · MP %.1f)" % [float(growth_ch["max_hp_exact"]), float(growth_ch["max_mana_exact"])])
+	check(is_equal_approx(float(growth_ch["hp_bonus_from_levels"]), multi_bonus_hp_before + multi_hp_gain) and is_equal_approx(float(growth_ch["mp_bonus_from_levels"]), multi_bonus_mp_before + multi_mp_gain), "Cumulative level-up bonuses sum every rolled level (HP +%.1f · MP +%.1f)" % [float(growth_ch["hp_bonus_from_levels"]), float(growth_ch["mp_bonus_from_levels"])])
 
-	# 클라우드 세이브와 같은 JSON 왕복(숫자 float 변환)을 거쳐도 굴림으로 오른 최대 HP/MP와 누적 보너스가 그대로 유지된다.
-	var saved_growth: Dictionary = growth_ch
-	var saved_level: int = int(saved_growth["level"])
-	var saved_max_hp: int = int(saved_growth["max_hp"])
-	var saved_max_mana: int = int(saved_growth["max_mana"])
-	var saved_hp_bonus: int = int(saved_growth["hp_bonus_from_levels"])
-	var saved_mp_bonus: int = int(saved_growth["mp_bonus_from_levels"])
+	# 16-c) 소수점 누적 — 전사(슬롯 0) VIT 7 · MP 7로 7레벨: HP 7 × 1.3 = 9.1 ± 1 (8.1/9.1/10.1) · MP 7 × 0.7 = 4.9 ± 1 (3.9/4.9/5.9) × 7회
+	var warrior_ch: Dictionary = gs.character_in_slot(0)
+	gs.set_active_slot(0)
+	warrior_ch["class"] = "warrior"
+	warrior_ch["level"] = 1
+	warrior_ch["exp"] = 0
+	warrior_ch["stats"] = {"str": 7, "vit": 7, "int": 7, "dex": 7, "mp": 7, "luk": 7}
+	warrior_ch["max_hp"] = 170
+	warrior_ch["hp"] = 170
+	warrior_ch["max_hp_exact"] = 170.0
+	warrior_ch["max_mana"] = 75
+	warrior_ch["mana"] = 75
+	warrior_ch["max_mana_exact"] = 75.0
+	warrior_ch["hp_bonus_from_levels"] = 0.0
+	warrior_ch["mp_bonus_from_levels"] = 0.0
+	var seven_level_exp: int = 0
+	for lv in range(1, 8):
+		seven_level_exp += gs.exp_to_next_level(lv)
+	var tenth_seed: int = 20261223
+	seed(tenth_seed)
+	var tenths_hp_total: int = 0
+	var tenths_mp_total: int = 0
+	for i in range(7):
+		var r_hp: float = randf()
+		var r_mp: float = randf()
+		tenths_hp_total += 81 if r_hp < 0.25 else (91 if r_hp < 0.75 else 101)
+		tenths_mp_total += 39 if r_mp < 0.25 else (49 if r_mp < 0.75 else 59)
+	var expected_hp_total: float = float(tenths_hp_total) / 10.0
+	var expected_mp_total: float = float(tenths_mp_total) / 10.0
+	seed(tenth_seed)
+	var seven_result: Dictionary = gs.gain_exp(seven_level_exp)
+	check(int(seven_result.get("levels_gained", 0)) == 7 and int(warrior_ch["level"]) == 8, "Warrior gains 7 levels at once (Lv.%d)" % int(warrior_ch["level"]))
+	check(is_equal_approx(float(seven_result.get("hp_gained", 0.0)), expected_hp_total) and is_equal_approx(float(seven_result.get("mp_gained", 0.0)), expected_mp_total), "Warrior 7 level-ups sum fractional HP %.1f and MP %.1f exactly" % [expected_hp_total, expected_mp_total])
+	check(is_equal_approx(float(warrior_ch["max_hp_exact"]), 170.0 + expected_hp_total) and is_equal_approx(float(warrior_ch["hp_bonus_from_levels"]), expected_hp_total), "max_hp_exact accumulates without rounding loss (170 + %.1f = %.1f)" % [expected_hp_total, float(warrior_ch["max_hp_exact"])])
+	check(int(warrior_ch["max_hp"]) == int(round(170.0 + expected_hp_total)) and int(warrior_ch["hp"]) == int(warrior_ch["max_hp"]), "Integer max_hp mirrors int(round(exact)) = %d" % int(warrior_ch["max_hp"]))
+	check(is_equal_approx(float(warrior_ch["max_mana_exact"]), 75.0 + expected_mp_total) and is_equal_approx(float(warrior_ch["mp_bonus_from_levels"]), expected_mp_total) and int(warrior_ch["max_mana"]) == int(round(75.0 + expected_mp_total)), "Warrior max MP exact accumulates (75 + %.1f = %.1f → int %d)" % [expected_mp_total, float(warrior_ch["max_mana_exact"]), int(warrior_ch["max_mana"])])
+	check(absf(expected_hp_total - round(expected_hp_total)) > 0.001, "Fractional HP growth actually occurred in the 7-level sum (%.1f)" % expected_hp_total)
+	# 10레벨 × 9.1 = +91.0 (90이 아님) — 소수 누적이 정확하다는 기준 사례
+	check(int(round(10.0 * 9.1)) == 91 and int(round(10.0 * 3.9)) == 39, "10 × 9.1 = 91 and 10 × 3.9 = 39 — no truncation to 90/30")
+
+	# 16-d) 클라우드 세이브와 같은 JSON 왕복(숫자 float 변환)을 거쳐도 소수 누적 최대 HP/MP와 보너스가 그대로 유지된다.
+	var saved_level: int = int(warrior_ch["level"])
+	var saved_max_hp: int = int(warrior_ch["max_hp"])
+	var saved_max_mana: int = int(warrior_ch["max_mana"])
+	var saved_exact_hp: float = float(warrior_ch["max_hp_exact"])
+	var saved_exact_mp: float = float(warrior_ch["max_mana_exact"])
+	var saved_hp_bonus: float = float(warrior_ch["hp_bonus_from_levels"])
+	var saved_mp_bonus: float = float(warrior_ch["mp_bonus_from_levels"])
 	var growth_save_json = JSON.parse_string(JSON.stringify(gs.export_save_data()))
-	check(typeof(growth_save_json) == TYPE_DICTIONARY and gs.import_save_data(growth_save_json), "Save data with rolled level-up HP/MP survives export → JSON → import")
-	gs.set_active_slot(growth_slot)
-	var reloaded_ch: Dictionary = gs.character_in_slot(growth_slot)
-	check(int(reloaded_ch.get("level", 0)) == saved_level and int(reloaded_ch.get("max_hp", 0)) == saved_max_hp and int(reloaded_ch.get("hp", 0)) == saved_max_hp, "Reloaded character keeps rolled max HP %d and full HP (Lv.%d)" % [int(reloaded_ch.get("max_hp", 0)), int(reloaded_ch.get("level", 0))])
-	check(int(reloaded_ch.get("max_mana", 0)) == saved_max_mana and int(reloaded_ch.get("mana", 0)) == saved_max_mana, "Reloaded character keeps rolled max MP %d and full MP" % int(reloaded_ch.get("max_mana", 0)))
-	check(int(reloaded_ch.get("hp_bonus_from_levels", -1)) == saved_hp_bonus and int(reloaded_ch.get("mp_bonus_from_levels", -1)) == saved_mp_bonus, "Reloaded character keeps cumulative level-up bonuses (HP +%d · MP +%d)" % [int(reloaded_ch.get("hp_bonus_from_levels", 0)), int(reloaded_ch.get("mp_bonus_from_levels", 0))])
-	check(is_equal_approx(gs.character_attack_power(reloaded_ch), growth_atk_before) and (reloaded_ch.get("stats", {}) as Dictionary) == growth_stats_before, "Reloaded character still has unchanged stats and attack power")
+	check(typeof(growth_save_json) == TYPE_DICTIONARY and gs.import_save_data(growth_save_json), "Save data with fractional level-up HP/MP survives export → JSON → import")
+	gs.set_active_slot(0)
+	var reloaded_ch: Dictionary = gs.character_in_slot(0)
+	check(int(reloaded_ch.get("level", 0)) == saved_level and int(reloaded_ch.get("max_hp", 0)) == saved_max_hp and int(reloaded_ch.get("hp", 0)) == saved_max_hp, "Reloaded character keeps max HP %d and full HP (Lv.%d)" % [int(reloaded_ch.get("max_hp", 0)), int(reloaded_ch.get("level", 0))])
+	check(is_equal_approx(float(reloaded_ch.get("max_hp_exact", -1.0)), saved_exact_hp) and is_equal_approx(float(reloaded_ch.get("hp_bonus_from_levels", -1.0)), saved_hp_bonus), "Reloaded character keeps fractional HP exact %.1f / bonus %.1f" % [float(reloaded_ch.get("max_hp_exact", 0.0)), float(reloaded_ch.get("hp_bonus_from_levels", 0.0))])
+	check(int(reloaded_ch.get("max_mana", 0)) == saved_max_mana and int(reloaded_ch.get("mana", 0)) == saved_max_mana, "Reloaded character keeps max MP %d and full MP" % int(reloaded_ch.get("max_mana", 0)))
+	check(is_equal_approx(float(reloaded_ch.get("max_mana_exact", -1.0)), saved_exact_mp) and is_equal_approx(float(reloaded_ch.get("mp_bonus_from_levels", -1.0)), saved_mp_bonus), "Reloaded character keeps fractional MP exact %.1f / bonus %.1f" % [float(reloaded_ch.get("max_mana_exact", 0.0)), float(reloaded_ch.get("mp_bonus_from_levels", 0.0))])
 
 	_finish()
 

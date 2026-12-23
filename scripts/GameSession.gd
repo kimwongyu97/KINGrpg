@@ -177,6 +177,12 @@ const EXP_CURVE_TAIL_GROWTH := 1.1
 const MAX_LEVEL := 50
 ## 직업별 주 공격 스탯 — 워리어 힘 · 레인저 민첩 · 메이지 지능.
 const CLASS_ATTACK_STAT := {"warrior": "str", "ranger": "dex", "mage": "int"}
+## 레벨업 최대 HP 성장 배율 — (체력 VIT 스탯 × 배율)을 중심값으로 ±1을 25%/50%/25% 확률로 굴린다.
+## 전사·노비스 1.3× (스탯 7 → 8.1 / 9.1 / 10.1) · 궁수 1.0× (6 / 7 / 8) · 법사 0.7× (3.9 / 4.9 / 5.9).
+const CLASS_HP_GROWTH_MULT := {"warrior": 1.3, "novice": 1.3, "ranger": 1.0, "mage": 0.7}
+## 레벨업 최대 MP 성장 배율 — HP와 반대. (마나 MP 스탯 × 배율)을 중심값으로 ±1 (25%/50%/25%).
+## 전사·노비스 0.7× (스탯 7 → 3.9 / 4.9 / 5.9) · 궁수 1.0× (6 / 7 / 8) · 법사 1.3× (8.1 / 9.1 / 10.1).
+const CLASS_MP_GROWTH_MULT := {"warrior": 0.7, "novice": 0.7, "ranger": 1.0, "mage": 1.3}
 ## 사냥터 진행 상태 — 현재 서식지 번호(1~9)와 직전 구역(0 = 마을).
 ## 1~3 슬라임 · 4~6 돼지 · 7~9 멧돼지 서식지.
 ## 씬 전환 사이 유지되며 저장 데이터(캐릭터)와 별개로 세션에만 남는다.
@@ -756,9 +762,13 @@ func _normalize_loaded_character(raw: Dictionary) -> Dictionary:
 	var character: Dictionary = _normalize_saved_value(raw)
 	for key in ["name", "gender", "hair_style", "hair_color", "class"]:
 		character[key] = str(character.get(key, ""))
-	for key in ["level", "exp", "hp", "max_hp", "mana", "max_mana", "gold", "bag_capacity", "hp_bonus_from_levels", "mp_bonus_from_levels"]:
+	for key in ["level", "exp", "hp", "max_hp", "mana", "max_mana", "gold", "bag_capacity"]:
 		if character.has(key):
 			character[key] = int(character[key])
+	# 레벨업 성장 보너스 · 정밀 최대 HP/MP — 소수 첫째 자리(.1/.9)까지 보존해야 하므로 int로 자르지 않는다.
+	for key in ["hp_bonus_from_levels", "mp_bonus_from_levels", "max_hp_exact", "max_mana_exact"]:
+		if character.has(key):
+			character[key] = snappedf(float(character[key]), 0.1)
 	if not character.has("mana") and character.has("mp"):
 		character["mana"] = int(character["mp"])
 	if not character.has("max_mana") and character.has("max_mp"):
@@ -904,6 +914,15 @@ func ensure_game_data(character: Dictionary) -> void:
 		character["exp"] = 0
 	if typeof(character.get("codex", null)) != TYPE_DICTIONARY:
 		character["codex"] = {}
+	# 레벨업 성장 누적값(소수 첫째 자리까지)과 정밀 최대 HP/MP — 기존 세이브에는 없으므로 현재 값으로 채운다.
+	if not character.has("hp_bonus_from_levels"):
+		character["hp_bonus_from_levels"] = 0.0
+	if not character.has("mp_bonus_from_levels"):
+		character["mp_bonus_from_levels"] = 0.0
+	if not character.has("max_hp_exact"):
+		character["max_hp_exact"] = float(character.get("max_hp", 100))
+	if not character.has("max_mana_exact"):
+		character["max_mana_exact"] = float(character.get("max_mana", 50))
 	if character.has("gold"):
 		return
 	var class_id: String = str(character.get("class", "warrior"))
@@ -916,10 +935,12 @@ func ensure_game_data(character: Dictionary) -> void:
 	character["exp"] = int(character.get("exp", 0))
 	character["max_hp"] = max_hp
 	character["hp"] = max_hp
+	character["max_hp_exact"] = float(max_hp)
 	character["max_mana"] = max_mana
 	character["mana"] = max_mana
-	character["hp_bonus_from_levels"] = 0
-	character["mp_bonus_from_levels"] = 0
+	character["max_mana_exact"] = float(max_mana)
+	character["hp_bonus_from_levels"] = 0.0
+	character["mp_bonus_from_levels"] = 0.0
 	character["gold"] = 5000
 	var equipment: Dictionary = {}
 	for slot_key in EQUIP_SLOTS:
@@ -1033,29 +1054,50 @@ func exp_to_next_level(level: int) -> int:
 	return int(round(last * pow(EXP_CURVE_TAIL_GROWTH, float(lv - EXP_CURVE.size()))))
 
 
-## 레벨업 시 스탯 기반 확률 성장 — 해당 스탯 값(예: 체력 7)에서 -1(25%) / 그대로(50%) / +1(25%)을 굴린다.
-## "체력 스탯 7이면 7이 오를 확률 50%, 6이 오를 확률 25%, 8이 오를 확률 25%" — 마나(MP) 스탯도 동일.
-## rng_roll 이 [0.0, 1.0) 범위로 주어지면 그 값으로 결정적으로 굴린다 (단위 테스트용).
-func roll_stat_growth(stat_value: int, rng_roll: float = -1.0) -> int:
+## 소수 첫째 자리(0.1 단위)로 반올림 — 부동소수점 누적 오차 없이 .1/.9 소수를 합산한다.
+func _round_tenth(value: float) -> float:
+	return snappedf(value, 0.1)
+
+
+## 성장량 표시 문자열 — 정수면 "9", 소수면 "9.1" (사냥터 레벨업 로그 · 테스트용).
+func format_growth_amount(value: float) -> String:
+	var rounded: float = _round_tenth(value)
+	if is_equal_approx(rounded, round(rounded)):
+		return str(int(round(rounded)))
+	return "%.1f" % rounded
+
+
+## 레벨업 시 직업 배율 기반 확률 성장 — (스탯 값 × 직업 배율)을 중심값으로 -1(25%) / 그대로(50%) / +1(25%)을 굴린다.
+## 최대 HP는 CLASS_HP_GROWTH_MULT (전사·노비스 1.3× · 궁수 1.0× · 법사 0.7×),
+## 최대 MP는 CLASS_MP_GROWTH_MULT (전사·노비스 0.7× · 궁수 1.0× · 법사 1.3×)를 쓴다.
+## 예) 스탯 7 — 전사 HP 8.1/9.1/10.1 · 궁수 6.0/7.0/8.0 · 법사 HP 3.9/4.9/5.9 · 법사 MP 8.1/9.1/10.1.
+## 최소 성장량은 0.5. rng_roll 이 [0.0, 1.0) 범위로 주어지면 그 값으로 결정적으로 굴린다 (단위 테스트용).
+## for_mp 가 false 면 최대 HP 성장(체력 VIT), true 면 최대 MP 성장(마나 MP).
+func roll_stat_growth(stat_value: int, class_id: String = "ranger", rng_roll: float = -1.0, for_mp: bool = false) -> float:
+	var mult_table: Dictionary = CLASS_MP_GROWTH_MULT if for_mp else CLASS_HP_GROWTH_MULT
+	var mult: float = float(mult_table.get(class_id, 1.0))
+	var center_tenths: int = int(round(float(stat_value) * mult * 10.0))
 	var roll: float = rng_roll
 	if roll < 0.0:
 		roll = randf()
+	var delta_tenths: int = 0
 	if roll < 0.25:
-		return maxi(1, stat_value - 1)
-	if roll < 0.75:
-		return maxi(1, stat_value)
-	return maxi(1, stat_value + 1)
+		delta_tenths = -10
+	elif roll >= 0.75:
+		delta_tenths = 10
+	return float(maxi(5, center_tenths + delta_tenths)) / 10.0
 
 
-## 경험치를 넣고 레벨업을 처리한다. 레벨업 시 최대 HP는 체력(VIT) 스탯 ±1(25%/50%/25%),
-## 최대 MP는 마나(MP) 스탯 ±1(25%/50%/25%)만큼 오르고 HP/MP를 완전 회복한다.
+## 경험치를 넣고 레벨업을 처리한다. 레벨업 시 최대 HP는 체력(VIT) 스탯 × HP 배율, 최대 MP는 마나(MP) 스탯 × MP 배율을 중심값으로
+## ±1 (25%/50%/25%)만큼 오르고 HP/MP를 완전 회복한다. 소수(.1/.9) 성장량은 정밀 필드(max_hp_exact · max_mana_exact · hp_bonus_from_levels · mp_bonus_from_levels)에
+## 그대로 누적하고, HUD · 전투에서 쓰는 정수 max_hp · max_mana 는 int(round(exact)) 로 맞춘다.
 ## 레벨업은 최대 HP/MP만 올린다 — 스탯 · 공격력은 오르지 않는다 (장비 · 스탯으로 성장).
 ## 반환: {"gained": n, "leveled_up": bool, "levels_gained": k, "new_level": L, "exp": 현재 exp,
-##        "hp_gained": 이번 레벨업으로 오른 최대 HP, "mp_gained": 이번 레벨업으로 오른 최대 MP}
+##        "hp_gained": 이번 레벨업으로 오른 최대 HP(소수 가능), "mp_gained": 이번 레벨업으로 오른 최대 MP(소수 가능)}
 func gain_exp(amount: int) -> Dictionary:
 	var character: Dictionary = active_character()
 	if character.is_empty():
-		return {"gained": 0, "leveled_up": false, "levels_gained": 0, "new_level": 1, "exp": 0, "hp_gained": 0, "mp_gained": 0}
+		return {"gained": 0, "leveled_up": false, "levels_gained": 0, "new_level": 1, "exp": 0, "hp_gained": 0.0, "mp_gained": 0.0}
 	var gained: int = maxi(amount, 0)
 	var level: int = int(character.get("level", 1))
 	var exp: int = int(character.get("exp", 0)) + gained
@@ -1064,22 +1106,29 @@ func gain_exp(amount: int) -> Dictionary:
 		exp -= exp_to_next_level(level)
 		level += 1
 		levels_gained += 1
-	var hp_gained: int = 0
-	var mp_gained: int = 0
+	var hp_gained: float = 0.0
+	var mp_gained: float = 0.0
 	if levels_gained > 0:
+		var class_id: String = str(character.get("class", "warrior"))
 		var stats: Dictionary = character.get("stats", {})
 		var vit_stat: int = int(stats.get("vit", BASE_STAT_VALUE))
 		var mp_stat: int = int(stats.get("mp", BASE_STAT_VALUE))
 		for i in range(levels_gained):
-			hp_gained += roll_stat_growth(vit_stat)
-			mp_gained += roll_stat_growth(mp_stat)
+			hp_gained += roll_stat_growth(vit_stat, class_id, -1.0, false)
+			mp_gained += roll_stat_growth(mp_stat, class_id, -1.0, true)
+		hp_gained = _round_tenth(hp_gained)
+		mp_gained = _round_tenth(mp_gained)
 		character["level"] = level
-		character["max_hp"] = int(character.get("max_hp", 100)) + hp_gained
+		var max_hp_exact: float = _round_tenth(float(character.get("max_hp_exact", float(character.get("max_hp", 100)))) + hp_gained)
+		character["max_hp_exact"] = max_hp_exact
+		character["max_hp"] = int(round(max_hp_exact))
 		character["hp"] = int(character["max_hp"])
-		character["max_mana"] = int(character.get("max_mana", 50)) + mp_gained
+		var max_mana_exact: float = _round_tenth(float(character.get("max_mana_exact", float(character.get("max_mana", 50)))) + mp_gained)
+		character["max_mana_exact"] = max_mana_exact
+		character["max_mana"] = int(round(max_mana_exact))
 		character["mana"] = int(character["max_mana"])
-		character["hp_bonus_from_levels"] = int(character.get("hp_bonus_from_levels", 0)) + hp_gained
-		character["mp_bonus_from_levels"] = int(character.get("mp_bonus_from_levels", 0)) + mp_gained
+		character["hp_bonus_from_levels"] = _round_tenth(float(character.get("hp_bonus_from_levels", 0.0)) + hp_gained)
+		character["mp_bonus_from_levels"] = _round_tenth(float(character.get("mp_bonus_from_levels", 0.0)) + mp_gained)
 	if level >= MAX_LEVEL:
 		exp = 0
 	character["exp"] = exp

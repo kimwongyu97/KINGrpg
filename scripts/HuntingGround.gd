@@ -1310,9 +1310,9 @@ func _kill_monster(monster: TownActor) -> void:
 
 	if bool(exp_result.get("leveled_up", false)):
 		var new_level: int = int(exp_result.get("new_level", 1))
-		var hp_gained: int = int(exp_result.get("hp_gained", 0))
-		var mp_gained: int = int(exp_result.get("mp_gained", 0))
-		_append_chat("[레벨업] Lv.%d 달성! 최대 HP +%d · 최대 MP +%d (HP/MP 완전 회복 · 스탯·공격력은 그대로)" % [new_level, hp_gained, mp_gained])
+		var hp_gained: float = float(exp_result.get("hp_gained", 0.0))
+		var mp_gained: float = float(exp_result.get("mp_gained", 0.0))
+		_append_chat("[레벨업] Lv.%d 달성! 최대 HP +%s · 최대 MP +%s (HP/MP 완전 회복 · 스탯·공격력은 그대로)" % [new_level, GameSession.format_growth_amount(hp_gained), GameSession.format_growth_amount(mp_gained)])
 		if _player != null:
 			_player.say("레벨 업! Lv.%d" % new_level, 3.0)
 		_show_action_hint("✨ 레벨 업! Lv.%d" % new_level)
@@ -1849,7 +1849,8 @@ func _build_settings_tab(parent: VBoxContainer) -> Control:
 		"👆 몬스터를 직접 터치해 선택하고, 대상인 몬스터를 다시 터치하면 공격합니다.",
 		"🎯 [타겟] — 가까운 순서대로 몬스터를 바꿔 선택합니다.",
 		"🤖 [자동사냥] — 가장 가까운 몬스터를 찾아가 자동으로 공격합니다. 조이스틱을 잡으면 잠시 멈추고 놓으면 다시 이어서 사냥합니다. HP가 25% 이하가 되면 자동으로 꺼집니다.",
-		"💚 몬스터를 처치하면 EXP · 골드 · 서식지별 재료를 얻고, 레벨업하면 최대 HP는 체력(VIT) 스탯 ±1(25%/50%/25%), 최대 MP는 마나(MP) 스탯 ±1(25%/50%/25%)만큼 오르며 HP/MP가 완전 회복됩니다. (스탯 · 공격력은 오르지 않고 장비로 성장합니다)",
+		"💚 몬스터를 처치하면 EXP · 골드 · 서식지별 재료를 얻고, 레벨업하면 최대 HP는 체력(VIT) × HP 배율, 최대 MP는 마나(MP) × MP 배율을 중심값으로 ±1(25%/50%/25%)만큼 오르며 소수점까지 누적 · HP/MP가 완전 회복됩니다.",
+		"⚖️ 레벨업 배율 — 최대 HP: 전사·노비스 1.3× · 궁수 1.0× · 법사 0.7× / 최대 MP: 전사·노비스 0.7× · 궁수 1.0× · 법사 1.3× (예: 스탯 7 → 전사 HP 8.1/9.1/10.1 · 궁수 6/7/8 · 법사 HP 3.9/4.9/5.9 · 법사 MP 8.1/9.1/10.1). 스탯 · 공격력은 오르지 않고 장비로 성장합니다.",
 		"☠️ HP가 0이 되면 기절해 마을로 귀환합니다. (HP 50%로 회복)",
 		"",
 		"현재 구역: %s (%s)" % [str(_zone_cfg["name"]), str(_zone_cfg["subtitle"])],

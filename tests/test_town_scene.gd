@@ -1150,7 +1150,7 @@ func _run() -> void:
 	var stats_header: Label = _find(town, "StatsHeaderLabel")
 	check(stats_header != null and stats_header.text.contains("원규") and stats_header.text.contains("Lv.1"), "Stats tab header shows nickname and Lv.1")
 	var stats_note: Label = _find(town, "StatsNoteLabel")
-	check(stats_note != null and stats_note.text.contains("체력(VIT) ±1") and stats_note.text.contains("마나(MP) ±1") and stats_note.text.contains("25%/50%/25%") and not stats_note.text.contains("+20"), "Stats tab note shows stat-based ±1 (25%%/50%%/25%%) level-up HP/MP growth (%s)" % (stats_note.text if stats_note != null else "<null>"))
+	check(stats_note != null and stats_note.text.contains("HP 배율") and stats_note.text.contains("전사·노비스 1.3×") and stats_note.text.contains("법사 1.3×") and stats_note.text.contains("25%/50%/25%") and stats_note.text.contains("8.1/9.1/10.1") and not stats_note.text.contains("+20"), "Stats tab note shows class-multiplied ±1 (25%%/50%%/25%%) level-up HP/MP growth (HP 1.3/1.0/0.7 · MP 0.7/1.0/1.3) (%s)" % (stats_note.text if stats_note != null else "<null>"))
 
 	await _tap_control(_find(town, "MenuTab_codex"))
 	check(codex_tab.is_visible_in_tree() and not stats_tab.is_visible_in_tree(), "Tapping 📖 도감 switches the menu to the codex tab")
@@ -1752,6 +1752,74 @@ func _run() -> void:
 	await _tap_control(back_to_select_button)
 	await _wait(5)
 	check(current_scene != null and current_scene.name == "Main", "← 캐릭터 선택창으로 returns to the character select scene (current=%s)" % (str(current_scene.name) if current_scene != null else "<null>"))
+
+	# =====================================================================
+	# 14) 레벨업 직업 배율 확률 성장 — HP/MP 교차 배율(전사·노비스 HP 1.3×·MP 0.7× · 궁수 1.0×/1.0× · 법사 HP 0.7×·MP 1.3×) · 소수점 누적 · JSON 세이브/로드
+	# =====================================================================
+	var growth_table_ok: bool = true
+	var expected_table := {
+		"warrior": [["hp", [8.1, 9.1, 10.1]], ["mp", [3.9, 4.9, 5.9]]],
+		"novice": [["hp", [8.1, 9.1, 10.1]], ["mp", [3.9, 4.9, 5.9]]],
+		"ranger": [["hp", [6.0, 7.0, 8.0]], ["mp", [6.0, 7.0, 8.0]]],
+		"mage": [["hp", [3.9, 4.9, 5.9]], ["mp", [8.1, 9.1, 10.1]]],
+	}
+	var growth_rolls := [0.0, 0.5, 0.9999]
+	for class_key in expected_table:
+		for pair in expected_table[class_key]:
+			var is_mp: bool = str(pair[0]) == "mp"
+			var expected_values: Array = pair[1]
+			for idx in range(3):
+				var got_growth: float = gs.roll_stat_growth(7, str(class_key), float(growth_rolls[idx]), is_mp)
+				if not is_equal_approx(got_growth, float(expected_values[idx])):
+					growth_table_ok = false
+					check(false, "roll_stat_growth(7, %s, %.4f, mp=%s) = %.1f (expected %.1f)" % [str(class_key), float(growth_rolls[idx]), str(is_mp), got_growth, float(expected_values[idx])])
+	check(growth_table_ok, "roll_stat_growth stat 7 — HP: warrior·novice 8.1/9.1/10.1 · ranger 6/7/8 · mage 3.9/4.9/5.9 / MP: warrior·novice 3.9/4.9/5.9 · ranger 6/7/8 · mage 8.1/9.1/10.1")
+	check(is_equal_approx(gs.roll_stat_growth(7, "warrior", 0.1, true), 3.9) and is_equal_approx(gs.roll_stat_growth(7, "mage", 0.1, false), 3.9), "HP/MP class multipliers are opposite: low roll warrior MP 3.9 and mage HP 3.9")
+	check(gs.format_growth_amount(9.1) == "9.1" and gs.format_growth_amount(7.0) == "7" and gs.format_growth_amount(10.1) == "10.1", "format_growth_amount prints int for whole numbers and %.1f for fractions")
+
+	var growth_ch: Dictionary = gs.active_character()
+	check(not growth_ch.is_empty() and gs.active_slot == 0, "Town session still has the active warrior (slot %d)" % gs.active_slot)
+	growth_ch["class"] = "warrior"
+	growth_ch["level"] = 1
+	growth_ch["exp"] = 0
+	growth_ch["stats"] = {"str": 7, "vit": 7, "int": 7, "dex": 7, "mp": 7, "luk": 7}
+	growth_ch["max_hp"] = 170
+	growth_ch["hp"] = 170
+	growth_ch["max_hp_exact"] = 170.0
+	growth_ch["max_mana"] = 75
+	growth_ch["mana"] = 75
+	growth_ch["max_mana_exact"] = 75.0
+	growth_ch["hp_bonus_from_levels"] = 0.0
+	growth_ch["mp_bonus_from_levels"] = 0.0
+	var seven_level_exp: int = 0
+	for lv in range(1, 8):
+		seven_level_exp += gs.exp_to_next_level(lv)
+	var town_seed: int = 20261223
+	seed(town_seed)
+	var tenths_hp: int = 0
+	var tenths_mp: int = 0
+	for i in range(7):
+		var r_hp: float = randf()
+		var r_mp: float = randf()
+		tenths_hp += 81 if r_hp < 0.25 else (91 if r_hp < 0.75 else 101)
+		tenths_mp += 39 if r_mp < 0.25 else (49 if r_mp < 0.75 else 59)
+	var expect_hp_total: float = float(tenths_hp) / 10.0
+	var expect_mp_total: float = float(tenths_mp) / 10.0
+	seed(town_seed)
+	var town_result: Dictionary = gs.gain_exp(seven_level_exp)
+	check(int(town_result.get("levels_gained", 0)) == 7 and int(growth_ch["level"]) == 8, "Town warrior gains 7 levels at once (Lv.%d)" % int(growth_ch["level"]))
+	check(is_equal_approx(float(town_result.get("hp_gained", 0.0)), expect_hp_total) and is_equal_approx(float(town_result.get("mp_gained", 0.0)), expect_mp_total), "7 warrior level-ups sum fractional HP %.1f and MP %.1f exactly" % [expect_hp_total, expect_mp_total])
+	check(absf(expect_hp_total - round(expect_hp_total)) > 0.001, "Fractional growth actually occurred in the 7-level HP sum (%.1f)" % expect_hp_total)
+	check(is_equal_approx(float(growth_ch["max_hp_exact"]), 170.0 + expect_hp_total) and int(growth_ch["max_hp"]) == int(round(170.0 + expect_hp_total)) and int(growth_ch["hp"]) == int(growth_ch["max_hp"]), "Exact max HP accumulates (170 + %.1f = %.1f → int %d)" % [expect_hp_total, float(growth_ch["max_hp_exact"]), int(growth_ch["max_hp"])])
+	check(is_equal_approx(float(growth_ch["max_mana_exact"]), 75.0 + expect_mp_total) and int(growth_ch["max_mana"]) == int(round(75.0 + expect_mp_total)) and int(growth_ch["mana"]) == int(growth_ch["max_mana"]), "Exact max MP accumulates (75 + %.1f = %.1f → int %d)" % [expect_mp_total, float(growth_ch["max_mana_exact"]), int(growth_ch["max_mana"])])
+	check(gs.format_growth_amount(expect_hp_total) == ("%.1f" % expect_hp_total), "Fractional level-up gain formats with one decimal (%s)" % gs.format_growth_amount(expect_hp_total))
+	var town_json = JSON.parse_string(JSON.stringify(gs.export_save_data()))
+	check(typeof(town_json) == TYPE_DICTIONARY and gs.import_save_data(town_json), "Save data with fractional level-up HP/MP survives export → JSON → import")
+	gs.set_active_slot(0)
+	var reloaded: Dictionary = gs.character_in_slot(0)
+	check(int(reloaded.get("level", 0)) == 8 and int(reloaded.get("max_hp", 0)) == int(round(170.0 + expect_hp_total)) and int(reloaded.get("hp", 0)) == int(reloaded.get("max_hp", 0)), "Reloaded warrior keeps Lv.8 and max HP %d with full HP" % int(reloaded.get("max_hp", 0)))
+	check(is_equal_approx(float(reloaded.get("max_hp_exact", -1.0)), 170.0 + expect_hp_total) and is_equal_approx(float(reloaded.get("hp_bonus_from_levels", -1.0)), expect_hp_total), "Reloaded warrior keeps fractional HP exact %.1f / bonus %.1f" % [float(reloaded.get("max_hp_exact", 0.0)), float(reloaded.get("hp_bonus_from_levels", 0.0))])
+	check(is_equal_approx(float(reloaded.get("max_mana_exact", -1.0)), 75.0 + expect_mp_total) and is_equal_approx(float(reloaded.get("mp_bonus_from_levels", -1.0)), expect_mp_total) and int(reloaded.get("max_mana", 0)) == int(round(75.0 + expect_mp_total)), "Reloaded warrior keeps fractional MP exact %.1f / bonus %.1f" % [float(reloaded.get("max_mana_exact", 0.0)), float(reloaded.get("mp_bonus_from_levels", 0.0))])
 
 	_finish()
 
