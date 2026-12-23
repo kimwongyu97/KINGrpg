@@ -8,6 +8,7 @@ const CloudSaveScript := preload("res://scripts/CloudSave.gd")
 
 signal cloud_login_finished(result: Dictionary)
 signal cloud_status_changed(status: String)
+signal pk_status_changed(status: String)
 
 const MODE_GUEST := "guest"
 const MODE_CLOUD := "cloud"
@@ -189,6 +190,30 @@ const CLASS_MP_GROWTH_MULT := {"warrior": 0.7, "novice": 0.7, "ranger": 1.0, "ma
 var hunting_zone: int = 1
 var hunting_prev_zone: int = 0
 
+## ---------------------------------------------------------------------------
+## 사냥터 PK · 빨강/갈색 닉네임 페널티
+## ---------------------------------------------------------------------------
+## PK 피해 = 원시 공격력(raw_damage)의 10%. 몬스터 방어력은 빼지 않는다 — 10 피해면 사람에게 1, 20 → 2, 50 → 5.
+## 상대 방어력(target_defense)도 같은 10% 비율로만 빼고, 반올림 후에도 최소 1 피해를 보장한다.
+const PK_DAMAGE_RATIO := 0.10
+## 상대 캐릭터를 한 번이라도 쓰러뜨리면( PK 킬 ) → 빨간 닉네임(카오) 1시간 · 몬스터 사냥 EXP -30% (×0.70)
+## 빨간 닉네임 상태로 몬스터·사람에게 죽으면 → 갈색 닉네임, 죽은 시점부터 1시간 · 몬스터 사냥 EXP -50% (×0.50)
+const PK_STATUS_NORMAL := "normal"
+const PK_STATUS_RED := "red"
+const PK_STATUS_BROWN := "brown"
+const PK_STATUSES := [PK_STATUS_NORMAL, PK_STATUS_RED, PK_STATUS_BROWN]
+const PK_PENALTY_DURATION := 3600
+const PK_RED_EXP_MULT := 0.70
+const PK_BROWN_EXP_MULT := 0.50
+const PK_RED_EXP_PERCENT := 30
+const PK_BROWN_EXP_PERCENT := 50
+## 닉네임 색 — normal 은 평소 아이보리, red 는 선명한 빨강, brown 은 갈색.
+const PK_NAMEPLATE_COLOR_NORMAL := Color(0.98, 1.0, 0.86, 1.0)
+const PK_NAMEPLATE_COLOR_RED := Color(1.0, 0.24, 0.24, 1.0)
+const PK_NAMEPLATE_COLOR_BROWN := Color(0.65, 0.42, 0.22, 1.0)
+## 테스트 · 결정적 검증용 현재 시각 고정값(유닉스 초). 음수면 실제 시스템 시각을 쓴다.
+var pk_now_override: float = -1.0
+
 ## 사냥터 전체 지도(구역 선택) 데이터 — 마을 사냥터 포탈 → 사냥터 지도 → 구역 선택.
 ## 총 12개 구역(챕터 1~6 × 각 2개 구역)을 테이블로 관리한다.
 ## 새 구역을 열려면 여기에 항목을 추가하고 status 를 "open" · zone 을 서식지 번호로 지정하면 된다.
@@ -305,6 +330,12 @@ func _ready() -> void:
 	cloud.save_finished.connect(_on_cloud_save_finished)
 	cloud.status_changed.connect(_on_cloud_status_changed)
 	cloud_status = STATUS_GUEST if is_guest() else STATUS_IDLE
+	set_process(true)
+
+
+## 매 프레임 활성 캐릭터의 PK 페널티 만료를 확인한다 (1시간이 지나면 자동으로 normal 복귀).
+func _process(_delta: float) -> void:
+	refresh_pk_status()
 
 
 func is_guest() -> bool:
@@ -683,6 +714,8 @@ func create_character(slot_index: int, nickname: String, gender: String, class_i
 		"hair_color": hair_color,
 		"class": class_id,
 		"stats": saved_stats,
+		"pk_status": PK_STATUS_NORMAL,
+		"pk_penalty_until": 0,
 	}
 	sync_to_cloud()
 	return true
@@ -762,9 +795,13 @@ func _normalize_loaded_character(raw: Dictionary) -> Dictionary:
 	var character: Dictionary = _normalize_saved_value(raw)
 	for key in ["name", "gender", "hair_style", "hair_color", "class"]:
 		character[key] = str(character.get(key, ""))
-	for key in ["level", "exp", "hp", "max_hp", "mana", "max_mana", "gold", "bag_capacity"]:
+	for key in ["level", "exp", "hp", "max_hp", "mana", "max_mana", "gold", "bag_capacity", "pk_penalty_until"]:
 		if character.has(key):
 			character[key] = int(character[key])
+	if not character.has("pk_status"):
+		character["pk_status"] = PK_STATUS_NORMAL
+	character["pk_status"] = normalized_pk_status(str(character.get("pk_status", PK_STATUS_NORMAL)))
+	character["pk_penalty_until"] = maxi(0, int(character.get("pk_penalty_until", 0)))
 	# 레벨업 성장 보너스 · 정밀 최대 HP/MP — 소수 첫째 자리(.1/.9)까지 보존해야 하므로 int로 자르지 않는다.
 	for key in ["hp_bonus_from_levels", "mp_bonus_from_levels", "max_hp_exact", "max_mana_exact"]:
 		if character.has(key):
@@ -914,6 +951,13 @@ func ensure_game_data(character: Dictionary) -> void:
 		character["exp"] = 0
 	if typeof(character.get("codex", null)) != TYPE_DICTIONARY:
 		character["codex"] = {}
+	# PK 상태(빨강/갈색 닉네임 페널티) — 기존 세이브에는 기본값 normal · 0 을 채운다.
+	if not character.has("pk_status"):
+		character["pk_status"] = PK_STATUS_NORMAL
+	character["pk_status"] = normalized_pk_status(str(character.get("pk_status", PK_STATUS_NORMAL)))
+	if not character.has("pk_penalty_until"):
+		character["pk_penalty_until"] = 0
+	character["pk_penalty_until"] = maxi(0, int(character.get("pk_penalty_until", 0)))
 	# 레벨업 성장 누적값(소수 첫째 자리까지)과 정밀 최대 HP/MP — 기존 세이브에는 없으므로 현재 값으로 채운다.
 	if not character.has("hp_bonus_from_levels"):
 		character["hp_bonus_from_levels"] = 0.0
@@ -1196,6 +1240,153 @@ func character_defense(character: Dictionary) -> float:
 				var info: Dictionary = item_info(str(item.get("id", "")))
 				total += float(_parse_equipment_bonus(str(info.get("desc", "")), "방어"))
 	return total
+
+
+## ---------------------------------------------------------------------------
+## 사냥터 PK · 빨강/갈색 닉네임 페널티 (캐릭터 세이브 · 클라우드 저장에 함께 보존)
+## ---------------------------------------------------------------------------
+## 현재 시각(유닉스 초). pk_now_override 가 0 이상이면 그 값으로 고정한다(결정적 테스트용).
+func pk_now() -> float:
+	if pk_now_override >= 0.0:
+		return pk_now_override
+	return Time.get_unix_time_from_system()
+
+
+## 테스트 · 결정적 검증용 — 현재 시각(유닉스 초)을 고정한다. 음수로 두면 실제 시스템 시각.
+func set_pk_now_override(timestamp: float) -> void:
+	pk_now_override = timestamp
+
+
+func normalized_pk_status(raw: String) -> String:
+	return raw if PK_STATUSES.has(raw) else PK_STATUS_NORMAL
+
+
+## 활성 캐릭터의 PK 상태를 갱신해 돌려준다 — 페널티 시간이 끝나면 자동으로 normal 로 되돌린다.
+func refresh_pk_status() -> String:
+	var character: Dictionary = active_character()
+	if character.is_empty():
+		return PK_STATUS_NORMAL
+	var status: String = normalized_pk_status(str(character.get("pk_status", PK_STATUS_NORMAL)))
+	var until: int = int(character.get("pk_penalty_until", 0))
+	if status != PK_STATUS_NORMAL and pk_now() >= float(until):
+		character["pk_status"] = PK_STATUS_NORMAL
+		character["pk_penalty_until"] = 0
+		pk_status_changed.emit(PK_STATUS_NORMAL)
+		return PK_STATUS_NORMAL
+	if status == PK_STATUS_NORMAL:
+		if until != 0:
+			character["pk_penalty_until"] = 0
+	elif str(character.get("pk_status", "")) != status:
+		character["pk_status"] = status
+	return status
+
+
+## 활성 캐릭터의 PK 상태 — "normal" | "red" | "brown".
+func active_pk_status() -> String:
+	return refresh_pk_status()
+
+
+func active_pk_penalty_until() -> int:
+	refresh_pk_status()
+	var character: Dictionary = active_character()
+	if character.is_empty():
+		return 0
+	return int(character.get("pk_penalty_until", 0))
+
+
+## 남은 페널티 시간(초). normal 이면 0.
+func pk_penalty_remaining() -> int:
+	if refresh_pk_status() == PK_STATUS_NORMAL:
+		return 0
+	return maxi(0, int(ceil(float(active_pk_penalty_until()) - pk_now())))
+
+
+## 몬스터 사냥 EXP 배율 — normal 1.0 · red 0.70 (-30%) · brown 0.50 (-50%).
+func hunting_exp_multiplier() -> float:
+	match refresh_pk_status():
+		PK_STATUS_RED:
+			return PK_RED_EXP_MULT
+		PK_STATUS_BROWN:
+			return PK_BROWN_EXP_MULT
+		_:
+			return 1.0
+
+
+## 몬스터 사냥 EXP 감소율(%) — normal 0 · red 30 · brown 50.
+func pk_penalty_percent() -> int:
+	match refresh_pk_status():
+		PK_STATUS_RED:
+			return PK_RED_EXP_PERCENT
+		PK_STATUS_BROWN:
+			return PK_BROWN_EXP_PERCENT
+		_:
+			return 0
+
+
+## 몬스터 처치 EXP 에 PK 페널티 배율을 적용한다 (red -30% · brown -50%, 반올림 · 최소 0).
+func monster_exp_gain(base_exp: int) -> int:
+	return maxi(0, int(round(float(maxi(base_exp, 0)) * hunting_exp_multiplier())))
+
+
+## PK 피해 계산 — 원시 공격력(raw_damage)의 10% 를 상대에게 준다. 몬스터 방어력은 빼지 않는다.
+## 예) raw 10 → 1 · 20 → 2 · 50 → 5 · 5 → 1(최소) · raw 50 · 방어 10 → 4.
+func calculate_pk_damage(raw_damage: float, target_defense: float = 0.0) -> int:
+	var scaled: float = maxf(raw_damage, 0.0) * PK_DAMAGE_RATIO
+	var reduced: float = scaled - maxf(target_defense, 0.0) * PK_DAMAGE_RATIO
+	return maxi(1, int(round(reduced)))
+
+
+## PK 킬 — 상대 캐릭터를 한 번이라도 쓰러뜨리면 빨간 닉네임: 지금부터 1시간(3600초) · 몬스터 사냥 EXP -30%.
+func on_pk_kill() -> Dictionary:
+	var character: Dictionary = active_character()
+	if character.is_empty():
+		return {}
+	var until: int = int(floor(pk_now())) + PK_PENALTY_DURATION
+	character["pk_status"] = PK_STATUS_RED
+	character["pk_penalty_until"] = until
+	pk_status_changed.emit(PK_STATUS_RED)
+	sync_to_cloud()
+	return {"status": PK_STATUS_RED, "until": until}
+
+
+## 플레이어 사망(몬스터 · 다른 모험가 모두) — 빨간 닉네임 상태였다면 갈색으로: 죽은 시점부터 1시간 · EXP -50%.
+## 갈색 상태에서 또 쓰러지면 남은 시간을 그대로 유지하고, normal 이었다면 변화가 없다.
+func on_player_death() -> Dictionary:
+	var character: Dictionary = active_character()
+	if character.is_empty():
+		return {}
+	var status: String = refresh_pk_status()
+	if status != PK_STATUS_RED:
+		return {"status": status, "changed": false, "until": int(character.get("pk_penalty_until", 0))}
+	var until: int = int(floor(pk_now())) + PK_PENALTY_DURATION
+	character["pk_status"] = PK_STATUS_BROWN
+	character["pk_penalty_until"] = until
+	pk_status_changed.emit(PK_STATUS_BROWN)
+	sync_to_cloud()
+	return {"status": PK_STATUS_BROWN, "changed": true, "until": until}
+
+
+## HUD 페널티 문구 — normal 이면 빈 문자열. 예) "🔴 카오 -30% EXP (59:42)" · "🟤 사망 -50% EXP (59:42)".
+func pk_status_text() -> String:
+	var status: String = refresh_pk_status()
+	if status == PK_STATUS_NORMAL:
+		return ""
+	var remaining: int = pk_penalty_remaining()
+	var timer: String = "%02d:%02d" % [remaining / 60, remaining % 60]
+	if status == PK_STATUS_RED:
+		return "🔴 카오 -%d%% EXP (%s)" % [PK_RED_EXP_PERCENT, timer]
+	return "🟤 사망 -%d%% EXP (%s)" % [PK_BROWN_EXP_PERCENT, timer]
+
+
+## 닉네임 색 — normal 은 평소 아이보리, red 는 밝은 빨강, brown 은 갈색.
+func pk_nameplate_color(status: String) -> Color:
+	match normalized_pk_status(status):
+		PK_STATUS_RED:
+			return PK_NAMEPLATE_COLOR_RED
+		PK_STATUS_BROWN:
+			return PK_NAMEPLATE_COLOR_BROWN
+		_:
+			return PK_NAMEPLATE_COLOR_NORMAL
 
 
 ## 도감 — 몬스터 처치 수를 기록한다(캐릭터 세이브에 함께 저장).

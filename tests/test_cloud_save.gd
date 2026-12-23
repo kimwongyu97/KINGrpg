@@ -230,6 +230,40 @@ func _run() -> void:
 	check(gs.character_in_slot(0).is_empty() and gs.character_in_slot(1).is_empty() and gs.character_in_slot(2).is_empty(), "fresh account has 3 empty slots")
 
 	# =====================================================================
+	# 1-b) PK 페널티 저장 — pk_status · pk_penalty_until JSON 왕복 · 만료 후 재로드 · 손상 세이브 방어
+	# =====================================================================
+	check(gs.create_character(0, "원규", "male", "warrior", "short_cut", "brown", {"str": 12, "vit": 10, "int": 7, "dex": 8, "mp": 7, "luk": 8}), "slot 0 character created for the PK save checks")
+	check(gs.enter_game(0), "slot 0 enters game data for the PK save checks")
+	var pk_c: Dictionary = gs.active_character()
+	check(str(pk_c.get("pk_status", "")) == "normal" and int(pk_c.get("pk_penalty_until", -1)) == 0, "New character starts with pk_status normal / pk_penalty_until 0")
+	gs.set_pk_now_override(1770000000.0)
+	var pk_kill_result: Dictionary = gs.on_pk_kill()
+	check(str(pk_kill_result.get("status", "")) == "red" and str(pk_c.get("pk_status", "")) == "red" and int(pk_c.get("pk_penalty_until", 0)) == 1770003600, "on_pk_kill() persists red / until = now + 3600 on the character")
+	gs.set_pk_now_override(1770000900.0)
+	var pk_death_result: Dictionary = gs.on_player_death()
+	check(str(pk_death_result.get("status", "")) == "brown" and str(pk_c.get("pk_status", "")) == "brown" and int(pk_c.get("pk_penalty_until", 0)) == 1770000900 + 3600, "on_player_death() while red persists brown / until = death + 3600")
+	check(is_equal_approx(gs.hunting_exp_multiplier(), 0.50) and gs.pk_penalty_remaining() == 3600, "Brown penalty gives ×0.50 monster EXP with 3600 s remaining")
+	var pk_save: Dictionary = gs.export_save_data()
+	check(str(pk_save["slots"][0].get("pk_status", "")) == "brown" and int(pk_save["slots"][0].get("pk_penalty_until", 0)) == 1770004500, "export_save_data includes pk_status brown and pk_penalty_until 1770004500")
+	var pk_json = JSON.parse_string(JSON.stringify(pk_save))
+	gs.reset_session(gs.MODE_GUEST)
+	check(gs.import_save_data(pk_json), "Save with brown PK penalty survives export → JSON → import")
+	var pk_by_name: Dictionary = _slot_map(gs.export_save_data()["slots"])
+	var pk_reloaded: Dictionary = pk_by_name.get("원규", {})
+	check(str(pk_reloaded.get("pk_status", "")) == "brown", "Reloaded character keeps pk_status = brown")
+	check(int(pk_reloaded.get("pk_penalty_until", 0)) == 1770004500 and typeof(pk_reloaded.get("pk_penalty_until")) == TYPE_INT, "Reloaded pk_penalty_until is an int 1770004500 (JSON float normalized)")
+	check(gs.set_active_slot(0) and gs.active_pk_status() == "brown" and gs.pk_penalty_remaining() == 3600 and is_equal_approx(gs.hunting_exp_multiplier(), 0.50), "Reloaded session restores the brown penalty (3600 s remaining · ×0.50 EXP)")
+	gs.set_pk_now_override(1770004500.0)
+	check(gs.active_pk_status() == "normal" and is_equal_approx(gs.hunting_exp_multiplier(), 1.0), "Reloaded penalty expires when the stored timestamp is reached")
+	var pk_corrupt = pk_json.duplicate(true)
+	pk_corrupt["slots"][0]["pk_status"] = "purple"
+	pk_corrupt["slots"][0]["pk_penalty_until"] = -50
+	check(gs.import_save_data(pk_corrupt), "Corrupt pk_status save imports safely")
+	check(gs.set_active_slot(0) and gs.active_pk_status() == "normal" and int(gs.active_character().get("pk_penalty_until", -1)) == 0, "Unknown pk_status falls back to normal and negative timers clamp to 0")
+	gs.set_pk_now_override(-1.0)
+	check(gs.import_save_data({}), "session reset back to empty slots after the PK save checks")
+
+	# =====================================================================
 	# 2) SHA-256 해시 결정성 · 입력 검증
 	# =====================================================================
 	var h1: String = gs.hash_password("WongYu", "pass1234")

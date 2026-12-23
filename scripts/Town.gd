@@ -147,6 +147,9 @@ var _chat_send_button: Button = null
 var _chat_history: Array = []
 var _account_badge_label: Label = null
 var _cloud_status_label: Label = null
+## PK 페널티 배지 — 빨간/갈색 닉네임 상태일 때만 보이는 HUD 라벨 (🔴 카오 -30% EXP · 🟤 사망 -50% EXP).
+var _pk_status_panel: PanelContainer = null
+var _pk_status_label: Label = null
 
 # --- 모달 ---
 var _open_overlay: Control = null
@@ -525,6 +528,7 @@ func _process(delta: float) -> void:
 		else:
 			_apply_player_move(Vector2.ZERO, delta)
 	_update_partners(delta)
+	_refresh_pk_status_ui()
 	_update_camera()
 
 
@@ -1007,6 +1011,9 @@ func _build_hud() -> void:
 	# 사냥터 HUD 가 배지에 EXP 바 같은 추가 줄을 붙일 수 있는 확장 지점 (마을은 비어 있음).
 	_add_badge_extra_rows(info_box)
 
+	# PK 페널티 배지 — 캐릭터 배지 바로 아래. 빨간/갈색 닉네임 상태일 때만 나타난다.
+	_build_pk_status_badge()
+
 	_gold_label = _make_label("🪙 5,000 G", 21, C_GOLD)
 	_gold_label.name = "GoldLabel"
 	_gold_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1259,6 +1266,62 @@ func _refresh_hud() -> void:
 		_portrait.set_character_data(character)
 	_refresh_cloud_ui()
 	_refresh_badge_extra()
+	_refresh_pk_status_ui()
+
+
+# ---------------------------------------------------------------------------
+# PK 페널티 배지 — 빨간(카오) / 갈색(사망) 닉네임 상태 · 남은 시간 · EXP 감소율
+# ---------------------------------------------------------------------------
+## 캐릭터 배지 바로 아래 Y 위치 — 사냥터는 배지가 EXP 줄만큼 더 높아서 오버라이드한다.
+func _pk_status_badge_top() -> float:
+	return 172.0
+
+
+func _build_pk_status_badge() -> void:
+	if _hud_root == null:
+		return
+	_pk_status_panel = PanelContainer.new()
+	_pk_status_panel.name = "PkStatusBadge"
+	_pk_status_panel.position = Vector2(12.0, _pk_status_badge_top())
+	_pk_status_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pk_status_panel.add_theme_stylebox_override("panel", _stylebox(Color(0.22, 0.04, 0.04, 0.94), Color(1.0, 0.3, 0.3, 0.95), 2, 12, 10.0, 4.0))
+	_pk_status_panel.visible = false
+	_hud_root.add_child(_pk_status_panel)
+	_pk_status_label = _make_label("", 15, Color(1.0, 0.58, 0.54, 1.0))
+	_pk_status_label.name = "PkStatusLabel"
+	_pk_status_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pk_status_panel.add_child(_pk_status_label)
+	_refresh_pk_status_ui()
+
+
+func pk_status_badge() -> PanelContainer:
+	return _pk_status_panel
+
+
+func pk_status_label() -> Label:
+	return _pk_status_label
+
+
+## PK 페널티 배지 · 플레이어 닉네임 색을 현재 세이브 상태와 맞춘다. 매 프레임 남은 시간을 갱신한다.
+func _refresh_pk_status_ui() -> void:
+	var status: String = GameSession.active_pk_status()
+	if _player != null and _player.is_player:
+		_player.set_pk_status(status)
+	if _pk_status_panel == null or _pk_status_label == null:
+		return
+	var text: String = GameSession.pk_status_text() if status != GameSession.PK_STATUS_NORMAL else ""
+	if text == "":
+		_pk_status_panel.visible = false
+		_pk_status_label.text = ""
+		return
+	_pk_status_panel.visible = true
+	_pk_status_label.text = text
+	if status == GameSession.PK_STATUS_RED:
+		_pk_status_panel.add_theme_stylebox_override("panel", _stylebox(Color(0.22, 0.04, 0.04, 0.94), Color(1.0, 0.3, 0.3, 0.95), 2, 12, 10.0, 4.0))
+		_pk_status_label.add_theme_color_override("font_color", Color(1.0, 0.58, 0.54, 1.0))
+	else:
+		_pk_status_panel.add_theme_stylebox_override("panel", _stylebox(Color(0.18, 0.1, 0.04, 0.94), Color(0.72, 0.46, 0.22, 0.95), 2, 12, 10.0, 4.0))
+		_pk_status_label.add_theme_color_override("font_color", Color(0.86, 0.62, 0.36, 1.0))
 
 
 func _append_chat(line: String) -> void:

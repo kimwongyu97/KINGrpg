@@ -43,6 +43,28 @@ const DEATH_RETURN_DELAY := 0.9
 const DEATH_REVIVE_HP_RATIO := 0.5
 const SPAWN_MARGIN_FROM_PLAYER := 240.0
 
+## ---------------------------------------------------------------------------
+## 사냥터 PK — 라이벌 모험가 (마을은 안전 지대, 사냥터에만 서식)
+## ---------------------------------------------------------------------------
+## 구역마다 2~3명(현재 3명)이 배회하며, 공격받으면 어그로를 걸고 반격한다.
+const RIVAL_COUNT := 3
+const RIVAL_RESPAWN_TIME := 15.0
+const RIVAL_AGGRO_DURATION := 6.0
+const RIVAL_CHASE_LIMIT := 520.0
+const RIVAL_ATTACK_RANGE := 96.0
+const RIVAL_ATTACK_INTERVAL := 1.6
+const RIVAL_WANDER_RADIUS := 260.0
+const RIVAL_WANDER_SPEED := 78.0
+const RIVAL_KNOCKBACK_SPEED := 280.0
+## 구역별 라이벌 모험가 레벨 (서식지 1~9).
+const RIVAL_LEVELS := [5, 6, 8, 13, 15, 18, 21, 23, 26]
+## 라이벌 모험가 로스터 — TownActor 캐릭터 스프라이트(전사 · 궁수 · 법사)로 그려진다.
+const RIVAL_ROSTER := [
+	{"name": "검성민수", "class": "warrior", "gender": "male", "hair_style": "short_cut", "hair_color": "brown", "pk_status": "normal"},
+	{"name": "궁수하린", "class": "ranger", "gender": "female", "hair_style": "ponytail", "hair_color": "black", "pk_status": "normal"},
+	{"name": "법사도니", "class": "mage", "gender": "female", "hair_style": "wave", "hair_color": "white", "pk_status": "normal"},
+]
+
 ## 슬라임 종족 — 기본(초록) → 진화 1(뿔 · 독) → 진화 2(날개) → 네임드(왕슬라임).
 ## 외형(실루엣)과 능력치 · 보상이 단계별로 다르다.
 const SPECIES := {
@@ -542,6 +564,9 @@ var _zone: int = 1
 var _zone_cfg: Dictionary = {}
 var _fx: HuntingFx = null
 var _monsters: Array = []
+var _rivals: Array = []
+## 라이벌 전용 RNG — 몬스터/드랍의 _rng 스트림을 건드리지 않는다.
+var _rival_rng := RandomNumberGenerator.new()
 var _monster_portals: Array = []
 var _player_attack_cd: float = 0.0
 var _player_knock: Vector2 = Vector2.ZERO
@@ -570,6 +595,7 @@ func _ready() -> void:
 	_zone_cfg = zone_config(_zone)
 	_hunt_seed = 20261224 + _zone * 101
 	_rng.seed = _hunt_seed
+	_rival_rng.seed = _hunt_seed + 777
 	_build_collision_rects()
 
 	GameSession.ensure_active_character()
@@ -607,6 +633,7 @@ func _ready() -> void:
 
 	_spawn_portals()
 	_spawn_monsters_initial()
+	_spawn_rivals()
 
 	_fx = HuntingFx.new()
 	_fx.name = "FxLayer"
@@ -625,6 +652,7 @@ func _ready() -> void:
 	_append_chat("[시스템] %s (%s)에 입장했습니다." % [str(_zone_cfg["name"]), str(_zone_cfg["subtitle"])])
 	_append_chat("[시스템] 왼쪽 조이스틱으로 이동 · 몬스터를 터치하거나 [⚔️ 공격]으로 가장 가까운 몬스터를 자동 타겟팅하세요.")
 	_append_chat("[시스템] 시안색 필드 포탈을 터치하면 이웃 서식지 · 마을로 이동합니다. [🤖 자동사냥]으로 자동 사냥도 가능합니다.")
+	_append_chat("[시스템] 사냥터에는 다른 모험가(라이벌)도 있습니다. 터치해 선택하고 다시 터치하면 PK — 쓰러뜨리면 빨간 닉네임(1시간 · 몬스터 EXP -30%)이 됩니다.")
 	if _player != null:
 		_player.say("%s에 왔어!" % str(_zone_cfg["name"]), 3.0)
 
@@ -808,6 +836,62 @@ func monster_actors() -> Array:
 	return _monsters
 
 
+func rival_actors() -> Array:
+	return _rivals
+
+
+## 라이벌 모험가 스탯 — 레벨 기반 HP · 원시 공격력 · 방어력.
+static func rival_max_hp_for(level: int) -> int:
+	return 40 + maxi(level, 1) * 6
+
+
+static func rival_raw_atk_for(level: int) -> int:
+	return 40 + maxi(level, 1) * 4
+
+
+static func rival_defense_for(level: int) -> float:
+	return float(maxi(level, 1)) * 0.5
+
+
+## 구역별 라이벌 레벨 (서식지 1~9).
+func rival_level_for_zone(zone_id: int) -> int:
+	var idx: int = clampi(zone_id - 1, 0, RIVAL_LEVELS.size() - 1)
+	return int(RIVAL_LEVELS[idx])
+
+
+## 사냥터에 라이벌 모험가를 스폰한다 — 몬스터 스폰 자리 중 서로 떨어진 3곳을 골라 배치.
+func _spawn_rivals() -> void:
+	_rivals.clear()
+	var spawns: Array = _zone_cfg.get("spawns", [])
+	if spawns.is_empty():
+		return
+	var rival_level: int = rival_level_for_zone(_zone)
+	var count: int = mini(RIVAL_COUNT, RIVAL_ROSTER.size())
+	for i in range(count):
+		var def: Dictionary = RIVAL_ROSTER[i]
+		var slot_index: int = int(floor(float(spawns.size()) * float(i + 1) / float(count + 1)))
+		var home: Vector2 = ((spawns[clampi(slot_index, 0, spawns.size() - 1)] as Dictionary)["home"] as Vector2) * HUNT_SCALE
+		var rival: TownActor = _create_rival(def, rival_level, home, i)
+		if rival != null:
+			_rivals.append(rival)
+
+
+func _create_rival(def: Dictionary, rival_level: int, world_home: Vector2, index: int) -> TownActor:
+	var actors_root: Node = get_node_or_null("Actors")
+	if actors_root == null:
+		return null
+	var rival := TownActor.new()
+	rival.name = "Rival_%d_%s" % [index, str(def.get("name", ""))]
+	actors_root.add_child(rival)
+	rival.configure_as_rival(def, rival_level, rival_max_hp_for(rival_level), rival_raw_atk_for(rival_level), rival_defense_for(rival_level))
+	rival.position = _find_nearest_walkable(world_home.round())
+	rival.rival_home = rival.position
+	rival.rival_move_timer = _rival_rng.randf_range(0.6, 2.2)
+	rival.z_index = 9
+	rival.set_meta("rival_def", def)
+	return rival
+
+
 func portal_actors() -> Array:
 	return _monster_portals
 
@@ -928,6 +1012,7 @@ func _find_portal_at_world(world_pos: Vector2) -> TownActor:
 # 프레임 루프 — 몬스터 AI · 전투 · 자동사냥 · 이동
 # ---------------------------------------------------------------------------
 func _process(delta: float) -> void:
+	_refresh_pk_status_ui()
 	if _action_hint_time > 0.0:
 		_action_hint_time -= delta
 		if _action_hint_time <= 0.0:
@@ -942,6 +1027,7 @@ func _process(delta: float) -> void:
 		return
 	if _player_dead:
 		_update_monsters(delta)
+		_update_rivals(delta)
 		_death_timer -= delta
 		if _death_timer <= 0.0:
 			GameSession.hunting_zone = 1
@@ -965,6 +1051,7 @@ func _process(delta: float) -> void:
 		_player_knock = _player_knock.move_toward(Vector2.ZERO, 1400.0 * delta)
 
 	_update_monsters(delta)
+	_update_rivals(delta)
 
 	# 플레이어 조작 — 수동 조이스틱이 최우선, 그 다음 자동사냥, 그 다음 단일 자동 접근.
 	var dir: Vector2 = Vector2.ZERO
@@ -1116,6 +1203,150 @@ func _random_walkable_near(center: Vector2, radius: float) -> Vector2:
 
 
 # ---------------------------------------------------------------------------
+# 라이벌 모험가 AI — 배회 · 피격 시 추격/반격 · PK 리스폰
+# ---------------------------------------------------------------------------
+func _update_rivals(delta: float) -> void:
+	for r in _rivals:
+		var rival := r as TownActor
+		if rival == null:
+			continue
+		if rival.rival_state == "dead":
+			rival.rival_respawn_timer -= delta
+			if rival.rival_respawn_timer <= 0.0:
+				_respawn_rival(rival)
+			continue
+		# 넉백 이동
+		if rival.rival_knock != Vector2.ZERO:
+			var kstep: Vector2 = rival.rival_knock * delta
+			_move_rival_axis(rival, Vector2(kstep.x, 0.0))
+			_move_rival_axis(rival, Vector2(0.0, kstep.y))
+			rival.rival_knock = rival.rival_knock.move_toward(Vector2.ZERO, 1300.0 * delta)
+		if rival.rival_attack_cd > 0.0:
+			rival.rival_attack_cd = maxf(0.0, rival.rival_attack_cd - delta)
+		if rival.rival_aggro > 0.0:
+			rival.rival_aggro = maxf(0.0, rival.rival_aggro - delta)
+		var to_player: Vector2 = _player.position - rival.position
+		var dist: float = to_player.length()
+		if rival.rival_aggro > 0.0 and not _player_dead and dist <= RIVAL_CHASE_LIMIT:
+			# 피격 당한 라이벌 — 플레이어를 추격해 PK 피해(원시 공격력 10%)로 반격한다.
+			if dist > RIVAL_ATTACK_RANGE * 0.85:
+				var dir: Vector2 = VirtualJoystick.snap_direction(to_player.normalized())
+				var step: float = RIVAL_WANDER_SPEED * 1.5 * delta
+				var moved: bool = _move_rival(rival, dir, step)
+				if not moved:
+					moved = _slide_rival(rival, to_player, step)
+				rival.set_facing_x(to_player.x)
+				rival.set_walking(moved, delta)
+			else:
+				rival.set_walking(false)
+				rival.set_facing_x(to_player.x)
+				if rival.rival_attack_cd <= 0.0:
+					rival.rival_attack_cd = RIVAL_ATTACK_INTERVAL
+					_rival_attack_player(rival)
+		else:
+			if rival.rival_aggro > 0.0 and dist > RIVAL_CHASE_LIMIT:
+				rival.rival_aggro = 0.0
+			# 비선공 — 피격 전에는 홈 주변을 어슬렁거린다.
+			rival.rival_move_timer -= delta
+			if rival.rival_move_timer <= 0.0:
+				if _rival_rng.randf() < 0.4:
+					rival.rival_move_dir = Vector2.ZERO
+					rival.rival_move_timer = _rival_rng.randf_range(1.2, 3.0)
+				else:
+					var ang: float = _rival_rng.randf_range(0.0, TAU)
+					rival.rival_move_dir = Vector2(cos(ang), sin(ang) * 0.66)
+					rival.rival_move_timer = _rival_rng.randf_range(1.0, 2.4)
+			if rival.rival_move_dir != Vector2.ZERO:
+				var next: Vector2 = (rival.position + rival.rival_move_dir * RIVAL_WANDER_SPEED * delta).round()
+				if next.distance_to(rival.rival_home) <= RIVAL_WANDER_RADIUS and is_walkable(next):
+					rival.position = next
+					rival.set_walking(true, delta)
+					rival.set_facing_x(rival.rival_move_dir.x)
+				else:
+					rival.rival_move_dir = Vector2.ZERO
+					rival.rival_move_timer = _rival_rng.randf_range(0.4, 1.0)
+					rival.set_walking(false)
+			else:
+				rival.set_walking(false)
+
+
+func _move_rival(rival: TownActor, dir: Vector2, step_dist: float) -> bool:
+	if dir == Vector2.ZERO or step_dist <= 0.0:
+		return false
+	var before: Vector2 = rival.position
+	var step: Vector2 = dir * step_dist
+	_move_rival_axis(rival, Vector2(step.x, 0.0))
+	_move_rival_axis(rival, Vector2(0.0, step.y))
+	return rival.position != before
+
+
+func _slide_rival(rival: TownActor, to_player: Vector2, step_dist: float) -> bool:
+	var dirs: Array = []
+	if absf(to_player.x) > 0.5:
+		dirs.append(Vector2(signf(to_player.x), 0.0))
+	if absf(to_player.y) > 0.5:
+		dirs.append(Vector2(0.0, signf(to_player.y)))
+	for d in dirs:
+		if _move_rival(rival, d, step_dist):
+			return true
+	return false
+
+
+func _move_rival_axis(rival: TownActor, offset: Vector2) -> void:
+	if offset == Vector2.ZERO:
+		return
+	var next: Vector2 = (rival.position + offset).round()
+	if is_walkable(next):
+		rival.position = next
+
+
+func _respawn_rival(rival: TownActor) -> void:
+	rival.position = rival.rival_home.round()
+	rival.rival_state = "alive"
+	rival.rival_hp = rival.rival_max_hp
+	rival.rival_aggro = 0.0
+	rival.rival_attack_cd = 0.0
+	rival.rival_knock = Vector2.ZERO
+	rival.rival_move_dir = Vector2.ZERO
+	rival.rival_move_timer = 0.0
+	rival.rival_respawn_timer = 0.0
+	rival.set_targeted(false)
+	rival.queue_redraw()
+	_append_chat("[PK] %s이(가) 다시 모습을 드러냈습니다." % rival.actor_name)
+
+
+## 라이벌의 반격 — 원시 공격력의 10% (PK 피해 공식)만 플레이어에게 들어간다.
+func _rival_attack_player(rival: TownActor) -> void:
+	if _player_dead or _player == null or rival == null:
+		return
+	var character: Dictionary = GameSession.active_character()
+	if character.is_empty():
+		return
+	var dir: Vector2 = (_player.position - rival.position).normalized()
+	var style: String = class_attack_style(str(rival.class_id))
+	rival.play_attack_motion(dir if dir != Vector2.ZERO else Vector2(float(rival.facing), 0.0), style)
+	var defense: float = GameSession.character_defense(character)
+	var raw: float = float(rival.rival_raw_atk) * _rival_rng.randf_range(0.85, 1.15)
+	var dmg: int = GameSession.calculate_pk_damage(raw, defense)
+	_append_chat("[PK] %s의 반격! %d 피해" % [rival.actor_name, dmg])
+	_apply_damage_to_player(dmg, rival.position)
+
+
+func _find_rival_at_world(world_pos: Vector2) -> TownActor:
+	var best: TownActor = null
+	var best_dist: float = 99999.0
+	for r in _rivals:
+		var rival := r as TownActor
+		if rival == null or not rival.rival_is_alive():
+			continue
+		var d: float = world_pos.distance_to(rival.hit_center())
+		if d <= rival.hit_radius() and d < best_dist:
+			best_dist = d
+			best = rival
+	return best
+
+
+# ---------------------------------------------------------------------------
 # 전투 — 몬스터 공격 · 플레이어 공격 · 처치 보상 · 기절
 # ---------------------------------------------------------------------------
 func _monster_attack_player(mob: TownActor, species: Dictionary) -> void:
@@ -1171,6 +1402,11 @@ func _handle_player_death() -> void:
 		var max_hp: int = int(character.get("max_hp", 100))
 		character["hp"] = maxi(1, int(round(float(max_hp) * DEATH_REVIVE_HP_RATIO)))
 	_append_chat("[전투] 쓰러졌습니다... 정신을 차려 보니 마을로 돌아왔습니다. (HP %d%%)" % int(DEATH_REVIVE_HP_RATIO * 100))
+	# PK 페널티 — 빨간 닉네임 상태로 몬스터·사람에게 죽으면 갈색 닉네임 · 사망 시점부터 1시간 · EXP -50%.
+	var death_result: Dictionary = GameSession.on_player_death()
+	if bool(death_result.get("changed", false)) and str(death_result.get("status", "")) == GameSession.PK_STATUS_BROWN:
+		_append_chat("[PK] 빨간 닉네임 상태로 쓰러졌습니다 — 갈색 닉네임 · 1시간 동안 몬스터 사냥 EXP -50%%.")
+		_show_action_hint("🟤 갈색 닉네임 — 사망 -50% EXP (1시간)")
 	if _player != null:
 		_player.say("으악... 쓰러졌다!", 2.4)
 	GameSession.sync_to_cloud()
@@ -1230,17 +1466,28 @@ func _attack_monster(monster: TownActor) -> bool:
 	return true
 
 
-## 투사체 명중 — 화살/매직미사일이 대상을 맞힌 순간의 버스트 + 피해 적용.
+## 투사체 명중 — 화살/매직미사일이 대상을 맞힌 순간의 버스트 + 피해 적용 (몬스터 · 라이벌 모험가).
 func _on_projectile_hit(payload: Dictionary, hit_pos: Vector2) -> void:
 	var target = payload.get("target", null)
 	if target == null or not is_instance_valid(target):
 		return
-	var mob := target as TownActor
-	if mob == null or not mob.monster_is_alive():
-		return
 	if _player_dead:
 		return
 	var kind: String = str(payload.get("kind", "arrow"))
+	var rival := target as TownActor
+	if rival != null and rival.is_rival:
+		if not rival.rival_is_alive():
+			return
+		if _fx != null:
+			if kind == "magic_missile":
+				_fx.spawn_magic_burst(hit_pos)
+			elif kind == "arrow":
+				_fx.spawn_arrow_hit(hit_pos)
+		_apply_rival_damage(rival, int(payload.get("damage", 1)), bool(payload.get("crit", false)), str(payload.get("style", "melee")))
+		return
+	var mob := target as TownActor
+	if mob == null or not mob.monster_is_alive():
+		return
 	if _fx != null:
 		if kind == "magic_missile":
 			_fx.spawn_magic_burst(hit_pos)
@@ -1271,12 +1518,109 @@ func _apply_monster_damage(monster: TownActor, dmg: int, is_crit: bool, style: S
 	if monster.monster_hp <= 0:
 		_kill_monster(monster)
 
+
+## 플레이어의 수동 공격 — 라이벌 모험가에게 PK 피해를 준다.
+## 직업별 사거리(근접 125px / 궁수·법사 360px) · 공격 간격(1.2/1.7/2.2초) · 공격 모션을 몬스터 공격과 동일하게 쓰고,
+## 피해는 원시 공격력(±15% · 크리티컬 ×2)의 10% (GameSession.calculate_pk_damage) 만 들어간다.
+func _attack_rival(rival: TownActor) -> bool:
+	if rival == null or not is_instance_valid(rival) or not rival.rival_is_alive() or _player_dead or _player == null:
+		return false
+	var character: Dictionary = GameSession.active_character()
+	if character.is_empty():
+		return false
+	var class_id: String = str(character.get("class", "warrior"))
+	var style: String = class_attack_style(class_id)
+	var attack_range: float = class_attack_range(class_id)
+	if _player.position.distance_to(rival.position) > attack_range + 8.0:
+		return false
+	if _player_attack_cd > 0.0:
+		return false
+	_player_attack_cd = class_attack_cooldown(class_id)
+	var to_rival: Vector2 = rival.position - _player.position
+	var attack_dir: Vector2 = to_rival.normalized() if to_rival.length() > 0.01 else Vector2(float(_player.facing), 0.0)
+	_player.set_facing_x(to_rival.x)
+	_player.play_attack_motion(attack_dir, style)
+
+	var power: float = GameSession.character_attack_power(character) * class_damage_scale(class_id)
+	var stats: Dictionary = character.get("stats", {})
+	var luk: int = int(stats.get("luk", GameSession.BASE_STAT_VALUE))
+	var crit_chance: float = clampf(0.05 + float(luk) * 0.004, 0.0, 0.4)
+	var is_crit: bool = _rival_rng.randf() < crit_chance
+	var raw_damage: float = power * _rival_rng.randf_range(0.85, 1.15)
+	if is_crit:
+		raw_damage *= 2.0
+	var dmg: int = GameSession.calculate_pk_damage(raw_damage, rival.rival_defense)
+
+	if style == "melee":
+		if _fx != null:
+			var origin: Vector2 = _player.position + Vector2(0.0, -36.0)
+			var ang: float = (rival.position + Vector2(0.0, -34.0) - origin).angle()
+			_fx.spawn_slash(origin, ang)
+		_apply_rival_damage(rival, dmg, is_crit, style)
+	else:
+		var kind: String = "arrow" if style == "bow" else "magic_missile"
+		if _fx != null:
+			var from_pos: Vector2 = _player.position + Vector2(0.0, -38.0) + attack_dir * 22.0
+			var target_pos: Vector2 = rival.position + Vector2(0.0, -36.0)
+			var payload: Dictionary = {"target": rival, "damage": dmg, "crit": is_crit, "style": style, "kind": kind}
+			_fx.spawn_projectile(kind, from_pos, target_pos, 0.0, payload)
+		else:
+			_apply_rival_damage(rival, dmg, is_crit, style)
+	return true
+
+
+## 라이벌 1명에게 PK 피해 적용 — 스파크 · 데미지 숫자 · 넉백 · 피격 플래시 · 어그로 · PK 킬 처리.
+func _apply_rival_damage(rival: TownActor, dmg: int, is_crit: bool, style: String = "melee") -> void:
+	if rival == null or not is_instance_valid(rival) or not rival.rival_is_alive():
+		return
+	if _fx != null:
+		var spark_color: Color = Color(1.0, 0.86, 0.5, 1.0) if is_crit else Color(1.0, 0.56, 0.32, 1.0)
+		if style == "magic":
+			spark_color = Color(0.76, 0.58, 1.0, 1.0)
+		_fx.spawn_spark(rival.position + Vector2(0.0, -46.0), spark_color)
+		_fx.spawn_damage(rival.position + Vector2(0.0, -128.0), dmg, is_crit, false)
+	var away: Vector2 = rival.position - _player.position
+	if away.length() > 0.5:
+		rival.rival_knock = away.normalized() * RIVAL_KNOCKBACK_SPEED
+	rival.rival_hp = maxi(0, rival.rival_hp - dmg)
+	rival.flash_hit(0.16)
+	rival.rival_aggro = RIVAL_AGGRO_DURATION
+	rival.set_walking(false)
+	_append_chat("[PK] %s에게 %d 피해! (남은 HP %d/%d)" % [rival.actor_name, dmg, rival.rival_hp, rival.rival_max_hp])
+	if rival.rival_hp <= 0:
+		_kill_rival(rival)
+
+
+## 라이벌 모험가를 쓰러뜨렸다 — PK 킬: 빨간 닉네임(1시간) · 몬스터 사냥 EXP -30%, 15초 뒤 리스폰.
+func _kill_rival(rival: TownActor) -> void:
+	if rival == null:
+		return
+	if _target_actor == rival:
+		_clear_target()
+	rival.rival_state = "dead"
+	rival.rival_hp = 0
+	rival.rival_aggro = 0.0
+	rival.rival_knock = Vector2.ZERO
+	rival.rival_respawn_timer = RIVAL_RESPAWN_TIME
+	rival.set_targeted(false)
+	rival.queue_redraw()
+	GameSession.on_pk_kill()
+	_append_chat("[PK] %s을(를) 쓰러뜨렸습니다! 닉네임이 빨간색이 되었고 1시간 동안 몬스터 사냥 EXP가 30%% 줄어듭니다." % rival.actor_name)
+	_show_action_hint("⚔️ PK 킬! 빨간 닉네임 · 몬스터 EXP -30% (1시간)")
+	_refresh_hud()
+	GameSession.sync_to_cloud()
+
 func _kill_monster(monster: TownActor) -> void:
 	if monster == null:
 		return
 	var species: Dictionary = SPECIES.get(monster.monster_type_id, {})
 	var named: bool = bool(species.get("named", false))
-	var exp_gain: int = int(species.get("exp", 0))
+	var base_exp: int = int(species.get("exp", 0))
+	# PK 페널티 — 빨간 닉네임 -30% (×0.70) · 갈색 닉네임 -50% (×0.50).
+	var pk_mult: float = GameSession.hunting_exp_multiplier()
+	var pk_percent: int = GameSession.pk_penalty_percent()
+	var exp_gain: int = GameSession.monster_exp_gain(base_exp)
+	var pk_suffix: String = (" (PK 페널티 -%d%%)" % pk_percent) if pk_mult < 1.0 and pk_percent > 0 else ""
 	var gold_gain: int = maxi(1, int(round(float(species.get("gold", 0)) * _rng.randf_range(0.9, 1.15))))
 
 	if _target_actor == monster:
@@ -1302,11 +1646,11 @@ func _kill_monster(monster: TownActor) -> void:
 	for d in dropped_items:
 		drop_parts.append("%s x%d" % [GameSession.item_name(str(d["id"])), int(d["count"])])
 	var drop_text: String = (" · 획득: " + ", ".join(drop_parts)) if not drop_parts.is_empty() else ""
-	_append_chat("[전투] %s 처치! +%d EXP · +%d G%s (도감 %d마리)" % [monster.actor_name, exp_gain, gold_gain, drop_text, kill_total])
+	_append_chat("[전투] %s 처치! +%d EXP%s · +%d G%s (도감 %d마리)" % [monster.actor_name, exp_gain, pk_suffix, gold_gain, drop_text, kill_total])
 
 	monster.monster_respawn_timer = NAMED_RESPAWN_TIME if named else _rng.randf_range(MONSTER_RESPAWN_MIN, MONSTER_RESPAWN_MAX)
 	if named:
-		_show_action_hint("👑 %s 처치! +%d EXP · +%d G" % [monster.actor_name, exp_gain, gold_gain])
+		_show_action_hint("👑 %s 처치! +%d EXP%s · +%d G" % [monster.actor_name, exp_gain, pk_suffix, gold_gain])
 
 	if bool(exp_result.get("leveled_up", false)):
 		var new_level: int = int(exp_result.get("new_level", 1))
@@ -1338,6 +1682,18 @@ func roll_loot(monster_type_id: String, rng: RandomNumberGenerator) -> Array:
 func handle_tap_world(world_pos: Vector2) -> void:
 	if _is_modal_open() or _player == null or _player_dead or _transitioning:
 		return
+	var rival: TownActor = _find_rival_at_world(world_pos)
+	if rival != null:
+		# 라이벌 모험가 — 첫 터치로 PK 대상 선택(주황빛 빨간 링), 다시 터치하면 공격.
+		if _target_actor == rival:
+			_press_attack_on_rival(rival)
+		else:
+			_set_target(rival)
+			if _player.position.distance_to(rival.position) <= player_attack_range():
+				_show_action_hint("[PK] %s 선택 — 다시 터치하면 공격합니다" % rival.actor_name)
+			else:
+				_show_action_hint("[PK] %s 선택 — 다시 터치하면 다가가 공격합니다" % rival.actor_name)
+		return
 	var monster: TownActor = _find_monster_at_world(world_pos)
 	if monster != null:
 		if _target_actor == monster:
@@ -1366,6 +1722,9 @@ func handle_tap_world(world_pos: Vector2) -> void:
 func _on_attack_pressed() -> void:
 	if _is_modal_open() or _player == null or _player_dead or _transitioning:
 		return
+	if _target_actor != null and _target_actor.is_rival and _target_actor.rival_is_alive():
+		_press_attack_on_rival(_target_actor)
+		return
 	if _target_actor != null and _target_actor.is_monster and _target_actor.monster_is_alive():
 		_press_attack_on_target(_target_actor)
 		return
@@ -1390,6 +1749,21 @@ func _press_attack_on_target(monster: TownActor) -> void:
 		_start_auto_approach(monster)
 		var prefix: String = "👑 " if monster.monster_named else ""
 		_show_action_hint("%s%s에게 자동 접근" % [prefix, monster.actor_name])
+
+
+## 수동 공격 — 라이벌 모험가 대상. 사거리 안이면 즉시 PK 공격, 밖이면 자동 접근 후 공격한다.
+## (자동사냥은 라이벌을 절대 타겟하지 않는다 — 수동 [⚔️ 공격] · 라이벌 재터치로만 PK 한다.)
+func _press_attack_on_rival(rival: TownActor) -> void:
+	if rival == null or not is_instance_valid(rival) or not rival.rival_is_alive() or _player == null:
+		return
+	_set_target(rival)
+	var dist: float = _player.position.distance_to(rival.position)
+	if dist <= player_attack_range():
+		_cancel_auto_approach()
+		_attack_rival(rival)
+	else:
+		_start_auto_approach(rival)
+		_show_action_hint("[PK] %s에게 자동 접근" % rival.actor_name)
 
 
 func _on_target_pressed() -> void:
@@ -1422,6 +1796,8 @@ func _update_auto_approach(delta: float) -> void:
 		_apply_player_move(Vector2.ZERO, delta)
 		if target.is_portal:
 			_travel_through_portal(target)
+		elif target.is_rival:
+			_attack_rival(target)
 		else:
 			_attack_monster(target)
 		return
@@ -1510,6 +1886,9 @@ func _set_auto_hunt(enabled: bool) -> void:
 	_auto_hunt_enabled = enabled
 	_auto_hunt_exclude = null
 	if enabled:
+		# 자동사냥은 몬스터만 타겟한다 — 라이벌 모험가를 대상으로 잡혀 있었다면 즉시 해제.
+		if _target_actor != null and not (_target_actor.is_monster and _target_actor.monster_is_alive()):
+			_clear_target()
 		var character: Dictionary = GameSession.active_character()
 		var max_hp: int = int(character.get("max_hp", 100))
 		var hp: int = int(character.get("hp", max_hp))
@@ -1614,6 +1993,11 @@ func _refresh_badge_extra() -> void:
 func _refresh_hud() -> void:
 	super._refresh_hud()
 	_refresh_auto_hunt_button()
+
+
+## 사냥터는 캐릭터 배지가 EXP 줄만큼 높아서(실측 190px) PK 페널티 배지를 그 아래에 붙인다.
+func _pk_status_badge_top() -> float:
+	return 206.0
 
 
 func _build_action_pad() -> void:

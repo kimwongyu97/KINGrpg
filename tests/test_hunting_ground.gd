@@ -262,6 +262,23 @@ func _hits_to_kill(hunting: Node, species_id: String, class_id: String) -> int:
 	return int(ceil(float(int(species["max_hp"])) / float(dmg)))
 
 
+## PK 공격 1회가 낼 기대 피해 — _attack_rival 과 같은 순서(크리티컬 roll → ±15% raw)로 _rival_rng 를 재현한다.
+func _expected_pk_damage(gs: Node, hunting: Node, rival: Node, seed_value: int) -> Dictionary:
+	var character: Dictionary = gs.active_character()
+	var class_id: String = str(character.get("class", "warrior"))
+	var power: float = gs.character_attack_power(character) * hunting.class_damage_scale(class_id)
+	var stats: Dictionary = character.get("stats", {})
+	var luk: int = int(stats.get("luk", 7))
+	var crit_chance: float = clampf(0.05 + float(luk) * 0.004, 0.0, 0.4)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var is_crit: bool = rng.randf() < crit_chance
+	var raw: float = power * rng.randf_range(0.85, 1.15)
+	if is_crit:
+		raw *= 2.0
+	return {"damage": gs.calculate_pk_damage(raw, rival.rival_defense), "raw": raw, "crit": is_crit}
+
+
 func _alpha_mask_64(sprite_path: String) -> Dictionary:
 	var tex = load(sprite_path)
 	if tex == null:
@@ -2150,6 +2167,441 @@ func _run() -> void:
 	check(is_equal_approx(float(reloaded_ch.get("max_hp_exact", -1.0)), saved_exact_hp) and is_equal_approx(float(reloaded_ch.get("hp_bonus_from_levels", -1.0)), saved_hp_bonus), "Reloaded character keeps fractional HP exact %.1f / bonus %.1f" % [float(reloaded_ch.get("max_hp_exact", 0.0)), float(reloaded_ch.get("hp_bonus_from_levels", 0.0))])
 	check(int(reloaded_ch.get("max_mana", 0)) == saved_max_mana and int(reloaded_ch.get("mana", 0)) == saved_max_mana, "Reloaded character keeps max MP %d and full MP" % int(reloaded_ch.get("max_mana", 0)))
 	check(is_equal_approx(float(reloaded_ch.get("max_mana_exact", -1.0)), saved_exact_mp) and is_equal_approx(float(reloaded_ch.get("mp_bonus_from_levels", -1.0)), saved_mp_bonus), "Reloaded character keeps fractional MP exact %.1f / bonus %.1f" % [float(reloaded_ch.get("max_mana_exact", 0.0)), float(reloaded_ch.get("mp_bonus_from_levels", 0.0))])
+
+	# =====================================================================
+	# 17) 사냥터 PK — 라이벌 모험가 · PK 피해 10% · 빨강/갈색 닉네임 페널티
+	#     · 마을 안전 지대 · 자동사냥은 몬스터만 · 반격 · 만료 · 세이브
+	# =====================================================================
+	gs.set_pk_now_override(-1.0)
+	gs.set_active_slot(0)
+	var pk_ch: Dictionary = gs.active_character()
+	pk_ch["level"] = 1
+	pk_ch["exp"] = 0
+	pk_ch["stats"] = {"str": 12, "vit": 12, "int": 7, "dex": 7, "mp": 7, "luk": 7}
+	pk_ch["max_hp"] = 500
+	pk_ch["hp"] = 500
+	pk_ch["max_hp_exact"] = 500.0
+	pk_ch["pk_status"] = "normal"
+	pk_ch["pk_penalty_until"] = 0
+
+	# 17-a) PK 피해 공식 — 원시 공격력의 10% (몬스터 방어력 제외 · 최소 1)
+	check(gs.PK_DAMAGE_RATIO == 0.10, "PK damage ratio constant is 10%% (%.2f)" % gs.PK_DAMAGE_RATIO)
+	check(gs.calculate_pk_damage(10.0) == 1, "PK damage: raw 10 → 1")
+	check(gs.calculate_pk_damage(20.0) == 2, "PK damage: raw 20 → 2")
+	check(gs.calculate_pk_damage(50.0) == 5, "PK damage: raw 50 → 5")
+	check(gs.calculate_pk_damage(100.0) == 10, "PK damage: raw 100 → 10")
+	check(gs.calculate_pk_damage(5.0) == 1 and gs.calculate_pk_damage(0.0) == 1 and gs.calculate_pk_damage(-8.0) == 1, "PK damage is never below 1 (raw 5 / 0 / -8 → 1)")
+	check(gs.calculate_pk_damage(14.0) == 1 and gs.calculate_pk_damage(15.0) == 2, "PK damage rounds to nearest (14 → 1, 15 → 2)")
+	check(gs.calculate_pk_damage(50.0, 10.0) == 4 and gs.calculate_pk_damage(50.0, 999.0) == 1, "PK defense is reduced on the same 10%% scale and never zeroes the hit (raw 50 · def 10 → 4)")
+	check(gs.active_pk_status() == "normal" and is_equal_approx(gs.hunting_exp_multiplier(), 1.0) and gs.pk_penalty_percent() == 0 and gs.pk_status_text() == "", "PK starts normal: ×1.0 monster EXP · no penalty HUD text")
+
+	# 17-b) 마을은 안전 지대 — 사냥터에만 라이벌 모험가가 산다
+	if current_scene != null:
+		current_scene.queue_free()
+		current_scene = null
+		await _wait(2)
+	var safe_town: Node = load("res://scenes/Town.tscn").instantiate()
+	root.add_child(safe_town)
+	current_scene = safe_town
+	await _wait(4)
+	safe_town.set_process(false)
+	var safe_town_enemies: int = 0
+	for town_actor in safe_town.all_town_actors():
+		if town_actor.is_rival or town_actor.is_enemy or town_actor.is_monster:
+			safe_town_enemies += 1
+	check(safe_town_enemies == 0, "Town is a safe zone — no rival/monster PK actors spawn in the plaza (%d)" % safe_town_enemies)
+	check(safe_town.talk_button() != null and not safe_town.has_method("_attack_rival"), "Town has no PK attack action — only talk/trade")
+	safe_town.queue_free()
+	current_scene = null
+	await _wait(2)
+
+	var pk: Node = await _open_hunting_fresh(gs, 1)
+	pk.set_process(false)
+	var rivals: Array = pk.rival_actors()
+	check(rivals.size() == 3, "Hunting zone 1 spawns 3 rival adventurers (2–3 per zone) (got %d)" % rivals.size())
+	var rivals_ok: bool = true
+	var rival_names: Array = []
+	for r in rivals:
+		var rival = r
+		rival_names.append(rival.actor_name)
+		if not (rival.is_rival and rival.is_enemy and not rival.is_monster and not rival.is_player and rival.rival_is_alive()):
+			rivals_ok = false
+		if not (rival.rival_level == 5 and rival.rival_max_hp == pk.rival_max_hp_for(5) and rival.rival_hp == rival.rival_max_hp and rival.rival_raw_atk == pk.rival_raw_atk_for(5)):
+			rivals_ok = false
+		if not (rival.base_sprite_name().begins_with("base_") and rival.hair_texture() != null and rival.nameplate_text() == rival.actor_name and rival.roleplate_text().contains("Lv.5")):
+			rivals_ok = false
+		if not pk.is_walkable(rival.position):
+			rivals_ok = false
+	check(rivals_ok, "Rivals render with TownActor character sprites · Lv.5 nameplate · HP · walkable spawn")
+	check(rival_names == ["검성민수", "궁수하린", "법사도니"], "Rival roster is 검성민수 · 궁수하린 · 법사도니 (%s)" % str(rival_names))
+	check(rivals[0].default_target_ring_color() == Color(1.0, 0.45, 0.16, 1.0) and rivals[0].target_ring_accent_color() == Color(1.0, 0.8, 0.42, 1.0), "Rival target ring uses the orange-red PK color")
+	check(pk.rival_max_hp_for(5) == 70 and pk.rival_raw_atk_for(5) == 60 and pk.rival_level_for_zone(1) == 5 and pk.rival_level_for_zone(9) == 26, "Rival stats scale by zone: Lv.5 HP 70 · raw ATK 60, zone 9 → Lv.26")
+	var zone_rivals_ok: bool = true
+	for z in [2, 4, 7]:
+		var hz: Node = await _open_hunting_fresh(gs, z)
+		hz.set_process(false)
+		var zr: Array = hz.rival_actors()
+		if zr.size() < 2 or zr.size() > 3 or zr[0].rival_level != hz.rival_level_for_zone(z) or not hz.is_walkable(zr[0].position):
+			zone_rivals_ok = false
+	check(zone_rivals_ok, "Zones 2 · 4 · 7 also spawn 2–3 rivals at that zone's level")
+	pk = await _open_hunting_fresh(gs, 1)
+	pk.set_process(false)
+	rivals = pk.rival_actors()
+
+	# 17-c) 라이벌 터치 선택(주황빛 PK 링) → 재터치 수동 공격 — PK 피해 10% · 직업 공격 모션/쿨다운
+	var r0 = rivals[0]
+	_freeze_monsters(pk, [])
+	for r in rivals:
+		r.rival_move_dir = Vector2.ZERO
+		r.rival_move_timer = 999.0
+	_place_player(pk, _L(150, 420))
+	r0.position = pk._find_nearest_walkable((pk.player_actor().position + Vector2(96.0, 0.0)).round())
+	r0.rival_home = r0.position
+	r0.rival_hp = r0.rival_max_hp
+	r0.rival_aggro = 0.0
+	pk.clear_target()
+	pk._player_attack_cd = 0.0
+	await _wait(3)
+	await _tap(_actor_screen_pos(r0))
+	check(pk.target_actor() == r0 and r0.is_targeted, "Tapping a rival adventurer selects it as the PK target")
+	check(r0.target_ring_color == Color(1.0, 0.45, 0.16, 1.0), "Selected rival shows the orange-red PK target ring (%s)" % str(r0.target_ring_color))
+	check(r0.rival_hp == r0.rival_max_hp, "First tap only selects the rival — no damage yet")
+	pk._player_attack_cd = 0.0
+	pk._rival_rng.seed = 77001
+	var exp_hit: Dictionary = _expected_pk_damage(gs, pk, r0, 77001)
+	await _tap(_actor_screen_pos(r0))
+	check(r0.rival_hp == r0.rival_max_hp - int(exp_hit["damage"]), "Second tap attacks the rival with PK damage = 10%% of raw (raw %.1f → %d, crit=%s)" % [float(exp_hit["raw"]), int(exp_hit["damage"]), str(exp_hit["crit"])])
+	check(pk.player_actor().is_attack_motion_active() and pk.player_actor().attack_motion_style() == "melee", "PK attack plays the melee sword-swing motion")
+	check(is_equal_approx(pk._player_attack_cd, 1.2), "PK attack uses the warrior 1.2s cooldown (%.2f)" % pk._player_attack_cd)
+	check(r0.rival_aggro > 0.0, "Attacked rival gains aggro so it can retaliate")
+	check(pk.chat_history()[pk.chat_history().size() - 1].contains("[PK]") and pk.chat_history()[pk.chat_history().size() - 1].contains("피해"), "PK hit is logged in the combat log (%s)" % pk.chat_history()[pk.chat_history().size() - 1])
+	pk._player_attack_cd = 0.0
+	r0.rival_hp = r0.rival_max_hp
+	pk._set_target(r0)
+	pk._on_attack_pressed()
+	check(r0.rival_hp < r0.rival_max_hp and pk.player_actor().is_attack_motion_active(), "Manual ⚔️ 공격 button attacks the targeted rival")
+
+	# 17-d) 🤖 자동사냥은 몬스터만 — 라이벌이 더 가까워도 절대 PK 하지 않는다
+	pk._player_attack_cd = 0.0
+	r0.rival_hp = r0.rival_max_hp
+	r0.rival_aggro = 0.0
+	var auto_mob = pk.monster_actors()[0]
+	_freeze_monsters(pk, [auto_mob])
+	auto_mob.monster_state = "alive"
+	auto_mob.monster_max_hp = 500
+	auto_mob.monster_hp = 500
+	auto_mob.monster_aggro = 0.0
+	_place_player(pk, _L(150, 420))
+	auto_mob.position = pk._find_nearest_walkable((pk.player_actor().position + Vector2(300.0, 0.0)).round())
+	r0.position = pk._find_nearest_walkable((pk.player_actor().position + Vector2(70.0, 0.0)).round())
+	check(pk.is_walkable(auto_mob.position) and pk.is_walkable(r0.position), "Auto-hunt test spots are walkable (monster %.0fpx · rival %.0fpx)" % [pk.player_actor().position.distance_to(auto_mob.position), pk.player_actor().position.distance_to(r0.position)])
+	pk._set_target(r0)
+	pk._set_auto_hunt(true)
+	check(pk.is_auto_hunting() and pk.target_actor() != r0, "Turning on auto-hunt clears a manually targeted rival")
+	var r0_hp_auto: int = r0.rival_hp
+	for i in range(40):
+		_step(pk, 0.05, 1)
+	check(pk.target_actor() != null and pk.target_actor().is_monster, "Auto-hunt targets a monster only (target=%s)" % (pk.target_actor().actor_name if pk.target_actor() != null else "<null>"))
+	check(r0.rival_hp == r0_hp_auto, "Auto-hunt never damages the rival standing right next to the player (%d → %d)" % [r0_hp_auto, r0.rival_hp])
+	check(auto_mob.monster_hp < 500, "Auto-hunt approaches and damages the further monster instead (hp %d)" % auto_mob.monster_hp)
+	pk._set_auto_hunt(false)
+	pk.clear_target()
+
+	# 17-e) 라이벌 반격 — 피격 당하면 추격해 PK 피해(10%)로 때린다 · 어그로 해제 · 리스폰
+	pk._player_attack_cd = 0.0
+	pk_ch["hp"] = 500
+	r0.rival_hp = r0.rival_max_hp
+	r0.rival_aggro = 0.0
+	r0.rival_attack_cd = 0.0
+	r0.rival_move_timer = 999.0
+	r0.rival_move_dir = Vector2.ZERO
+	_place_player(pk, _L(150, 420))
+	r0.position = pk._find_nearest_walkable((pk.player_actor().position + Vector2(64.0, 0.0)).round())
+	pk.clear_target()
+	pk._rival_rng.seed = 9001
+	check(pk._attack_rival(r0) and r0.rival_aggro > 0.0, "Attacking a rival aggros it")
+	pk._rival_rng.seed = 9002
+	var retal_rng := RandomNumberGenerator.new()
+	retal_rng.seed = 9002
+	var retal_raw: float = float(r0.rival_raw_atk) * retal_rng.randf_range(0.85, 1.15)
+	var retal_dmg_expected: int = gs.calculate_pk_damage(retal_raw, gs.character_defense(gs.active_character()))
+	var pk_hp_before_retal: int = int(pk_ch["hp"])
+	_step(pk, 0.05, 1)
+	check(int(pk_ch["hp"]) == pk_hp_before_retal - retal_dmg_expected, "An aggroed rival retaliates with PK damage (10%% of raw %d → %d)" % [r0.rival_raw_atk, retal_dmg_expected])
+	check(r0.is_attack_motion_active(), "Rival plays a character attack motion when retaliating")
+	check(pk.chat_history()[pk.chat_history().size() - 1].contains("반격"), "Rival retaliation is logged (%s)" % pk.chat_history()[pk.chat_history().size() - 1])
+	r0.rival_aggro = 0.0
+	var pk_hp_after_retal: int = int(pk_ch["hp"])
+	for i in range(40):
+		_step(pk, 0.05, 1)
+	check(int(pk_ch["hp"]) == pk_hp_after_retal, "A rival with no aggro does not attack the player")
+	r0.rival_state = "dead"
+	r0.rival_hp = 0
+	r0.rival_respawn_timer = 0.05
+	r0.rival_aggro = 0.0
+	_step(pk, 0.1, 1)
+	check(r0.rival_is_alive() and r0.rival_hp == r0.rival_max_hp and r0.position.distance_to(r0.rival_home) < 1.0, "Dead rival respawns at its home after the timer (%d s)" % int(pk.RIVAL_RESPAWN_TIME))
+
+	# 17-f) PK 킬 → 빨간 닉네임 1시간 · 몬스터 사냥 EXP -30% · HUD 🔴 카오
+	pk.clear_target()
+	r0.rival_hp = 1
+	r0.rival_aggro = 0.0
+	r0.rival_move_timer = 999.0
+	r0.rival_move_dir = Vector2.ZERO
+	pk._player_attack_cd = 0.0
+	_place_player(pk, _L(150, 420))
+	r0.position = pk._find_nearest_walkable((pk.player_actor().position + Vector2(96.0, 0.0)).round())
+	pk._rival_rng.seed = 4242
+	var pk_kill_now: int = 1770000000
+	gs.set_pk_now_override(float(pk_kill_now))
+	check(pk._attack_rival(r0), "Warrior lands the killing blow on the rival")
+	check(r0.rival_state == "dead" and not r0.rival_is_alive() and not r0.is_targetable(), "Rival dies at 0 HP and leaves the target pool")
+	check(r0.rival_respawn_timer > 0.0 and is_equal_approx(r0.rival_respawn_timer, pk.RIVAL_RESPAWN_TIME), "Dead rival waits %d s to respawn" % int(pk.RIVAL_RESPAWN_TIME))
+	check(gs.active_pk_status() == "red", "PK kill sets the nickname status to red")
+	check(gs.active_pk_penalty_until() == pk_kill_now + 3600, "Red penalty lasts 1 hour (3600 s) from the kill (until %d)" % gs.active_pk_penalty_until())
+	check(is_equal_approx(gs.hunting_exp_multiplier(), 0.70) and gs.pk_penalty_percent() == 30, "Red nickname reduces monster EXP by 30%% (×0.70)")
+	check(pk.player_actor().pk_status == "red" and pk.player_actor().nameplate_title_color() == Color(1.0, 0.24, 0.24, 1.0), "Player nameplate turns bright red (1.0, 0.24, 0.24)")
+	check(pk.chat_history()[pk.chat_history().size() - 1].contains("[PK]") and pk.chat_history()[pk.chat_history().size() - 1].contains("빨간색"), "PK kill is logged with the red-nickname notice (%s)" % pk.chat_history()[pk.chat_history().size() - 1])
+	var pk_badge: PanelContainer = _find(pk, "PkStatusBadge") as PanelContainer
+	var pk_label: Label = _find(pk, "PkStatusLabel") as Label
+	check(pk_badge != null and pk_label != null and pk_badge.visible, "Hunting HUD shows the PK penalty badge")
+	check(pk_label.text == "🔴 카오 -30% EXP (60:00)", "HUD badge reads 🔴 카오 -30% EXP (60:00) (%s)" % pk_label.text)
+	var pk_badge_rect: Rect2 = pk_badge.get_global_rect()
+	var pk_char_badge_rect: Rect2 = (_find(pk, "CharacterBadge") as Control).get_global_rect()
+	check(pk_badge_rect.position.y >= pk_char_badge_rect.end.y - 1.0 and pk_badge_rect.end.x <= 720.5 and pk_badge_rect.end.y <= 250.0, "PK badge sits right under the hunting character badge in the viewport (%s vs %s)" % [str(pk_badge_rect), str(pk_char_badge_rect)])
+	gs.set_pk_now_override(float(pk_kill_now) + 18.0)
+	pk._refresh_pk_status_ui()
+	check(pk_label.text == "🔴 카오 -30% EXP (59:42)", "HUD countdown ticks down with remaining time (%s)" % pk_label.text)
+	gs.set_pk_now_override(float(pk_kill_now))
+
+	# 17-g) 빨간 닉네임 몬스터 처치 EXP — 22 → 15 (×0.70, 반올림) · 로그에 PK 페널티 -30%
+	pk._player_attack_cd = 0.0
+	auto_mob.monster_state = "alive"
+	auto_mob.monster_hp = 1
+	auto_mob.monster_aggro = 0.0
+	auto_mob.position = pk._find_nearest_walkable((pk.player_actor().position + Vector2(80.0, 0.0)).round())
+	pk._rng.seed = 31337
+	var red_exp_before: int = _total_exp(gs, pk_ch)
+	pk._attack_monster(auto_mob)
+	check(auto_mob.monster_state == "dying", "Red-status warrior kills the slime")
+	check(_total_exp(gs, pk_ch) - red_exp_before == 15, "Red nickname slime kill grants 15 EXP instead of 22 (22 × 0.70 = 15.4 → 15, got %d)" % (_total_exp(gs, pk_ch) - red_exp_before))
+	var red_kill_chat: String = str(pk.chat_history()[pk.chat_history().size() - 1])
+	check(red_kill_chat.contains("+15 EXP (PK 페널티 -30%)"), "Combat log shows +15 EXP (PK 페널티 -30%%) (%s)" % red_kill_chat)
+
+	# 17-h) 빨간 닉네임 상태로 몬스터에게 사망 → 갈색 닉네임 · 사망 시점부터 1시간 · EXP -50%
+	var red_death_time: int = pk_kill_now + 1800
+	gs.set_pk_now_override(float(red_death_time))
+	check(gs.pk_penalty_remaining() == 1800, "30 minutes into the red penalty 1800 s remain (%d)" % gs.pk_penalty_remaining())
+	pk_ch["hp"] = 10
+	pk._player_dead = false
+	pk._death_timer = 0.0
+	pk._apply_damage_to_player(50, pk.player_actor().position + Vector2(40.0, 0.0))
+	check(pk.is_player_dead(), "Player goes down at 0 HP")
+	check(gs.active_pk_status() == "brown", "Dying while red (monster death) turns the nickname brown")
+	check(gs.active_pk_penalty_until() == red_death_time + 3600, "Brown penalty runs 1 hour from the moment of death (%d), not from the PK kill" % gs.active_pk_penalty_until())
+	check(is_equal_approx(gs.hunting_exp_multiplier(), 0.50) and gs.pk_penalty_percent() == 50, "Brown nickname reduces monster EXP by 50%% (×0.50)")
+	check(pk.player_actor().pk_status == "brown" and pk.player_actor().nameplate_title_color() == Color(0.65, 0.42, 0.22, 1.0), "Player nameplate turns brown (0.65, 0.42, 0.22)")
+	pk._refresh_hud()
+	check(pk_badge.visible and pk_label.text == "🟤 사망 -50% EXP (60:00)", "HUD badge switches to 🟤 사망 -50%% EXP (60:00) (%s)" % pk_label.text)
+	check(pk.chat_history()[pk.chat_history().size() - 1].contains("갈색 닉네임") or pk.chat_history()[pk.chat_history().size() - 2].contains("갈색 닉네임"), "Combat log announces the brown-nickname penalty")
+
+	# 17-i) 갈색 닉네임 몬스터 처치 EXP — 22 → 11 (×0.50, 반올림) · 로그 PK 페널티 -50%
+	var pk2: Node = await _open_hunting_fresh(gs, 1)
+	pk2.set_process(false)
+	check(gs.active_pk_status() == "brown" and is_equal_approx(gs.hunting_exp_multiplier(), 0.50), "Brown penalty persists into a fresh hunting scene")
+	var pk2_ch: Dictionary = gs.active_character()
+	pk2_ch["hp"] = 500
+	pk2_ch["max_hp"] = 500
+	var brown_mob = pk2.monster_actors()[0]
+	_freeze_monsters(pk2, [brown_mob])
+	brown_mob.monster_max_hp = 500
+	brown_mob.monster_hp = 1
+	brown_mob.monster_aggro = 0.0
+	for r in pk2.rival_actors():
+		r.rival_move_dir = Vector2.ZERO
+		r.rival_move_timer = 999.0
+		r.rival_aggro = 0.0
+	_place_player(pk2, _L(150, 420))
+	brown_mob.position = pk2._find_nearest_walkable((pk2.player_actor().position + Vector2(80.0, 0.0)).round())
+	pk2._player_attack_cd = 0.0
+	pk2._rng.seed = 20261224
+	var brown_exp_before: int = _total_exp(gs, pk2_ch)
+	pk2._attack_monster(brown_mob)
+	check(brown_mob.monster_state == "dying" and _total_exp(gs, pk2_ch) - brown_exp_before == 11, "Brown nickname slime kill grants 11 EXP instead of 22 (22 × 0.50 = 11, got %d)" % (_total_exp(gs, pk2_ch) - brown_exp_before))
+	var brown_kill_chat: String = str(pk2.chat_history()[pk2.chat_history().size() - 1])
+	check(brown_kill_chat.contains("+11 EXP (PK 페널티 -50%)"), "Combat log shows +11 EXP (PK 페널티 -50%%) (%s)" % brown_kill_chat)
+	var pk2_badge: PanelContainer = _find(pk2, "PkStatusBadge") as PanelContainer
+	var pk2_label: Label = _find(pk2, "PkStatusLabel") as Label
+	pk2._refresh_pk_status_ui()
+	check(pk2_badge.visible and pk2_label.text.begins_with("🟤 사망 -50% EXP ("), "Fresh hunting HUD restores the brown penalty badge (%s)" % pk2_label.text)
+	check(pk2.player_actor().nameplate_title_color() == Color(0.65, 0.42, 0.22, 1.0), "Player nameplate is brown in the fresh hunting scene")
+
+	# 17-j) 빨간 닉네임 상태로 다른 모험가(PK)에게 사망 → 갈색 닉네임 · 사망 시점부터 1시간
+	pk2_ch["pk_status"] = "red"
+	pk2_ch["pk_penalty_until"] = red_death_time + 3600 + 100
+	pk2_ch["hp"] = 1
+	var pk2_rival = pk2.rival_actors()[0]
+	pk2_rival.rival_move_dir = Vector2.ZERO
+	pk2_rival.rival_move_timer = 999.0
+	pk2_rival.rival_aggro = pk2.RIVAL_AGGRO_DURATION
+	pk2_rival.rival_attack_cd = 0.0
+	pk2_rival.position = pk2._find_nearest_walkable((pk2.player_actor().position + Vector2(70.0, 0.0)).round())
+	gs.set_pk_now_override(float(red_death_time + 500))
+	check(gs.active_pk_status() == "red", "Manually re-armed red status is still active before the rival strike")
+	pk2._player_dead = false
+	pk2._death_timer = 0.0
+	_step(pk2, 0.05, 1)
+	check(pk2.is_player_dead(), "Rival's retaliation kills the 1 HP player")
+	check(gs.active_pk_status() == "brown", "Dying to a rival (PK death) while red turns the nickname brown")
+	check(gs.active_pk_penalty_until() == red_death_time + 500 + 3600, "Brown penalty runs 1 hour from the PK death moment (%d)" % gs.active_pk_penalty_until())
+	check(pk2.player_actor().nameplate_title_color() == Color(0.65, 0.42, 0.22, 1.0), "Nameplate is brown after dying to a rival")
+
+	# 17-k) 페널티 만료 — 3600초가 지나면 자동으로 normal 복귀 (×1.0 EXP · 닉네임 아이보리 · 배지 숨김)
+	var brown_until: int = gs.active_pk_penalty_until()
+	gs.set_pk_now_override(float(brown_until) - 1.0)
+	pk2._player_dead = false
+	pk2._death_timer = 0.0
+	check(gs.active_pk_status() == "brown" and is_equal_approx(gs.hunting_exp_multiplier(), 0.50) and gs.pk_penalty_remaining() == 1, "1 second before expiry the brown penalty is still active (remaining %d)" % gs.pk_penalty_remaining())
+	pk2._refresh_hud()
+	check(pk2_label.text == "🟤 사망 -50% EXP (00:01)", "Countdown shows (00:01) in the last second (%s)" % pk2_label.text)
+	gs.set_pk_now_override(float(brown_until))
+	check(gs.active_pk_status() == "normal", "At pk_penalty_until the status reverts to normal automatically")
+	check(is_equal_approx(gs.hunting_exp_multiplier(), 1.0) and gs.pk_penalty_percent() == 0 and gs.pk_penalty_remaining() == 0 and gs.pk_status_text() == "", "Expired penalty restores ×1.0 EXP and clears the HUD text")
+	check(str(pk2_ch.get("pk_status", "")) == "normal" and int(pk2_ch.get("pk_penalty_until", -1)) == 0, "Expiry resets pk_status / pk_penalty_until in the character save")
+	pk2._refresh_hud()
+	check(not pk2_badge.visible and pk2_label.text == "" and pk2.player_actor().nameplate_title_color() == Color(0.98, 1.0, 0.86, 1.0), "HUD badge disappears and the nameplate returns to ivory")
+	var full_mob = pk2.monster_actors()[1]
+	full_mob.monster_state = "alive"
+	full_mob.monster_hp = 1
+	full_mob.monster_aggro = 0.0
+	full_mob.position = pk2._find_nearest_walkable((pk2.player_actor().position + Vector2(80.0, 0.0)).round())
+	pk2._player_dead = false
+	pk2._player_attack_cd = 0.0
+	pk2._rng.seed = 555
+	var full_exp_before: int = _total_exp(gs, pk2_ch)
+	pk2._attack_monster(full_mob)
+	check(full_mob.monster_state == "dying" and _total_exp(gs, pk2_ch) - full_exp_before == 22, "After expiry a slime kill grants the full 22 EXP (%d)" % (_total_exp(gs, pk2_ch) - full_exp_before))
+	var full_chat: String = str(pk2.chat_history()[pk2.chat_history().size() - 1])
+	check(full_chat.contains("+22 EXP") and not full_chat.contains("PK 페널티"), "No PK penalty text after expiry (%s)" % full_chat)
+
+	# 17-l) normal 상태 사망 → 페널티 없음 · 갈색 재사망 → 남은 타이머 유지 · GameSession._process 자동 만료
+	pk2_ch["hp"] = 10
+	pk2._player_dead = false
+	pk2._apply_damage_to_player(50, pk2.player_actor().position + Vector2(30.0, 0.0))
+	check(pk2.is_player_dead() and gs.active_pk_status() == "normal" and is_equal_approx(gs.hunting_exp_multiplier(), 1.0), "Dying while normal grants no PK penalty")
+	pk2._player_dead = false
+	pk2._death_timer = 0.0
+	gs.set_pk_now_override(1770000000.0)
+	gs.on_pk_kill()
+	gs.set_pk_now_override(1770000100.0)
+	gs.on_player_death()
+	var brown_keep_until: int = gs.active_pk_penalty_until()
+	check(gs.active_pk_status() == "brown" and brown_keep_until == 1770000100 + 3600, "Red → brown sets the timer from the death moment")
+	gs.set_pk_now_override(1770000500.0)
+	var brown_again: Dictionary = gs.on_player_death()
+	check(str(brown_again.get("status", "")) == "brown" and not bool(brown_again.get("changed", true)) and gs.active_pk_penalty_until() == brown_keep_until, "Dying again while brown keeps the remaining timer unchanged (%d)" % gs.active_pk_penalty_until())
+	gs.set_pk_now_override(float(brown_keep_until) + 0.5)
+	gs._process(0.016)
+	check(gs.active_pk_status() == "normal" and str(pk2_ch.get("pk_status", "")) == "normal", "GameSession._process expires the penalty automatically once the hour has passed")
+
+	# 17-m) 클라우드 저장 JSON 왕복 — pk_status · pk_penalty_until 보존
+	pk2_ch["pk_status"] = "brown"
+	pk2_ch["pk_penalty_until"] = 1770003600
+	var pk_save_json = JSON.parse_string(JSON.stringify(gs.export_save_data()))
+	check(typeof(pk_save_json) == TYPE_DICTIONARY and gs.import_save_data(pk_save_json), "Save data with PK penalty survives export → JSON → import")
+	gs.set_active_slot(0)
+	var pk_reloaded: Dictionary = gs.active_character()
+	check(str(pk_reloaded.get("pk_status", "")) == "brown", "Reloaded character keeps pk_status=brown")
+	check(int(pk_reloaded.get("pk_penalty_until", 0)) == 1770003600 and typeof(pk_reloaded.get("pk_penalty_until")) == TYPE_INT, "Reloaded pk_penalty_until is an int 1770003600 (JSON float normalized)")
+	gs.set_pk_now_override(1770000000.0)
+	check(gs.active_pk_status() == "brown" and gs.pk_penalty_remaining() == 3600 and is_equal_approx(gs.hunting_exp_multiplier(), 0.50), "Reloaded brown penalty still applies ×0.50 EXP with 3600 s remaining")
+	var pk_corrupt = pk_save_json.duplicate(true)
+	pk_corrupt["slots"][0]["pk_status"] = "purple"
+	pk_corrupt["slots"][0]["pk_penalty_until"] = -99
+	check(gs.import_save_data(pk_corrupt), "Corrupt pk_status save imports safely")
+	gs.set_active_slot(0)
+	check(gs.active_pk_status() == "normal" and int(gs.active_character().get("pk_penalty_until", -1)) == 0, "Unknown pk_status falls back to normal and negative timers clamp to 0")
+	gs.set_pk_now_override(-1.0)
+
+	# 17-n) 직업별 PK — 궁수 활(1.7s) · 법사 매직미사일(2.2s): 360px 원거리 · 명중 시 피해 · 사거리 밖 자동 접근
+	gs.set_pk_now_override(-1.0)
+	check(gs.set_active_slot(1) and str(gs.active_character().get("class", "")) == "ranger", "Slot 1 ranger is active for the ranged PK checks")
+	gs.active_character()["hp"] = 300
+	gs.active_character()["max_hp"] = 300
+	var rk: Node = await _open_hunting_fresh(gs, 1)
+	rk.set_process(false)
+	_freeze_monsters(rk, [])
+	var rv = rk.rival_actors()[0]
+	for r in rk.rival_actors():
+		r.rival_move_dir = Vector2.ZERO
+		r.rival_move_timer = 999.0
+		r.rival_aggro = 0.0
+	_place_player(rk, _L(150, 420))
+	rv.position = rk._find_nearest_walkable((rk.player_actor().position + Vector2(300.0, 0.0)).round())
+	check(rk.is_walkable(rv.position) and rk.player_actor().position.distance_to(rv.position) <= 360.0, "Rival PK target is walkable inside 360px (%.0fpx)" % rk.player_actor().position.distance_to(rv.position))
+	rk.clear_target()
+	rk._player_attack_cd = 0.0
+	rk.fx_layer().clear_all()
+	rk._rival_rng.seed = 555
+	var ranger_hit: Dictionary = _expected_pk_damage(gs, rk, rv, 555)
+	check(rk._attack_rival(rv), "Ranger can PK a rival from 300px without walking into melee")
+	check(rk.fx_layer().projectile_count() == 1 and rk.fx_layer().projectile_kinds().has("arrow"), "Ranger PK launches a visible arrow projectile")
+	check(rk.player_actor().is_attack_motion_active() and rk.player_actor().attack_motion_style() == "bow", "Ranger PK plays the bow-draw/fire motion")
+	check(is_equal_approx(rk._player_attack_cd, 1.7), "Ranger PK uses the 1.7s attack interval (%.2f)" % rk._player_attack_cd)
+	check(rv.rival_hp == rv.rival_max_hp, "Arrow PK damage is applied on impact, not at launch")
+	check(not rk._attack_rival(rv), "Ranger PK attack is rejected while on cooldown")
+	for i in range(12):
+		rk.fx_layer()._process(0.05)
+		if rv.rival_hp < rv.rival_max_hp:
+			break
+	check(rv.rival_hp == rv.rival_max_hp - int(ranger_hit["damage"]), "Arrow PK hits the rival for 10%% PK damage (raw %.1f → %d, hp %d/%d)" % [float(ranger_hit["raw"]), int(ranger_hit["damage"]), rv.rival_hp, rv.rival_max_hp])
+	check(rk.fx_layer().projectile_count() == 0 and rk.fx_layer().burst_count() > 0, "Arrow PK impact consumes the projectile and spawns a burst")
+	rv.position = rk._find_nearest_walkable((rk.player_actor().position + Vector2(480.0, 0.0)).round())
+	check(rk.player_actor().position.distance_to(rv.position) > 368.0, "Rival moved beyond 360px ranged range (%.0fpx)" % rk.player_actor().position.distance_to(rv.position))
+	rk.clear_target()
+	rk._player_attack_cd = 0.0
+	check(not rk._attack_rival(rv), "Ranger cannot PK beyond 360px range")
+	rv.rival_hp = rv.rival_max_hp
+	rv.rival_aggro = 0.0
+	rk._press_attack_on_rival(rv)
+	check(rk.is_auto_approaching() and rk.target_actor() == rv, "Attacking an out-of-range rival starts auto-approach")
+	for i in range(60):
+		_step(rk, 0.05, 1)
+		if rv.rival_hp < rv.rival_max_hp:
+			break
+	check(rv.rival_hp < rv.rival_max_hp, "After auto-approaching into 360px the ranger PKs the rival from range (hp %d/%d)" % [rv.rival_hp, rv.rival_max_hp])
+
+	check(gs.set_active_slot(2) and str(gs.active_character().get("class", "")) == "mage", "Slot 2 mage is active for the magic PK checks")
+	gs.active_character()["hp"] = 300
+	gs.active_character()["max_hp"] = 300
+	var mk: Node = await _open_hunting_fresh(gs, 1)
+	mk.set_process(false)
+	_freeze_monsters(mk, [])
+	var mv = mk.rival_actors()[0]
+	for r in mk.rival_actors():
+		r.rival_move_dir = Vector2.ZERO
+		r.rival_move_timer = 999.0
+		r.rival_aggro = 0.0
+	_place_player(mk, _L(150, 420))
+	mv.position = mk._find_nearest_walkable((mk.player_actor().position + Vector2(300.0, 0.0)).round())
+	mk.clear_target()
+	mk._player_attack_cd = 0.0
+	mk.fx_layer().clear_all()
+	mk._rival_rng.seed = 777
+	var mage_hit: Dictionary = _expected_pk_damage(gs, mk, mv, 777)
+	check(mk._attack_rival(mv), "Mage can PK a rival from 300px with a magic missile")
+	check(mk.fx_layer().projectile_count() == 1 and mk.fx_layer().projectile_kinds().has("magic_missile"), "Mage PK launches a visible magic missile")
+	check(mk.player_actor().is_attack_motion_active() and mk.player_actor().attack_motion_style() == "magic", "Mage PK plays the staff-cast motion")
+	check(is_equal_approx(mk._player_attack_cd, 2.2), "Mage PK uses the 2.2s attack interval (%.2f)" % mk._player_attack_cd)
+	check(mv.rival_hp == mv.rival_max_hp, "Magic missile PK damage is applied on impact, not at launch")
+	for i in range(12):
+		mk.fx_layer()._process(0.05)
+		if mv.rival_hp < mv.rival_max_hp:
+			break
+	check(mv.rival_hp == mv.rival_max_hp - int(mage_hit["damage"]), "Magic missile PK hits the rival for 10%% PK damage (raw %.1f → %d)" % [float(mage_hit["raw"]), int(mage_hit["damage"])])
+	check(mk.fx_layer().projectile_count() == 0 and mk.fx_layer().burst_count() > 0, "Magic missile PK impact spawns a magic burst")
+	check(not mk._attack_rival(mv), "Mage PK attack is rejected during the 2.2s cooldown")
+	gs.set_pk_now_override(-1.0)
 
 	_finish()
 

@@ -86,6 +86,11 @@ const TARGET_RING_COLOR_PLAYER := Color(0.45, 0.74, 1.0, 1.0)
 const TARGET_RING_COLOR_PLAYER_ACCENT := Color(1.0, 0.62, 0.24, 1.0)
 const TARGET_RING_COLOR_ENEMY := Color(1.0, 0.3, 0.3, 1.0)
 const TARGET_RING_COLOR_ENEMY_ACCENT := Color(1.0, 0.72, 0.62, 1.0)
+## PK 대상(라이벌 모험가) 타겟 링 — 몬스터 빨강과 구분되는 주황빛 붉은 링.
+const TARGET_RING_COLOR_PK := Color(1.0, 0.45, 0.16, 1.0)
+const TARGET_RING_COLOR_PK_ACCENT := Color(1.0, 0.8, 0.42, 1.0)
+const RIVAL_HP_BAR_WIDTH := 76.0
+const RIVAL_HP_BAR_HEIGHT := 9.0
 const TARGET_RING_OUTER_RADIUS := 44.0
 const TARGET_RING_INNER_RADIUS := 36.0
 const TARGET_RING_SQUASH_Y := 0.42
@@ -102,6 +107,26 @@ var is_player: bool = false
 var npc_title: String = ""
 
 var is_enemy: bool = false
+## 닉네임 색을 바꾸는 PK 상태 — "normal" | "red" | "brown" (빨강/갈색 닉네임 페널티).
+var pk_status: String = "normal"
+
+# --- 라이벌 모험가 (사냥터 PK 대상) ---
+## 사냥터에 서식하는 다른 모험가 — TownActor 캐릭터 스프라이트로 그려지고 PK 대상이 된다.
+var is_rival: bool = false
+var rival_level: int = 1
+var rival_hp: int = 0
+var rival_max_hp: int = 0
+## "alive" | "dead" (리스폰 대기)
+var rival_state: String = "alive"
+var rival_raw_atk: int = 0
+var rival_defense: float = 0.0
+var rival_aggro: float = 0.0
+var rival_attack_cd: float = 0.0
+var rival_knock: Vector2 = Vector2.ZERO
+var rival_home: Vector2 = Vector2.ZERO
+var rival_move_dir: Vector2 = Vector2.ZERO
+var rival_move_timer: float = 0.0
+var rival_respawn_timer: float = 0.0
 
 # --- 몬스터 (사냥터) ---
 ## monster_state: "alive" | "dying" (쓰러지는 연출) | "dead" (리스폰 대기)
@@ -170,6 +195,7 @@ func set_character_data(data: Dictionary) -> void:
 	hair_color = str(data.get("hair_color", GameSession.DEFAULT_HAIR_COLOR))
 	if not GameSession.HAIR_COLORS.has(hair_color):
 		hair_color = GameSession.DEFAULT_HAIR_COLOR
+	pk_status = GameSession.normalized_pk_status(str(data.get("pk_status", GameSession.PK_STATUS_NORMAL)))
 	queue_redraw()
 
 
@@ -178,9 +204,49 @@ func configure_as_player(data: Dictionary) -> void:
 	is_player = true
 	is_npc = false
 	is_portal = false
+	pk_status = GameSession.active_pk_status()
 	npc_kind = ""
 	npc_title = ""
 	queue_redraw()
+
+
+## PK 상태 변경 — 닉네임 색(아이보리 / 빨강 / 갈색)을 바꾼다.
+func set_pk_status(status: String) -> void:
+	var normalized: String = GameSession.normalized_pk_status(status)
+	if normalized == pk_status:
+		return
+	pk_status = normalized
+	queue_redraw()
+
+
+## 사냥터 라이벌 모험가로 설정 — 캐릭터 스프라이트 · Lv/직업 이름표 · HP 바 · PK 타겟 링 대상.
+func configure_as_rival(data: Dictionary, level: int, max_hp: int, raw_atk: int, defense: float = 0.0) -> void:
+	set_character_data(data)
+	is_rival = true
+	is_enemy = true
+	is_monster = false
+	is_player = false
+	is_npc = false
+	is_portal = false
+	npc_kind = ""
+	npc_title = ""
+	rival_level = maxi(level, 1)
+	rival_max_hp = maxi(max_hp, 1)
+	rival_hp = rival_max_hp
+	rival_raw_atk = maxi(raw_atk, 1)
+	rival_defense = maxf(defense, 0.0)
+	rival_state = "alive"
+	rival_aggro = 0.0
+	rival_attack_cd = 0.0
+	rival_knock = Vector2.ZERO
+	rival_move_dir = Vector2.ZERO
+	rival_move_timer = 0.0
+	rival_respawn_timer = 0.0
+	queue_redraw()
+
+
+func rival_is_alive() -> bool:
+	return is_rival and rival_state == "alive"
 
 
 func configure_as_npc(kind: String, title: String, data: Dictionary = {}) -> void:
@@ -297,6 +363,8 @@ func revive_monster(max_hp: int = -1) -> void:
 func is_targetable() -> bool:
 	if is_player:
 		return false
+	if is_rival:
+		return rival_state == "alive"
 	if is_monster:
 		return monster_state == "alive"
 	return true
@@ -304,6 +372,8 @@ func is_targetable() -> bool:
 
 ## 이 액터 유형의 기본 타겟 링 색상.
 func default_target_ring_color() -> Color:
+	if is_rival:
+		return TARGET_RING_COLOR_PK
 	if is_enemy:
 		return TARGET_RING_COLOR_ENEMY
 	if is_npc:
@@ -313,6 +383,8 @@ func default_target_ring_color() -> Color:
 
 ## 타겟 링 위에 도는 포인터(다이아몬드) 강조색.
 func target_ring_accent_color() -> Color:
+	if is_rival:
+		return TARGET_RING_COLOR_PK_ACCENT
 	if is_enemy:
 		return TARGET_RING_COLOR_ENEMY_ACCENT
 	if is_npc:
@@ -337,10 +409,15 @@ func nameplate_text() -> String:
 	return "모험가"
 
 
-## 머리 위 이름표 둘째 줄 ([직업] 또는 NPC 태그).
+## 머리 위 이름표 둘째 줄 ([직업] 또는 NPC 태그 / 라이벌은 [Lv.N 직업]).
 func roleplate_text() -> String:
 	if is_monster:
 		return ""
+	if is_rival:
+		var class_name_text: String = "모험가"
+		if GameSession.CLASS_INFO.has(class_id):
+			class_name_text = str(GameSession.CLASS_INFO[class_id]["name"])
+		return "[Lv.%d %s]" % [rival_level, class_name_text]
 	if is_npc:
 		if is_portal and portal_tag != "":
 			return portal_tag
@@ -348,6 +425,20 @@ func roleplate_text() -> String:
 	if GameSession.CLASS_INFO.has(class_id):
 		return "[%s]" % str(GameSession.CLASS_INFO[class_id]["name"])
 	return ""
+
+
+## 머리 위 닉네임 색 — normal 은 평소(플레이어 아이보리 · 다른 모험가 흰색),
+## red 는 밝은 빨강(1.0, 0.24, 0.24), brown 은 갈색(0.65, 0.42, 0.22).
+func nameplate_title_color() -> Color:
+	if is_npc:
+		return Color(1.0, 0.9, 0.55, 1)
+	if pk_status == GameSession.PK_STATUS_RED:
+		return GameSession.PK_NAMEPLATE_COLOR_RED
+	if pk_status == GameSession.PK_STATUS_BROWN:
+		return GameSession.PK_NAMEPLATE_COLOR_BROWN
+	if is_player:
+		return GameSession.PK_NAMEPLATE_COLOR_NORMAL
+	return Color(1.0, 1.0, 1.0, 1.0)
 
 
 func accent_color() -> Color:
@@ -778,6 +869,11 @@ func cancel_attack_motion() -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
+	if is_player:
+		# 플레이어 닉네임 색 — PK 상태(빨강/갈색 페널티 · 만료)를 매 프레임 캐릭터 세이브와 동기화한다.
+		var current_pk_status: String = GameSession.active_pk_status()
+		if current_pk_status != pk_status:
+			pk_status = current_pk_status
 	if _hit_flash > 0.0:
 		_hit_flash = maxf(0.0, _hit_flash - delta)
 	if attack_duration > 0.0:
@@ -814,6 +910,8 @@ func _draw() -> void:
 		_draw_portal()
 		_draw_portal_label()
 		_draw_bubble(-236.0)
+		return
+	if is_rival and rival_state == "dead":
 		return
 
 	# 발밑 타겟 링 — 캐릭터보다 먼저 그려 땅에 깔린 표시처럼 보이게 한다.
@@ -902,6 +1000,8 @@ func _draw() -> void:
 		draw_circle(Vector2(0.0, 4.0), 19.0, Color(accent.r, accent.g, accent.b, 0.10 + 0.08 * pulse))
 
 	_draw_nameplate(NAMEPLATE_BASELINE_Y)
+	if is_rival:
+		_draw_rival_hp_bar()
 	_draw_bubble(BUBBLE_BASELINE_Y)
 
 
@@ -1367,12 +1467,22 @@ func _draw_nameplate(baseline_y: float) -> void:
 	var accent: Color = accent_color()
 	var title_text: String = nameplate_text()
 	var role_text: String = roleplate_text()
-	var title_color: Color = Color(1.0, 0.9, 0.55, 1) if is_npc else Color(1.0, 1.0, 1.0, 1)
-	if is_player:
-		title_color = Color(0.98, 1.0, 0.86, 1)
+	var title_color: Color = nameplate_title_color()
 	_draw_centered_text(font, title_text, baseline_y, 19, title_color)
 	if role_text != "":
 		_draw_centered_text(font, role_text, baseline_y + 18.0, 15, accent)
+
+
+## 라이벌 모험가 머리 위 HP 바 — 닉네임 위에 주황 테두리 · 붉은 피 게이지.
+func _draw_rival_hp_bar() -> void:
+	var bar_w: float = RIVAL_HP_BAR_WIDTH
+	var bar_h: float = RIVAL_HP_BAR_HEIGHT
+	var bx: float = -bar_w * 0.5
+	var by: float = NAMEPLATE_BASELINE_Y - 36.0
+	draw_rect(Rect2(bx - 2.0, by - 2.0, bar_w + 4.0, bar_h + 4.0), Color(0.06, 0.06, 0.12, 0.92))
+	draw_rect(Rect2(bx - 2.0, by - 2.0, bar_w + 4.0, bar_h + 4.0), Color(1.0, 0.5, 0.2, 0.9), false, 2.0)
+	var ratio: float = clampf(float(rival_hp) / float(maxi(rival_max_hp, 1)), 0.0, 1.0)
+	draw_rect(Rect2(bx, by, bar_w * ratio, bar_h), Color(0.95, 0.32, 0.24, 1.0))
 
 
 func _draw_centered_text(font: Font, text: String, baseline_y: float, font_size: int, color: Color) -> void:

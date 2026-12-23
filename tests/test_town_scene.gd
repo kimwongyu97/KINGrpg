@@ -1821,6 +1821,102 @@ func _run() -> void:
 	check(is_equal_approx(float(reloaded.get("max_hp_exact", -1.0)), 170.0 + expect_hp_total) and is_equal_approx(float(reloaded.get("hp_bonus_from_levels", -1.0)), expect_hp_total), "Reloaded warrior keeps fractional HP exact %.1f / bonus %.1f" % [float(reloaded.get("max_hp_exact", 0.0)), float(reloaded.get("hp_bonus_from_levels", 0.0))])
 	check(is_equal_approx(float(reloaded.get("max_mana_exact", -1.0)), 75.0 + expect_mp_total) and is_equal_approx(float(reloaded.get("mp_bonus_from_levels", -1.0)), expect_mp_total) and int(reloaded.get("max_mana", 0)) == int(round(75.0 + expect_mp_total)), "Reloaded warrior keeps fractional MP exact %.1f / bonus %.1f" % [float(reloaded.get("max_mana_exact", 0.0)), float(reloaded.get("mp_bonus_from_levels", 0.0))])
 
+	# =====================================================================
+	# PK 닉네임 펠티 — 마을 안전 지대 · 빨간/갈색 닉네임 색 · HUD 펠티 배지
+	# =====================================================================
+	if current_scene != null:
+		current_scene.queue_free()
+		current_scene = null
+		await _wait(2)
+	gs.set_pk_now_override(-1.0)
+	gs.set_active_slot(0)
+	var pk_ch: Dictionary = gs.active_character()
+	pk_ch["level"] = 1
+	pk_ch["exp"] = 0
+	pk_ch["max_hp"] = 500
+	pk_ch["hp"] = 500
+	pk_ch["max_hp_exact"] = 500.0
+	pk_ch["pk_status"] = "normal"
+	pk_ch["pk_penalty_until"] = 0
+	var pk_town: Node = load("res://scenes/Town.tscn").instantiate()
+	root.add_child(pk_town)
+	current_scene = pk_town
+	await _wait(4)
+	pk_town.set_process(false)
+	var pk_player = pk_town.player_actor()
+	var pk_badge: PanelContainer = _find(pk_town, "PkStatusBadge") as PanelContainer
+	var pk_label: Label = _find(pk_town, "PkStatusLabel") as Label
+	var ivory := Color(0.98, 1.0, 0.86, 1.0)
+	var red_col := Color(1.0, 0.24, 0.24, 1.0)
+	var brown_col := Color(0.65, 0.42, 0.22, 1.0)
+	check(gs.active_pk_status() == "normal" and pk_player.nameplate_title_color() == ivory, "Town player nameplate is ivory while normal")
+	check(pk_badge != null and pk_label != null and not pk_badge.visible and pk_label.text == "", "PK penalty HUD badge exists but is hidden while normal")
+	var town_enemy_actors: int = 0
+	for town_actor in pk_town.all_town_actors():
+		if town_actor.is_rival or town_actor.is_enemy or town_actor.is_monster:
+			town_enemy_actors += 1
+	check(town_enemy_actors == 0, "Town is a safe zone: no PK rival/enemy actors spawn in the plaza (%d)" % town_enemy_actors)
+	check(not pk_town.has_method("_attack_rival") and pk_town.talk_button() != null, "Town has no PK attack action — only talk/trade")
+
+	# PK 킬 → 빨간 닉네임 · 남은 시간 카운트다운
+	var pk_fixed_now: int = 1770000000
+	gs.set_pk_now_override(float(pk_fixed_now))
+	var pk_kill_result: Dictionary = gs.on_pk_kill()
+	check(str(pk_kill_result.get("status", "")) == "red" and int(pk_kill_result.get("until", 0)) == pk_fixed_now + 3600, "on_pk_kill() sets red status until now + 3600")
+	pk_town._refresh_hud()
+	check(pk_player.pk_status == "red" and pk_player.nameplate_title_color() == red_col, "Town nameplate turns bright red (1.0, 0.24, 0.24) after a PK kill")
+	check(pk_badge.visible and pk_label.text == "🔴 카오 -30% EXP (60:00)", "Town HUD shows 🔴 카오 -30% EXP (60:00) (%s)" % pk_label.text)
+	var char_badge_rect: Rect2 = (_find(pk_town, "CharacterBadge") as Control).get_global_rect()
+	var pk_badge_rect: Rect2 = pk_badge.get_global_rect()
+	check(pk_badge_rect.position.y >= char_badge_rect.end.y - 1.0 and pk_badge_rect.end.x <= VIEWPORT_SIZE.x and pk_badge_rect.end.y <= 220.0, "PK badge sits right below the town character badge inside the viewport (%s vs %s)" % [str(pk_badge_rect), str(char_badge_rect)])
+	gs.set_pk_now_override(float(pk_fixed_now) + 18.0)
+	pk_town._refresh_pk_status_ui()
+	check(pk_label.text == "🔴 카오 -30% EXP (59:42)", "Countdown ticks down with remaining time (%s)" % pk_label.text)
+
+	# 빨간 상태로 사망 → 갈색 닉네임 (죽은 시점부터 1시간) · -50%
+	var death_now: int = pk_fixed_now + 600
+	gs.set_pk_now_override(float(death_now))
+	var pk_death_result: Dictionary = gs.on_player_death()
+	check(str(pk_death_result.get("status", "")) == "brown" and bool(pk_death_result.get("changed", false)) and int(pk_death_result.get("until", 0)) == death_now + 3600, "Dying while red in Town turns the nickname brown for 1 hour from the death moment")
+	pk_town._refresh_hud()
+	check(pk_player.pk_status == "brown" and pk_player.nameplate_title_color() == brown_col, "Town nameplate turns brown (0.65, 0.42, 0.22) after dying while red")
+	check(pk_badge.visible and pk_label.text == "🟤 사망 -50% EXP (60:00)", "Town HUD shows 🟤 사망 -50% EXP (60:00) (%s)" % pk_label.text)
+
+	# 1시간 만료 → 아이보리 복귀 · 배지 숨김
+	gs.set_pk_now_override(float(death_now + 3600))
+	pk_town._refresh_hud()
+	check(gs.active_pk_status() == "normal" and is_equal_approx(gs.hunting_exp_multiplier(), 1.0), "After 1 hour the brown penalty expires back to normal (×1.0 EXP)")
+	check(not pk_badge.visible and pk_label.text == "" and pk_player.nameplate_title_color() == ivory, "Expired penalty hides the HUD badge and restores the ivory nameplate")
+
+	# normal 상태 사망 → 펠티 없음
+	var normal_death: Dictionary = gs.on_player_death()
+	check(str(normal_death.get("status", "")) == "normal" and not bool(normal_death.get("changed", true)) and gs.active_pk_status() == "normal", "Dying while normal grants no PK penalty")
+
+	# 갈색 재사망 → 남은 타이머 유지
+	gs.set_pk_now_override(float(pk_fixed_now))
+	gs.on_pk_kill()
+	gs.set_pk_now_override(float(pk_fixed_now + 100))
+	gs.on_player_death()
+	var brown_keep_until: int = gs.active_pk_penalty_until()
+	check(brown_keep_until == pk_fixed_now + 100 + 3600, "Red → brown restarts the hour from the death moment (%d)" % brown_keep_until)
+	gs.set_pk_now_override(float(pk_fixed_now + 400))
+	var second_death: Dictionary = gs.on_player_death()
+	check(str(second_death.get("status", "")) == "brown" and not bool(second_death.get("changed", true)) and gs.active_pk_penalty_until() == brown_keep_until, "Dying again while brown keeps the remaining timer (%d)" % gs.active_pk_penalty_until())
+
+	# 플레이어 액터 _process 가 세이브의 PK 상태를 매 프레임 반영한다
+	gs.set_pk_now_override(float(pk_fixed_now + 400))
+	pk_ch["pk_status"] = "normal"
+	pk_ch["pk_penalty_until"] = 0
+	pk_player._process(0.016)
+	check(pk_player.pk_status == "normal" and pk_player.nameplate_title_color() == ivory, "Player actor syncs its nickname color from the save each frame")
+	gs.set_pk_now_override(float(pk_fixed_now + 400))
+	gs.on_pk_kill()
+	pk_player._process(0.016)
+	check(pk_player.pk_status == "red" and pk_player.nameplate_title_color() == red_col, "Player actor turns red on the frame after a PK kill without a HUD refresh")
+	gs.set_pk_now_override(-1.0)
+	pk_ch["pk_status"] = "normal"
+	pk_ch["pk_penalty_until"] = 0
+
 	_finish()
 
 
