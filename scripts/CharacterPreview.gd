@@ -41,6 +41,8 @@ var current_class: String = ""
 var gender: String = "male"
 var hair_style: String = "short_cut"
 var hair_color: String = "black"
+## 장착 장비 외형 요약 — 미리보기(캐릭터 선택창 슬롯 등)에도 장비 외형을 그린다.
+var equip_visual: Dictionary = {}
 
 var _textures: Dictionary = {}
 var _time: float = 0.0
@@ -78,6 +80,12 @@ func set_hair_style(style_id: String) -> void:
 func set_hair_color(color_id: String) -> void:
 	if GameSession.is_valid_hair_color(color_id):
 		hair_color = color_id
+	queue_redraw()
+
+
+## 장비 외형 요약 설정 — {"weapon": 0~3, ...} 또는 캐릭터 데이터의 equip_visual.
+func set_equipment_visual(visual: Dictionary) -> void:
+	equip_visual = EquipmentVisual.normalize_visual(visual)
 	queue_redraw()
 
 
@@ -192,6 +200,10 @@ func _draw() -> void:
 	var hair_tex: Texture2D = hair_texture()
 	if hair_tex != null:
 		draw_texture_rect(hair_tex, sprite_rect, false)
+
+	# 5-b) 장착 장비 도트 오버레이 (무기 · 보조 · 투구 · 갑옷 티어별 외형)
+	if not equip_visual.is_empty():
+		EquipmentVisual.draw_overlays(self, sprite_rect, current_class, equip_visual)
 
 	# 6) 직업 색 반짝임
 	var sparkle_size: float = maxf(2.0, floor(sprite_px * 0.022))

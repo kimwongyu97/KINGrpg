@@ -994,11 +994,32 @@ func _run() -> void:
 			if not slot_found:
 				missing_tier_slot += "%d/%s/%s " % [int(want[0]), str(want[1]), slot_key]
 	check(missing_tier_slot == "", "All 9 slots have normal Lv.1 · normal Lv.5 · uncommon Lv.10 gear — missing: %s" % missing_tier_slot)
-	var over_tier_catalog: Array = []
-	for iid in gs.ITEM_INFO.keys():
-		if gs.is_equipment_item(str(iid)) and int(gs.ITEM_INFO[iid].get("req_level", 1)) > 10 and str(iid) != "sharp_boots":
-			over_tier_catalog.append(str(iid))
-	check(over_tier_catalog.is_empty(), "No equipment above Lv.10 is in the catalog yet (higher req tiers held for later) — bad: %s" % str(over_tier_catalog))
+	var v14_tier_missing: String = ""
+	for slot_key in ["weapon", "offhand", "helmet", "armor", "gloves", "boots"]:
+		for cls in ["warrior", "ranger", "mage"]:
+			for want_req in [1, 5, 10, 20, 30, 40, 48]:
+				var found_req: bool = false
+				for iid in gs.ITEM_INFO.keys():
+					var info_i: Dictionary = gs.ITEM_INFO[iid]
+					if gs.is_equipment_item(str(iid)) and str(info_i.get("slot", "")) == slot_key and str(info_i.get("class", "")) == cls and int(info_i.get("req_level", 0)) == want_req and gs.item_grade(str(iid)) == "normal":
+						found_req = true
+						break
+				if not found_req:
+					v14_tier_missing += "%s/%s/Lv.%d " % [cls, slot_key, want_req]
+	check(v14_tier_missing == "", "v14: every class has normal shop gear for all 6 combat slots across tiers 1·5·10·20·30·40·48 — missing: %s" % v14_tier_missing)
+	var v14_uncommon_missing: String = ""
+	for slot_key in ["weapon", "offhand", "helmet", "armor", "gloves", "boots"]:
+		for cls in ["warrior", "ranger", "mage"]:
+			for want_req in [5, 10]:
+				var found_uncommon: bool = false
+				for iid in gs.ITEM_INFO.keys():
+					var info_u: Dictionary = gs.ITEM_INFO[iid]
+					if gs.is_equipment_item(str(iid)) and str(info_u.get("slot", "")) == slot_key and str(info_u.get("class", "")) == cls and int(info_u.get("req_level", 0)) == want_req and gs.item_grade(str(iid)) == "uncommon":
+						found_uncommon = true
+						break
+				if not found_uncommon:
+					v14_uncommon_missing += "%s/%s/Lv.%d " % [cls, slot_key, want_req]
+	check(v14_uncommon_missing == "", "v14: every class has uncommon Lv.5 and Lv.10 boss-drop gear for all 6 combat slots — missing: %s" % v14_uncommon_missing)
 	var made_req: Dictionary = gs.make_item("knight_longsword", 1)
 	check(int(made_req.get("req_level", 0)) == 10 and int(made_req.get("enhance", -1)) == 0, "make_item stores req_level=10 and enhance=0 on the instance")
 
@@ -1085,21 +1106,24 @@ func _run() -> void:
 	for shop_id in gs.SHOP_ITEM_IDS:
 		if gs.is_stackable(str(shop_id)):
 			continue
-		if gs.item_grade(str(shop_id)) != "normal" or gs.item_req_level(str(shop_id)) > 5:
+		if gs.item_grade(str(shop_id)) != "normal" or not [1, 5, 10, 20, 30, 40, 48].has(gs.item_req_level(str(shop_id))):
 			shop_bad += str(shop_id) + " "
-	check(shop_bad == "", "Every shop equipment item is normal grade with req_level <= 5 — bad: %s" % shop_bad)
+	check(shop_bad == "", "v14: Every shop equipment item is normal grade at req_level tiers 1·5·10·20·30·40·48 — bad: %s" % shop_bad)
 	check(not gs.SHOP_ITEM_IDS.has("knight_longsword") and not gs.SHOP_ITEM_IDS.has("iron_helmet") and not gs.SHOP_ITEM_IDS.has("ruby_ring") and not gs.SHOP_ITEM_IDS.has("iron_kite_shield"), "Uncommon drop gear is not sold in the Town Shop")
+	check(not gs.SHOP_ITEM_IDS.has("copper_ring") and not gs.SHOP_ITEM_IDS.has("silver_ring") and not gs.SHOP_ITEM_IDS.has("ruby_ring") and not gs.SHOP_ITEM_IDS.has("wood_necklace") and not gs.SHOP_ITEM_IDS.has("bronze_necklace") and not gs.SHOP_ITEM_IDS.has("silver_pendant") and not gs.SHOP_ITEM_IDS.has("leather_belt") and not gs.SHOP_ITEM_IDS.has("sturdy_belt") and not gs.SHOP_ITEM_IDS.has("battle_belt"), "v14: Accessories (ring · necklace · belt) are crafting-only — none in SHOP_ITEM_IDS")
 	var shop_gold_before: int = int(eq_ch.get("gold", 0))
-	var buy_ok: Dictionary = gs.buy_item("bronze_necklace")
-	check(bool(buy_ok.get("ok", false)) and int(eq_ch.get("gold", 0)) == shop_gold_before - 600, "Buying bronze_necklace from the shop deducts 600 G")
+	var buy_ok: Dictionary = gs.buy_item("steel_sword")
+	check(bool(buy_ok.get("ok", false)) and int(eq_ch.get("gold", 0)) == shop_gold_before - 900, "Buying steel_sword (normal Lv.5) from the shop deducts 900 G")
 	var bought_uid: int = -1
 	for item in gs.active_inventory():
-		if str(item.get("id", "")) == "bronze_necklace":
+		if str(item.get("id", "")) == "steel_sword":
 			bought_uid = int(item.get("uid", -1))
 	var buy_blocked: Dictionary = gs.buy_item("knight_longsword")
 	check(not bool(buy_blocked.get("ok", true)) and str(buy_blocked.get("error", "")) == "판매하지 않는 상품입니다.", "Drop-only knight_longsword cannot be bought from the Town Shop (%s)" % str(buy_blocked.get("error", "")))
+	var buy_acc_blocked: Dictionary = gs.buy_item("bronze_necklace")
+	check(not bool(buy_acc_blocked.get("ok", true)) and str(buy_acc_blocked.get("error", "")) == "판매하지 않는 상품입니다.", "Craft-only accessory bronze_necklace cannot be bought from the Town Shop (%s)" % str(buy_acc_blocked.get("error", "")))
 	var sell_ok: Dictionary = gs.sell_item(bought_uid)
-	check(bool(sell_ok.get("ok", false)) and int(sell_ok.get("price", 0)) == 300 and int(eq_ch.get("gold", 0)) == shop_gold_before - 600 + 300, "Selling bronze_necklace returns its 50%% value (+300 G)")
+	check(bool(sell_ok.get("ok", false)) and int(sell_ok.get("price", 0)) == 450 and int(eq_ch.get("gold", 0)) == shop_gold_before - 900 + 450, "Selling steel_sword returns its 50%% value (+450 G)")
 	check(gs.find_item_index(gs.active_inventory(), bought_uid) < 0, "Sold equipment leaves the bag")
 	var potion_uid_sell: int = -1
 	for item in gs.active_inventory():

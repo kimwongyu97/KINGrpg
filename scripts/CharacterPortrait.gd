@@ -22,6 +22,8 @@ var class_id: String = ""
 var gender: String = "male"
 var hair_style: String = "short_cut"
 var hair_color: String = "black"
+## 장착 장비 외형 요약 — 9칸 장비 중앙 초상화 · HUD 배지 · 캐릭터 선택창 슬롯에 장비 외형을 그린다.
+var equip_visual: Dictionary = {}
 var _textures: Dictionary = {}
 
 
@@ -40,6 +42,22 @@ func set_character_data(data: Dictionary) -> void:
 	hair_color = str(data.get("hair_color", GameSession.DEFAULT_HAIR_COLOR))
 	if not GameSession.HAIR_COLORS.has(hair_color):
 		hair_color = GameSession.DEFAULT_HAIR_COLOR
+	# 장비 외형 — equip_visual 요약 우선, 없으면 캐릭터 equipment 에서 계산한다.
+	var raw_visual = data.get("equip_visual", null)
+	if typeof(raw_visual) == TYPE_DICTIONARY and not (raw_visual as Dictionary).is_empty():
+		equip_visual = EquipmentVisual.normalize_visual(raw_visual)
+	elif typeof(data.get("equipment", null)) == TYPE_DICTIONARY:
+		equip_visual = EquipmentVisual.summary_for_equipment(data.get("equipment"))
+	else:
+		equip_visual = {}
+	if not equip_visual.is_empty():
+		equip_visual["class"] = class_id
+	queue_redraw()
+
+
+## 장비 외형 요약을 직접 설정한다.
+func set_equipment_visual(visual: Dictionary) -> void:
+	equip_visual = EquipmentVisual.normalize_visual(visual)
 	queue_redraw()
 
 
@@ -93,3 +111,5 @@ func _draw() -> void:
 	var hair_tex: Texture2D = hair_texture()
 	if hair_tex != null:
 		draw_texture_rect(hair_tex, rect, false)
+	if not equip_visual.is_empty():
+		EquipmentVisual.draw_overlays(self, rect, class_id, equip_visual)

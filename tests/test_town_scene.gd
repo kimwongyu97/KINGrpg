@@ -1691,13 +1691,18 @@ func _run() -> void:
 	check(buy_steel != null and buy_steel.text.contains("강철 검") and buy_steel.text.contains("요구 레벨 Lv.5"), "Shop lists Lv.5 basic gear with 요구 레벨 Lv.5 (%s)" % (buy_steel.text if buy_steel != null else "<null>"))
 	check(buy_steel != null and buy_steel.get_theme_color("font_color") == Color(1.0, 0.42, 0.42, 1.0), "Shop gear above the player's level is highlighted red")
 	check(_find(town, "ShopBuyButton_knight_longsword") == null and _find(town, "ShopBuyButton_iron_helmet") == null and _find(town, "ShopBuyButton_ruby_ring") == null and _find(town, "ShopBuyButton_iron_kite_shield") == null, "Shop does NOT sell Lv.10 uncommon drop-exclusive equipment")
-	var shop_non_normal: bool = false
+	var shop_bad_tier: Array = []
+	var shop_tiers_seen: Dictionary = {}
+	var shop_gear_count: int = 0
 	for shop_id in gs.SHOP_ITEM_IDS:
 		if gs.is_stackable(str(shop_id)):
 			continue
-		if gs.item_grade(str(shop_id)) != "normal" or gs.item_req_level(str(shop_id)) > 5:
-			shop_non_normal = true
-	check(not shop_non_normal, "Every equipment sold in the Town Shop is normal grade with req_level <= 5")
+		shop_gear_count += 1
+		shop_tiers_seen[gs.item_req_level(str(shop_id))] = true
+		if gs.item_grade(str(shop_id)) != "normal" or not [1, 5, 10, 20, 30, 40, 48].has(gs.item_req_level(str(shop_id))):
+			shop_bad_tier.append(str(shop_id))
+	check(shop_bad_tier.is_empty() and shop_gear_count == 126 and shop_tiers_seen.size() == 7, "v14: Every equipment sold in the Town Shop is normal grade across req_level tiers 1·5·10·20·30·40·48 — 126 class-exclusive pieces (count %d · tiers %d · bad %s)" % [shop_gear_count, shop_tiers_seen.size(), str(shop_bad_tier)])
+	check(not gs.SHOP_ITEM_IDS.has("copper_ring") and not gs.SHOP_ITEM_IDS.has("silver_ring") and not gs.SHOP_ITEM_IDS.has("ruby_ring") and not gs.SHOP_ITEM_IDS.has("wood_necklace") and not gs.SHOP_ITEM_IDS.has("bronze_necklace") and not gs.SHOP_ITEM_IDS.has("silver_pendant") and not gs.SHOP_ITEM_IDS.has("leather_belt") and not gs.SHOP_ITEM_IDS.has("sturdy_belt") and not gs.SHOP_ITEM_IDS.has("battle_belt"), "v14: Accessories (ring · necklace · belt) are crafting-only — not in SHOP_ITEM_IDS")
 	# 가방 아이템 팔기 (구매가의 50%) — 체력 물약 1개 판매 → +40 G
 	var sell_potion_btn: Button = _find(town, "ShopSellButton_%d" % hp_uid)
 	check(sell_potion_btn != null and sell_potion_btn.text.contains("체력 물약") and sell_potion_btn.text.contains("40"), "Shop sell list offers 체력 물약 for its 50%% value (%s)" % (sell_potion_btn.text if sell_potion_btn != null else "<null>"))
@@ -1775,6 +1780,152 @@ func _run() -> void:
 	await _tap_control(npc_close)
 	check(not npc_dialog.visible, "Closing 대장장이 dialog")
 
+	# =====================================================================
+	# 10-b) v14: 직업 전용 6부위 · normal 7티어 상점 · 장신구 제작 탭 · 장비 외형 오버레이
+	# =====================================================================
+	var v14_saved_level: int = int(gs.active_character().get("level", 1))
+	var v14_saved_gold: int = int(gs.active_character().get("gold", 0))
+	var v14_saved_inventory: Array = gs.active_inventory().duplicate(true)
+	var v14_saved_equipment: Dictionary = gs.active_equipment().duplicate(true)
+	var v14_saved_hp: int = int(gs.active_character().get("hp", 0))
+	var v14_saved_mana: int = int(gs.active_character().get("mana", 0))
+
+	# (1) 6개 전투 부위(무기·보조·투구·갑옷·장갑·신발) 모두 직업 전용 — 다른 직업은 착용 불가
+	var v14_combat_slots: Array = ["weapon", "offhand", "helmet", "armor", "gloves", "boots"]
+	for cls in ["warrior", "ranger", "mage"]:
+		var probe_ch: Dictionary = {"class": cls, "level": 50, "equipment": {}}
+		for slot_key in v14_combat_slots:
+			var sample_id: String = ""
+			for iid in gs.ITEM_INFO.keys():
+				var info_x: Dictionary = gs.ITEM_INFO[iid]
+				if gs.is_equipment_item(str(iid)) and str(info_x.get("slot", "")) == slot_key and str(info_x.get("class", "")) == cls and gs.item_grade(str(iid)) == "normal" and int(info_x.get("req_level", 0)) == 20:
+					sample_id = str(iid)
+					break
+			check(sample_id != "" and str(gs.ITEM_INFO[sample_id].get("class", "")) == cls, "v14: %s has a class-exclusive normal Lv.20 %s (%s)" % [cls, slot_key, sample_id])
+		var other_cls: String = "ranger" if cls != "ranger" else "warrior"
+		var wrong_blocked: bool = true
+		for slot_key in v14_combat_slots:
+			var wrong_id: String = ""
+			for iid in gs.ITEM_INFO.keys():
+				var info_w: Dictionary = gs.ITEM_INFO[iid]
+				if gs.is_equipment_item(str(iid)) and str(info_w.get("slot", "")) == slot_key and str(info_w.get("class", "")) == other_cls and gs.item_grade(str(iid)) == "normal" and int(info_w.get("req_level", 0)) == 20:
+					wrong_id = str(iid)
+					break
+			if wrong_id == "" or not gs.equip_block_reason(wrong_id, probe_ch).contains("착용할 수 없습니다"):
+				wrong_blocked = false
+		check(wrong_blocked, "v14: %s cannot equip any of the other class's 6 combat gear slots (명확한 직업 제한 메시지)" % cls)
+	# 모든 상점·드랍 전투 장비에 class 필드가 있다
+	var v14_missing_class: Array = []
+	for iid in gs.ITEM_INFO.keys():
+		var info_c: Dictionary = gs.ITEM_INFO[iid]
+		if not gs.is_equipment_item(str(iid)):
+			continue
+		if not v14_combat_slots.has(str(info_c.get("slot", ""))):
+			continue
+		if str(info_c.get("class", "")) == "":
+			v14_missing_class.append(str(iid))
+	check(v14_missing_class.is_empty(), "v14: Every combat gear item (weapon/offhand/helmet/armor/gloves/boots) has a class requirement — bad: %s" % str(v14_missing_class))
+
+	# (2) 상점: 직업 필터 · normal 7티어 섹션 · 장신구 미판매
+	await _tap_actor(town, npc_shop)
+	await _wait(1)
+	var v14_missing_sections: Array = []
+	for req_tier in [1, 5, 10, 20, 30, 40, 48]:
+		if _find(town, "ShopSection_%d" % int(req_tier)) == null:
+			v14_missing_sections.append(req_tier)
+	check(v14_missing_sections.is_empty(), "v14: Shop lists normal tiers Lv.1·5·10·20·30·40·48 sections for the warrior (missing %s)" % str(v14_missing_sections))
+	var buy_sword_30: Button = _find(town, "ShopBuyButton_warrior_sword_30") as Button
+	check(buy_sword_30 != null and buy_sword_30.text.contains("왕국 기사의 대검") and buy_sword_30.text.contains("요구 레벨 Lv.30"), "v14: Shop lists Lv.30 normal warrior gear (ShopBuyButton_warrior_sword_30 · %s)" % (buy_sword_30.text if buy_sword_30 != null else "<null>"))
+	check(_find(town, "ShopBuyButton_ranger_bow_30") == null and _find(town, "ShopBuyButton_mage_staff_1") == null, "v14: Shop only shows the player's own class (warrior) gear — other class gear hidden")
+	check(_find(town, "ShopBuyButton_copper_ring") == null and _find(town, "ShopBuyButton_bronze_necklace") == null and _find(town, "ShopBuyButton_leather_belt") == null, "v14: Accessories are not sold in the Town Shop (crafting only)")
+	check(int(gs.item_bonus("warrior_sword_10").get("atk", 0)) < int(gs.item_bonus("knight_longsword").get("atk", 0)) and int(gs.item_bonus("warrior_helm_10").get("def", 0)) < int(gs.item_bonus("iron_helmet").get("def", 0)), "v14: normal Lv.10 shop gear is strictly weaker than uncommon Lv.10 boss-drop gear")
+	await _tap_control(npc_close)
+
+	# (3) 대장장이 [제작] 탭 — 장신구 제작 (사냥터 재료 + 골드 소모)
+	check(gs.grant_item("slime_gel", 5) and gs.grant_item("blue_gel", 2), "v14: grant slime_gel x5 + blue_gel x2 for the copper_ring recipe")
+	var gold_before_craft: int = int(gs.active_character().get("gold", 0))
+	var slime_before_craft: int = gs.inventory_item_count("slime_gel")
+	var blue_before_craft: int = gs.inventory_item_count("blue_gel")
+	await _tap_actor(town, npc_smith)
+	check(_find(town, "SmithTabButton_enhance") != null and _find(town, "SmithTabButton_craft") != null, "v14: Blacksmith modal has 강화 and 제작 tabs")
+	await _tap_control(_find(town, "SmithTabButton_craft"))
+	check(town.smith_active_tab() == "craft", "v14: SmithTabButton_craft switches the blacksmith to the crafting tab (%s)" % town.smith_active_tab())
+	var craft_btn: Button = _find(town, "CraftRecipeButton_copper_ring") as Button
+	check(craft_btn != null and craft_btn.text.contains("구리 반지") and craft_btn.text.contains("슬라임 젤리 5/5") and craft_btn.text.contains("200 G"), "v14: Craft row shows the recipe name, material counts and gold cost (%s)" % (craft_btn.text if craft_btn != null else "<null>"))
+	check(craft_btn != null and bool(craft_btn.get_meta("craftable", false)), "v14: copper_ring recipe is marked craftable when materials + gold suffice")
+	for acc_id_recipe in ["copper_ring", "silver_ring", "ruby_ring", "wood_necklace", "bronze_necklace", "silver_pendant", "leather_belt", "sturdy_belt", "battle_belt"]:
+		check(_find(town, "CraftRecipeButton_" + str(acc_id_recipe)) != null, "v14: Craft tab lists recipe %s" % str(acc_id_recipe))
+	check(gs.CRAFT_RECIPES.size() == 9 and gs.craft_recipe("ruby_ring").get("grade", "") == "uncommon" and gs.craft_recipe("copper_ring").get("grade", "") == "normal", "v14: CRAFT_RECIPES exposes normal + uncommon ring/necklace/belt recipes (9)")
+	await _tap_control(craft_btn)
+	await _wait(2)
+	var crafted_ring_uid: int = -1
+	for item in gs.active_inventory():
+		if str(item.get("id", "")) == "copper_ring":
+			crafted_ring_uid = int(item.get("uid", -1))
+	check(crafted_ring_uid > 0, "v14: Crafting copper_ring adds the ring item to the bag")
+	check(gs.inventory_item_count("slime_gel") == slime_before_craft - 5 and gs.inventory_item_count("blue_gel") == blue_before_craft - 2, "v14: Crafting consumes monster materials (slime_gel -5 · blue_gel -2 → %d / %d)" % [gs.inventory_item_count("slime_gel"), gs.inventory_item_count("blue_gel")])
+	check(int(gs.active_character().get("gold", 0)) == gold_before_craft - 200, "v14: Crafting deducts 200 G for copper_ring (gold %d → %d)" % [gold_before_craft, int(gs.active_character().get("gold", 0))])
+	check(npc_status.text.contains("제작 완성") and npc_status.text.contains("구리 반지"), "v14: Craft status confirms 제작 완성 · 구리 반지 (%s)" % npc_status.text)
+	var bag_size_before_fail: int = gs.active_inventory().size()
+	var ruby_btn_craft: Button = _find(town, "CraftRecipeButton_ruby_ring") as Button
+	check(ruby_btn_craft != null and not bool(ruby_btn_craft.get_meta("craftable", true)), "v14: ruby_ring recipe is not craftable without boss materials")
+	await _tap_control(ruby_btn_craft)
+	check(npc_status.text.contains("재료가 부족"), "v14: Crafting without materials shows a 재료가 부족 notice (%s)" % npc_status.text)
+	check(gs.active_inventory().size() == bag_size_before_fail, "v14: A failed craft adds nothing to the bag")
+	await _tap_control(npc_close)
+
+	# (4) 장비 외형 오버레이 — Lv.5(0) → Lv.10(1) → Lv.20(2) → Lv.30+(3) 티어 상승
+	gs.active_character()["level"] = 48
+	var player_actor = town.player_actor()
+	town._refresh_hud()
+	check(player_actor != null and player_actor.equipment_visual_tier() >= 0, "v14: TownActor carries an equipment visual summary from equipped gear (tier %d)" % (player_actor.equipment_visual_tier() if player_actor != null else -9))
+	var tier_expect: Array = [["steel_sword", 0, "Lv.5"], ["warrior_sword_10", 1, "Lv.10"], ["warrior_sword_20", 2, "Lv.20"], ["warrior_sword_30", 3, "Lv.30+"]]
+	for step_t in tier_expect:
+		var tid: String = str(step_t[0])
+		check(gs.grant_item(tid, 1), "v14: grant %s" % tid)
+		var tuid: int = -1
+		for item in gs.active_inventory():
+			if str(item.get("id", "")) == tid:
+				tuid = int(item.get("uid", -1))
+		check(gs.equip_item(tuid), "v14: equip %s at Lv.48" % tid)
+		town._refresh_hud()
+		check(int(player_actor.equip_visual.get("weapon", -1)) == int(step_t[1]), "v14: equipping %s (%s) sets TownActor weapon overlay tier to %d (got %s)" % [tid, str(step_t[2]), int(step_t[1]), str(player_actor.equip_visual.get("weapon", -1))])
+	for equip_id in ["warrior_armor_20", "warrior_helm_20", "warrior_shield_20"]:
+		check(gs.grant_item(equip_id, 1), "v14: grant %s" % equip_id)
+		var euid: int = -1
+		for item in gs.active_inventory():
+			if str(item.get("id", "")) == equip_id:
+				euid = int(item.get("uid", -1))
+		check(gs.equip_item(euid), "v14: equip %s" % equip_id)
+	town._refresh_hud()
+	check(int(player_actor.equip_visual.get("armor", -1)) == 2 and int(player_actor.equip_visual.get("helmet", -1)) == 2 and int(player_actor.equip_visual.get("offhand", -1)) == 2, "v14: Lv.20 armor/helmet/shield show tier-2 overlays (%s)" % str(player_actor.equip_visual))
+	check(player_actor.equipment_visual_tier() == 3, "v14: max overlay tier reflects the Lv.30+ weapon (3)")
+	town._refresh_bag_modal()
+	check(int(town._bag_portrait.equip_visual.get("armor", -1)) == 2 and int(town._bag_portrait.equip_visual.get("weapon", -1)) == 3, "v14: 9-slot equipment center portrait shows the same overlay tiers (%s)" % str(town._bag_portrait.equip_visual))
+	# 프레즌스 char_data 의 equip_visual — 실제 온라인 접속자 외형 표시
+	var equip_payloads: Array = _online_player_payloads()
+	for payload_x in equip_payloads:
+		if str(payload_x.get("account_id", "")) == "acc_harin":
+			payload_x["equip_visual"] = {"class": "ranger", "weapon": 3, "offhand": 2, "helmet": 2, "armor": 3}
+	town._apply_online_players(equip_payloads)
+	await _wait(1)
+	var harin_actor = town.other_player_actor("acc_harin")
+	check(harin_actor != null and int(harin_actor.equip_visual.get("weapon", -1)) == 3 and int(harin_actor.equip_visual.get("armor", -1)) == 3 and harin_actor.equipment_visual_tier() == 3, "v14: online player equip_visual from presence char_data renders on their TownActor (%s)" % (str(harin_actor.equip_visual) if harin_actor != null else "<null>"))
+	var presence_cd: Dictionary = town._presence_char_data(gs.active_character())
+	check(typeof(presence_cd.get("equip_visual", null)) == TYPE_DICTIONARY and int(presence_cd["equip_visual"].get("weapon", -1)) == 3 and int(presence_cd["equip_visual"].get("armor", -1)) == 2, "v14: _presence_char_data includes the lightweight equip_visual summary (%s)" % str(presence_cd.get("equip_visual", null)))
+
+	# --- v14 테스트용 상태 원복 (이후 거래 테스트에 영향 없게) ---
+	gs.active_character()["level"] = v14_saved_level
+	gs.active_character()["gold"] = v14_saved_gold
+	gs.active_character()["inventory"] = v14_saved_inventory
+	gs.active_character()["equipment"] = v14_saved_equipment
+	gs.recompute_effective_vitals(gs.active_character(), false)
+	gs.active_character()["hp"] = v14_saved_hp
+	gs.active_character()["mana"] = v14_saved_mana
+	town._refresh_hud()
+	town._apply_online_players(_online_player_payloads())
+	await _wait(1)
+
 	await _tap_actor(town, npc_exchange)
 	check(npc_dialog.visible and npc_title.text.contains("거래소 관리인"), "Tapping 거래소 관리인 opens the exchange preview dialog")
 	check(npc_body.text.contains("거래소") and npc_body.text.contains("1:1 거래"), "거래소 관리인 dialog previews exchange and mentions 1:1 trade")
@@ -1804,6 +1955,31 @@ func _run() -> void:
 	await _tap_control(_find(town, "FieldRegionButton_skeleton"))
 	await _wait(2)
 	check(field_map_modal.visible and town.field_map_status_text().contains("준비 중") and town.field_map_status_text().contains("해골 서식지"), "Tapping a locked region only shows a 준비 중 notice (%s)" % town.field_map_status_text())
+	# --- v14: 일러스트 월드맵 + 지도 위 구역 핀 + 서브존 1·2·3 칩 ---
+	var world_tex: TextureRect = _find(town, "WorldMapTexture") as TextureRect
+	check(world_tex != null and world_tex.texture != null and world_tex.texture.resource_path.ends_with("world_map.png"), "v14: FieldMapModal displays the illustrated world_map.png texture")
+	var map_view: Control = _find(town, "WorldMapView") as Control
+	check(map_view != null and map_view.size.x >= 590.0 and map_view.size.y >= 590.0, "v14: WorldMapView is a large square map board (%s)" % (str(map_view.size) if map_view != null else "<null>"))
+	var map_rect: Rect2 = map_view.get_global_rect() if map_view != null else Rect2()
+	var pins_inside_map: bool = true
+	for pin_region in gs.FIELD_REGIONS:
+		var pin_btn: Button = _find(town, "FieldRegionButton_" + str(pin_region["id"])) as Button
+		if pin_btn == null or not map_rect.has_point(pin_btn.get_global_rect().get_center()):
+			pins_inside_map = false
+	check(pins_inside_map, "v14: all 12 region pins are positioned on top of the world map area")
+	var slime_pin: Button = _find(town, "FieldRegionButton_slime") as Button
+	var boar_pin: Button = _find(town, "FieldRegionButton_boar") as Button
+	check(slime_pin != null and boar_pin != null and boar_pin.get_global_rect().position.x > slime_pin.get_global_rect().position.x and absf(boar_pin.get_global_rect().position.y - slime_pin.get_global_rect().position.y) > 2.0, "v14: map pins follow their map_pos placements (boar sits to the right of slime)")
+	var pig_pin: Button = _find(town, "FieldRegionButton_pig") as Button
+	check(pig_pin != null and pig_pin.get_global_rect().position.x > slime_pin.get_global_rect().position.x and pig_pin.get_global_rect().position.y < boar_pin.get_global_rect().position.y, "v14: pig pin sits between slime and boar across the top row")
+	for zone_region_id in ["slime", "pig", "boar"]:
+		for n_zone in [1, 2, 3]:
+			var chip_btn: Button = _find(town, "FieldZoneButton_%s_%d" % [str(zone_region_id), int(n_zone)]) as Button
+			var chip_ok: bool = chip_btn != null and str(chip_btn.text) == str(n_zone) and str(chip_btn.get_meta("region_id", "")) == str(zone_region_id) and int(chip_btn.get_meta("zone", 0)) == int(gs.field_region(str(zone_region_id)).get("zone", 0)) + int(n_zone) - 1
+			check(chip_ok, "v14: %s pin has a sub-zone %d quick button" % [str(zone_region_id), int(n_zone)])
+	check(_find(town, "FieldZoneButton_skeleton_1") == null, "v14: locked region pin has no sub-zone chips")
+	var skeleton_status_z: Label = _find(town, "RegionStatus_skeleton") as Label
+	check(skeleton_status_z != null and skeleton_status_z.text.contains("🔒") and skeleton_status_z.text.contains("Lv.15~20"), "v14: locked region pin shows 🔒 Lv.15~20 (준비 중) (%s)" % (skeleton_status_z.text if skeleton_status_z != null else "<null>"))
 	await _tap_control(_find(town, "FieldMapCancelButton"))
 	check(not field_map_modal.visible, "Closing 사냥터 지도 modal with 닫기")
 

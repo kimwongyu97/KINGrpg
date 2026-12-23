@@ -193,18 +193,25 @@ const ITEM_GRADE_BBCODE := {
 	"unique": "bf66ff",
 	"legendary": "c71f2e",
 }
-## 잡화상인 판매 목록 — 소모품 + 상점 전용 기본 장비(Lv.1 · Lv.5)만.
-## Lv.10 이상 · 고급/희귀/유니크 장비는 사냥터 몬스터 · 네임드 드랍 전용이다.
+## 잡화상인 판매 목록 — 소모품 + 직업 전용 normal 등급 장비(요구 레벨 1·5·10·20·30·40·48 · 6부위 × 3직업 = 126종).
+## 상점 장비는 같은 티어의 uncommon(고급) 보스 드랍 장비보다 항상 약하다. uncommon 장비는 상점에서 팔지 않는다.
+## 반지·목걸이·벨트 장신구는 상점이 아닌 대장장이 [제작] 탭에서만 만든다(CRAFT_RECIPES).
 const SHOP_ITEM_IDS := [
 	"potion_hp", "potion_mp",
-	# Lv.1 시작 장비
-	"starter_sword", "starter_bow", "starter_staff",
-	"oak_shield", "leather_quiver", "apprentice_orb",
-	"cloth_hat", "cloth_top", "iron_glove", "leather_shoes", "copper_ring", "wood_necklace", "leather_belt",
-	# Lv.5 기본 장비 (드랍 장비보다 성능이 낮은 도감용 장비)
-	"steel_sword", "hunter_bow", "oak_staff",
-	"sturdy_shield", "sturdy_quiver", "crystal_shard_orb",
-	"leather_cap", "leather_armor", "leather_gloves", "traveler_boots", "silver_ring", "bronze_necklace", "sturdy_belt",
+	# Lv.1 직업 전용 normal 장비 (18종 = 6부위 × 3직업)
+	"starter_sword", "starter_bow", "starter_staff", "oak_shield", "leather_quiver", "apprentice_orb", "cloth_hat", "ranger_helm_1", "mage_helm_1", "cloth_top", "ranger_armor_1", "mage_armor_1", "iron_glove", "ranger_gloves_1", "mage_gloves_1", "leather_shoes", "ranger_boots_1", "mage_boots_1",
+	# Lv.5 직업 전용 normal 장비 (18종 = 6부위 × 3직업)
+	"steel_sword", "hunter_bow", "oak_staff", "sturdy_shield", "sturdy_quiver", "crystal_shard_orb", "warrior_helm_5", "leather_cap", "mage_helm_5", "warrior_armor_5", "leather_armor", "mage_armor_5", "warrior_gloves_5", "leather_gloves", "mage_gloves_5", "warrior_boots_5", "traveler_boots", "mage_boots_5",
+	# Lv.10 직업 전용 normal 장비 (18종 = 6부위 × 3직업)
+	"warrior_sword_10", "ranger_bow_10", "mage_staff_10", "warrior_shield_10", "ranger_quiver_10", "mage_orb_10", "warrior_helm_10", "ranger_helm_10", "mage_helm_10", "warrior_armor_10", "ranger_armor_10", "mage_armor_10", "warrior_gloves_10", "ranger_gloves_10", "mage_gloves_10", "warrior_boots_10", "ranger_boots_10", "mage_boots_10",
+	# Lv.20 직업 전용 normal 장비 (18종 = 6부위 × 3직업)
+	"warrior_sword_20", "ranger_bow_20", "mage_staff_20", "warrior_shield_20", "ranger_quiver_20", "mage_orb_20", "warrior_helm_20", "ranger_helm_20", "mage_helm_20", "warrior_armor_20", "ranger_armor_20", "mage_armor_20", "warrior_gloves_20", "ranger_gloves_20", "mage_gloves_20", "warrior_boots_20", "ranger_boots_20", "mage_boots_20",
+	# Lv.30 직업 전용 normal 장비 (18종 = 6부위 × 3직업)
+	"warrior_sword_30", "ranger_bow_30", "mage_staff_30", "warrior_shield_30", "ranger_quiver_30", "mage_orb_30", "warrior_helm_30", "ranger_helm_30", "mage_helm_30", "warrior_armor_30", "ranger_armor_30", "mage_armor_30", "warrior_gloves_30", "ranger_gloves_30", "mage_gloves_30", "warrior_boots_30", "ranger_boots_30", "mage_boots_30",
+	# Lv.40 직업 전용 normal 장비 (18종 = 6부위 × 3직업)
+	"warrior_sword_40", "ranger_bow_40", "mage_staff_40", "warrior_shield_40", "ranger_quiver_40", "mage_orb_40", "warrior_helm_40", "ranger_helm_40", "mage_helm_40", "warrior_armor_40", "ranger_armor_40", "mage_armor_40", "warrior_gloves_40", "ranger_gloves_40", "mage_gloves_40", "warrior_boots_40", "ranger_boots_40", "mage_boots_40",
+	# Lv.48 직업 전용 normal 장비 (18종 = 6부위 × 3직업)
+	"warrior_sword_48", "ranger_bow_48", "mage_staff_48", "warrior_shield_48", "ranger_quiver_48", "mage_orb_48", "warrior_helm_48", "ranger_helm_48", "mage_helm_48", "warrior_armor_48", "ranger_armor_48", "mage_armor_48", "warrior_gloves_48", "ranger_gloves_48", "mage_gloves_48", "warrior_boots_48", "ranger_boots_48", "mage_boots_48",
 ]
 ## 최대 강화 실패 증발 안내 등 대장장이용 규칙 문자열은 Town.gd 와 GDD 참조.
 
@@ -220,82 +227,230 @@ const STARTER_WEAPON := {
 	"mage": "starter_staff",
 }
 
+## 직업별 시작 장비 — 6개 전투 부위(무기·보조·투구·갑옷·장갑·신발)는 모두 직업 전용이다.
+## 시작 시 무기·갑옷·신발을 착용하고, 장갑·투구는 가방에 들어 있다.
+const STARTER_GEAR := {
+	"warrior": {"weapon": "starter_sword", "helmet": "cloth_hat", "armor": "cloth_top", "gloves": "iron_glove", "boots": "leather_shoes"},
+	"ranger": {"weapon": "starter_bow", "helmet": "ranger_helm_1", "armor": "ranger_armor_1", "gloves": "ranger_gloves_1", "boots": "ranger_boots_1"},
+	"mage": {"weapon": "starter_staff", "helmet": "mage_helm_1", "armor": "mage_armor_1", "gloves": "mage_gloves_1", "boots": "mage_boots_1"},
+}
 const ITEM_INFO := {
-
 	"potion_hp": {"name": "체력 물약", "slot": "consumable", "stackable": true, "tier": "일반", "desc": "HP 50 회복", "effect": {"hp": 50}, "flavor": "붉게 빚어낸 체력 회복 물약. 한 병 마시면 상처가 아물고 기력이 돌아온다.", "price": 80, "color": Color(0.86, 0.27, 0.3, 1)},
 	"potion_mp": {"name": "마력 물약", "slot": "consumable", "stackable": true, "tier": "일반", "desc": "MP 30 회복", "effect": {"mp": 30}, "flavor": "푸른빛이 감도는 마력 회복 물약. 마나를 채워 마법을 이어 쓸 수 있게 한다.", "price": 100, "color": Color(0.27, 0.5, 0.9, 1)},
-	# --- 9칸 장비 카탈로그 (Lv.1 · 5 · 10 · 20 · 30 · 40 · 48) ---
-	# 무기 — 전사(검)
+	# --- v14 직업 전용 장비 카탈로그 — 상점 normal Lv.1·5·10·20·30·40·48 (전사·궁수·법사 전용) ---
+	# weapon — normal 상점 장비
 	"starter_sword": {"name": "초보자의 검", "slot": "weapon", "class": "warrior", "icon": "sword", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"atk": 4}, "desc": "공격 +4", "flavor": "초보 모험가에게 어울리는 소박한 장비. 묵직한 검날이 단단한 위용을 뽐낸다.", "price": 350, "color": Color(0.95, 0.96, 0.98, 1)},
 	"steel_sword": {"name": "강철 검", "slot": "weapon", "class": "warrior", "icon": "sword", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"atk": 10}, "desc": "공격 +10", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 묵직한 검날이 단단한 위용을 뽐낸다.", "price": 900, "color": Color(0.95, 0.96, 0.98, 1)},
-	"knight_longsword": {"name": "기사단의 장검", "slot": "weapon", "class": "warrior", "icon": "sword", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"atk": 18}, "desc": "공격 +18", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 묵직한 검날이 단단한 위용을 뽐낸다.", "price": 3000, "color": Color(0.35, 0.92, 0.45, 1)},
-	# 무기 — 궁수(활)
+	"warrior_sword_10": {"name": "견습 기사의 검", "slot": "weapon", "class": "warrior", "icon": "sword", "tier": "일반", "grade": "normal", "req_level": 10, "bonus": {"atk": 15}, "desc": "공격 +15", "flavor": "견습을 마친 모험가가 쓰기 좋은 장비. 묵직한 검날이 단단한 위용을 뽐낸다.", "price": 2000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_sword_20": {"name": "중갑 기사의 검", "slot": "weapon", "class": "warrior", "icon": "sword", "tier": "일반", "grade": "normal", "req_level": 20, "bonus": {"atk": 24}, "desc": "공격 +24", "flavor": "숙련된 모험가에게 어울리는 든든한 장비. 묵직한 검날이 단단한 위용을 뽐낸다.", "price": 5000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_sword_30": {"name": "왕국 기사의 대검", "slot": "weapon", "class": "warrior", "icon": "sword", "tier": "일반", "grade": "normal", "req_level": 30, "bonus": {"atk": 35}, "desc": "공격 +35", "flavor": "정예 모험가만이 다룰 수 있는 중량급 장비. 묵직한 검날이 단단한 위용을 뽐낸다.", "price": 10000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_sword_40": {"name": "철벽 기사의 검", "slot": "weapon", "class": "warrior", "icon": "sword", "tier": "일반", "grade": "normal", "req_level": 40, "bonus": {"atk": 48}, "desc": "공격 +48", "flavor": "전장을 휩쓸던 장인의 걸작 장비. 묵직한 검날이 단단한 위용을 뽐낸다.", "price": 20000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_sword_48": {"name": "기사왕의 성검", "slot": "weapon", "class": "warrior", "icon": "sword", "tier": "일반", "grade": "normal", "req_level": 48, "bonus": {"atk": 62}, "desc": "공격 +62", "flavor": "전설 속 영웅만이 다룬다는 최강의 장비. 묵직한 검날이 단단한 위용을 뽐낸다.", "price": 32000, "color": Color(0.95, 0.96, 0.98, 1)},
 	"starter_bow": {"name": "초보자의 활", "slot": "weapon", "class": "ranger", "icon": "bow", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"atk": 3}, "desc": "공격 +3", "flavor": "초보 모험가에게 어울리는 소박한 장비. 팽팽한 활시위가 날카로운 울림을 낸다.", "price": 350, "color": Color(0.95, 0.96, 0.98, 1)},
 	"hunter_bow": {"name": "사냥꾼의 활", "slot": "weapon", "class": "ranger", "icon": "bow", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"atk": 9}, "desc": "공격 +9", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 팽팽한 활시위가 날카로운 울림을 낸다.", "price": 900, "color": Color(0.95, 0.96, 0.98, 1)},
-	"wind_composite_bow": {"name": "바람의 컴포지트 보우", "slot": "weapon", "class": "ranger", "icon": "bow", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"atk": 17}, "desc": "공격 +17", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 팽팽한 활시위가 날카로운 울림을 낸다.", "price": 3000, "color": Color(0.35, 0.92, 0.45, 1)},
-	# 무기 — 법사(지팡이)
+	"ranger_bow_10": {"name": "견습 사냥꾼의 활", "slot": "weapon", "class": "ranger", "icon": "bow", "tier": "일반", "grade": "normal", "req_level": 10, "bonus": {"atk": 14}, "desc": "공격 +14", "flavor": "견습을 마친 모험가가 쓰기 좋은 장비. 팽팽한 활시위가 날카로운 울림을 낸다.", "price": 2000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_bow_20": {"name": "바람 추적자의 활", "slot": "weapon", "class": "ranger", "icon": "bow", "tier": "일반", "grade": "normal", "req_level": 20, "bonus": {"atk": 22}, "desc": "공격 +22", "flavor": "숙련된 모험가에게 어울리는 든든한 장비. 팽팽한 활시위가 날카로운 울림을 낸다.", "price": 5000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_bow_30": {"name": "폭풍 사냥꾼의 활", "slot": "weapon", "class": "ranger", "icon": "bow", "tier": "일반", "grade": "normal", "req_level": 30, "bonus": {"atk": 32}, "desc": "공격 +32", "flavor": "정예 모험가만이 다룰 수 있는 중량급 장비. 팽팽한 활시위가 날카로운 울림을 낸다.", "price": 10000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_bow_40": {"name": "유성 추적자의 활", "slot": "weapon", "class": "ranger", "icon": "bow", "tier": "일반", "grade": "normal", "req_level": 40, "bonus": {"atk": 44}, "desc": "공격 +44", "flavor": "전장을 휩쓸던 장인의 걸작 장비. 팽팽한 활시위가 날카로운 울림을 낸다.", "price": 20000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_bow_48": {"name": "천공의 활", "slot": "weapon", "class": "ranger", "icon": "bow", "tier": "일반", "grade": "normal", "req_level": 48, "bonus": {"atk": 56}, "desc": "공격 +56", "flavor": "전설 속 영웅만이 다룬다는 최강의 장비. 팽팽한 활시위가 날카로운 울림을 낸다.", "price": 32000, "color": Color(0.95, 0.96, 0.98, 1)},
 	"starter_staff": {"name": "초보자의 지팡이", "slot": "weapon", "class": "mage", "icon": "staff", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"atk": 4}, "desc": "공격 +4", "flavor": "초보 모험가에게 어울리는 소박한 장비. 지팡이 끝의 수정이 은은한 마력을 머금고 있다.", "price": 350, "color": Color(0.95, 0.96, 0.98, 1)},
 	"oak_staff": {"name": "참나무 지팡이", "slot": "weapon", "class": "mage", "icon": "staff", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"atk": 10}, "desc": "공격 +10", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 지팡이 끝의 수정이 은은한 마력을 머금고 있다.", "price": 900, "color": Color(0.95, 0.96, 0.98, 1)},
-	"rune_staff": {"name": "룬 스태프", "slot": "weapon", "class": "mage", "icon": "staff", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"atk": 18}, "desc": "공격 +18", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 지팡이 끝의 수정이 은은한 마력을 머금고 있다.", "price": 3000, "color": Color(0.35, 0.92, 0.45, 1)},
-	# 보조 — 전사(방패)
+	"mage_staff_10": {"name": "견습 마법사의 지팡이", "slot": "weapon", "class": "mage", "icon": "staff", "tier": "일반", "grade": "normal", "req_level": 10, "bonus": {"atk": 15}, "desc": "공격 +15", "flavor": "견습을 마친 모험가가 쓰기 좋은 장비. 지팡이 끝의 수정이 은은한 마력을 머금고 있다.", "price": 2000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_staff_20": {"name": "비전 마법사의 지팡이", "slot": "weapon", "class": "mage", "icon": "staff", "tier": "일반", "grade": "normal", "req_level": 20, "bonus": {"atk": 24}, "desc": "공격 +24", "flavor": "숙련된 모험가에게 어울리는 든든한 장비. 지팡이 끝의 수정이 은은한 마력을 머금고 있다.", "price": 5000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_staff_30": {"name": "대마법사의 지팡이", "slot": "weapon", "class": "mage", "icon": "staff", "tier": "일반", "grade": "normal", "req_level": 30, "bonus": {"atk": 34}, "desc": "공격 +34", "flavor": "정예 모험가만이 다룰 수 있는 중량급 장비. 지팡이 끝의 수정이 은은한 마력을 머금고 있다.", "price": 10000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_staff_40": {"name": "현자의 지팡이", "slot": "weapon", "class": "mage", "icon": "staff", "tier": "일반", "grade": "normal", "req_level": 40, "bonus": {"atk": 47}, "desc": "공격 +47", "flavor": "전장을 휩쓸던 장인의 걸작 장비. 지팡이 끝의 수정이 은은한 마력을 머금고 있다.", "price": 20000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_staff_48": {"name": "성광의 지팡이", "slot": "weapon", "class": "mage", "icon": "staff", "tier": "일반", "grade": "normal", "req_level": 48, "bonus": {"atk": 60}, "desc": "공격 +60", "flavor": "전설 속 영웅만이 다룬다는 최강의 장비. 지팡이 끝의 수정이 은은한 마력을 머금고 있다.", "price": 32000, "color": Color(0.95, 0.96, 0.98, 1)},
+	# offhand — normal 상점 장비
 	"oak_shield": {"name": "나무 방패", "slot": "offhand", "class": "warrior", "icon": "shield", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"def": 3}, "desc": "방어 +3", "flavor": "초보 모험가에게 어울리는 소박한 장비. 두툼한 방패면이 든든하게 몸을 지켜 준다.", "price": 300, "color": Color(0.95, 0.96, 0.98, 1)},
 	"sturdy_shield": {"name": "단단한 방패", "slot": "offhand", "class": "warrior", "icon": "shield", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"def": 6, "hp": 10}, "desc": "방어 +6 · HP +10", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 두툼한 방패면이 든든하게 몸을 지켜 준다.", "price": 800, "color": Color(0.95, 0.96, 0.98, 1)},
-	"iron_kite_shield": {"name": "철제 카이트 실드", "slot": "offhand", "class": "warrior", "icon": "shield", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"def": 10, "hp": 20}, "desc": "방어 +10 · HP +20", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 두툼한 방패면이 든든하게 몸을 지켜 준다.", "price": 2600, "color": Color(0.35, 0.92, 0.45, 1)},
-	# 보조 — 궁수(화살통)
+	"warrior_shield_10": {"name": "견습 기사의 방패", "slot": "offhand", "class": "warrior", "icon": "shield", "tier": "일반", "grade": "normal", "req_level": 10, "bonus": {"def": 7, "hp": 12}, "desc": "방어 +7 · HP +12", "flavor": "견습을 마친 모험가가 쓰기 좋은 장비. 두툼한 방패면이 든든하게 몸을 지켜 준다.", "price": 1800, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_shield_20": {"name": "중갑 기사의 방패", "slot": "offhand", "class": "warrior", "icon": "shield", "tier": "일반", "grade": "normal", "req_level": 20, "bonus": {"def": 14, "hp": 30}, "desc": "방어 +14 · HP +30", "flavor": "숙련된 모험가에게 어울리는 든든한 장비. 두툼한 방패면이 든든하게 몸을 지켜 준다.", "price": 4500, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_shield_30": {"name": "왕국 기사의 방패", "slot": "offhand", "class": "warrior", "icon": "shield", "tier": "일반", "grade": "normal", "req_level": 30, "bonus": {"def": 22, "hp": 48}, "desc": "방어 +22 · HP +48", "flavor": "정예 모험가만이 다룰 수 있는 중량급 장비. 두툼한 방패면이 든든하게 몸을 지켜 준다.", "price": 9000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_shield_40": {"name": "철벽 기사의 방패", "slot": "offhand", "class": "warrior", "icon": "shield", "tier": "일반", "grade": "normal", "req_level": 40, "bonus": {"def": 32, "hp": 72}, "desc": "방어 +32 · HP +72", "flavor": "전장을 휩쓸던 장인의 걸작 장비. 두툼한 방패면이 든든하게 몸을 지켜 준다.", "price": 18000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_shield_48": {"name": "기사왕의 방패", "slot": "offhand", "class": "warrior", "icon": "shield", "tier": "일반", "grade": "normal", "req_level": 48, "bonus": {"def": 44, "hp": 104}, "desc": "방어 +44 · HP +104", "flavor": "전설 속 영웅만이 다룬다는 최강의 장비. 두툼한 방패면이 든든하게 몸을 지켜 준다.", "price": 28000, "color": Color(0.95, 0.96, 0.98, 1)},
 	"leather_quiver": {"name": "가죽 화살통", "slot": "offhand", "class": "ranger", "icon": "quiver", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"atk": 2}, "desc": "공격 +2", "flavor": "초보 모험가에게 어울리는 소박한 장비. 가지런히 꽂힌 화살이 등 뒤에서 흔들린다.", "price": 300, "color": Color(0.95, 0.96, 0.98, 1)},
 	"sturdy_quiver": {"name": "튼튼한 화살통", "slot": "offhand", "class": "ranger", "icon": "quiver", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"atk": 5}, "desc": "공격 +5", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 가지런히 꽂힌 화살이 등 뒤에서 흔들린다.", "price": 800, "color": Color(0.95, 0.96, 0.98, 1)},
-	"feather_quiver": {"name": "깃털 화살통", "slot": "offhand", "class": "ranger", "icon": "quiver", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"atk": 8, "dex": 1}, "desc": "공격 +8 · 민첩 +1", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 가지런히 꽂힌 화살이 등 뒤에서 흔들린다.", "price": 2600, "color": Color(0.35, 0.92, 0.45, 1)},
-	# 보조 — 법사(보주)
+	"ranger_quiver_10": {"name": "견습 사냥꾼의 화살통", "slot": "offhand", "class": "ranger", "icon": "quiver", "tier": "일반", "grade": "normal", "req_level": 10, "bonus": {"atk": 7}, "desc": "공격 +7", "flavor": "견습을 마친 모험가가 쓰기 좋은 장비. 가지런히 꽂힌 화살이 등 뒤에서 흔들린다.", "price": 1800, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_quiver_20": {"name": "바람 추적자의 화살통", "slot": "offhand", "class": "ranger", "icon": "quiver", "tier": "일반", "grade": "normal", "req_level": 20, "bonus": {"atk": 12, "dex": 1}, "desc": "공격 +12 · 민첩 +1", "flavor": "숙련된 모험가에게 어울리는 든든한 장비. 가지런히 꽂힌 화살이 등 뒤에서 흔들린다.", "price": 4500, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_quiver_30": {"name": "폭풍 사냥꾼의 화살통", "slot": "offhand", "class": "ranger", "icon": "quiver", "tier": "일반", "grade": "normal", "req_level": 30, "bonus": {"atk": 18, "dex": 2}, "desc": "공격 +18 · 민첩 +2", "flavor": "정예 모험가만이 다룰 수 있는 중량급 장비. 가지런히 꽂힌 화살이 등 뒤에서 흔들린다.", "price": 9000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_quiver_40": {"name": "유성 추적자의 화살통", "slot": "offhand", "class": "ranger", "icon": "quiver", "tier": "일반", "grade": "normal", "req_level": 40, "bonus": {"atk": 25, "dex": 3}, "desc": "공격 +25 · 민첩 +3", "flavor": "전장을 휩쓸던 장인의 걸작 장비. 가지런히 꽂힌 화살이 등 뒤에서 흔들린다.", "price": 18000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_quiver_48": {"name": "천공의 화살통", "slot": "offhand", "class": "ranger", "icon": "quiver", "tier": "일반", "grade": "normal", "req_level": 48, "bonus": {"atk": 33, "dex": 4}, "desc": "공격 +33 · 민첩 +4", "flavor": "전설 속 영웅만이 다룬다는 최강의 장비. 가지런히 꽂힌 화살이 등 뒤에서 흔들린다.", "price": 28000, "color": Color(0.95, 0.96, 0.98, 1)},
 	"apprentice_orb": {"name": "유리 보주", "slot": "offhand", "class": "mage", "icon": "orb", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"atk": 2}, "desc": "공격 +2", "flavor": "초보 모험가에게 어울리는 소박한 장비. 둥근 보주 안에서 푸른 빛이 일렁인다.", "price": 300, "color": Color(0.95, 0.96, 0.98, 1)},
 	"crystal_shard_orb": {"name": "수정 조각 보주", "slot": "offhand", "class": "mage", "icon": "orb", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"atk": 5, "mp": 10}, "desc": "공격 +5 · MP +10", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 둥근 보주 안에서 푸른 빛이 일렁인다.", "price": 800, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_orb_10": {"name": "견습 마법사의 보주", "slot": "offhand", "class": "mage", "icon": "orb", "tier": "일반", "grade": "normal", "req_level": 10, "bonus": {"atk": 7, "mp": 14}, "desc": "공격 +7 · MP +14", "flavor": "견습을 마친 모험가가 쓰기 좋은 장비. 둥근 보주 안에서 푸른 빛이 일렁인다.", "price": 1800, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_orb_20": {"name": "비전 마법사의 보주", "slot": "offhand", "class": "mage", "icon": "orb", "tier": "일반", "grade": "normal", "req_level": 20, "bonus": {"atk": 12, "mp": 28}, "desc": "공격 +12 · MP +28", "flavor": "숙련된 모험가에게 어울리는 든든한 장비. 둥근 보주 안에서 푸른 빛이 일렁인다.", "price": 4500, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_orb_30": {"name": "대마법사의 보주", "slot": "offhand", "class": "mage", "icon": "orb", "tier": "일반", "grade": "normal", "req_level": 30, "bonus": {"atk": 18, "mp": 46}, "desc": "공격 +18 · MP +46", "flavor": "정예 모험가만이 다룰 수 있는 중량급 장비. 둥근 보주 안에서 푸른 빛이 일렁인다.", "price": 9000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_orb_40": {"name": "현자의 보주", "slot": "offhand", "class": "mage", "icon": "orb", "tier": "일반", "grade": "normal", "req_level": 40, "bonus": {"atk": 25, "mp": 68}, "desc": "공격 +25 · MP +68", "flavor": "전장을 휩쓸던 장인의 걸작 장비. 둥근 보주 안에서 푸른 빛이 일렁인다.", "price": 18000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_orb_48": {"name": "성광의 보주", "slot": "offhand", "class": "mage", "icon": "orb", "tier": "일반", "grade": "normal", "req_level": 48, "bonus": {"atk": 33, "mp": 96}, "desc": "공격 +33 · MP +96", "flavor": "전설 속 영웅만이 다룬다는 최강의 장비. 둥근 보주 안에서 푸른 빛이 일렁인다.", "price": 28000, "color": Color(0.95, 0.96, 0.98, 1)},
+	# helmet — normal 상점 장비
+	"cloth_hat": {"name": "천 모자", "slot": "helmet", "class": "warrior", "icon": "helmet", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"def": 1}, "desc": "방어 +1", "flavor": "초보 모험가에게 어울리는 소박한 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 250, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_helm_5": {"name": "무쇠 투구", "slot": "helmet", "class": "warrior", "icon": "helmet", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"def": 3, "hp": 5}, "desc": "방어 +3 · HP +5", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 600, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_helm_10": {"name": "견습 기사의 투구", "slot": "helmet", "class": "warrior", "icon": "helmet", "tier": "일반", "grade": "normal", "req_level": 10, "bonus": {"def": 4, "hp": 8}, "desc": "방어 +4 · HP +8", "flavor": "견습을 마친 모험가가 쓰기 좋은 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 1400, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_helm_20": {"name": "중갑 기사의 투구", "slot": "helmet", "class": "warrior", "icon": "helmet", "tier": "일반", "grade": "normal", "req_level": 20, "bonus": {"def": 8, "hp": 18}, "desc": "방어 +8 · HP +18", "flavor": "숙련된 모험가에게 어울리는 든든한 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 3500, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_helm_30": {"name": "왕국 기사의 투구", "slot": "helmet", "class": "warrior", "icon": "helmet", "tier": "일반", "grade": "normal", "req_level": 30, "bonus": {"def": 12, "hp": 30}, "desc": "방어 +12 · HP +30", "flavor": "정예 모험가만이 다룰 수 있는 중량급 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 7000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_helm_40": {"name": "철벽 기사의 투구", "slot": "helmet", "class": "warrior", "icon": "helmet", "tier": "일반", "grade": "normal", "req_level": 40, "bonus": {"def": 17, "hp": 45}, "desc": "방어 +17 · HP +45", "flavor": "전장을 휩쓸던 장인의 걸작 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 14000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_helm_48": {"name": "기사왕의 투구", "slot": "helmet", "class": "warrior", "icon": "helmet", "tier": "일반", "grade": "normal", "req_level": 48, "bonus": {"def": 23, "hp": 60}, "desc": "방어 +23 · HP +60", "flavor": "전설 속 영웅만이 다룬다는 최강의 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 22000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_helm_1": {"name": "낡은 가죽 두건", "slot": "helmet", "class": "ranger", "icon": "helmet", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"def": 1}, "desc": "방어 +1", "flavor": "초보 모험가에게 어울리는 소박한 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 250, "color": Color(0.95, 0.96, 0.98, 1)},
+	"leather_cap": {"name": "가죽 모자", "slot": "helmet", "class": "ranger", "icon": "helmet", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"def": 3, "hp": 5}, "desc": "방어 +3 · HP +5", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 600, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_helm_10": {"name": "견습 사냥꾼의 두건", "slot": "helmet", "class": "ranger", "icon": "helmet", "tier": "일반", "grade": "normal", "req_level": 10, "bonus": {"def": 4, "hp": 8}, "desc": "방어 +4 · HP +8", "flavor": "견습을 마친 모험가가 쓰기 좋은 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 1400, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_helm_20": {"name": "바람 추적자의 두건", "slot": "helmet", "class": "ranger", "icon": "helmet", "tier": "일반", "grade": "normal", "req_level": 20, "bonus": {"def": 8, "hp": 18}, "desc": "방어 +8 · HP +18", "flavor": "숙련된 모험가에게 어울리는 든든한 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 3500, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_helm_30": {"name": "폭풍 사냥꾼의 두건", "slot": "helmet", "class": "ranger", "icon": "helmet", "tier": "일반", "grade": "normal", "req_level": 30, "bonus": {"def": 12, "hp": 30}, "desc": "방어 +12 · HP +30", "flavor": "정예 모험가만이 다룰 수 있는 중량급 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 7000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_helm_40": {"name": "유성 추적자의 두건", "slot": "helmet", "class": "ranger", "icon": "helmet", "tier": "일반", "grade": "normal", "req_level": 40, "bonus": {"def": 17, "hp": 45}, "desc": "방어 +17 · HP +45", "flavor": "전장을 휩쓸던 장인의 걸작 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 14000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_helm_48": {"name": "천공의 두건", "slot": "helmet", "class": "ranger", "icon": "helmet", "tier": "일반", "grade": "normal", "req_level": 48, "bonus": {"def": 23, "hp": 60}, "desc": "방어 +23 · HP +60", "flavor": "전설 속 영웅만이 다룬다는 최강의 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 22000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_helm_1": {"name": "낡은 마법모자", "slot": "helmet", "class": "mage", "icon": "helmet", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"def": 1}, "desc": "방어 +1", "flavor": "초보 모험가에게 어울리는 소박한 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 250, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_helm_5": {"name": "수련생 마법모자", "slot": "helmet", "class": "mage", "icon": "helmet", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"def": 3, "hp": 5}, "desc": "방어 +3 · HP +5", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 600, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_helm_10": {"name": "견습 마법사의 모자", "slot": "helmet", "class": "mage", "icon": "helmet", "tier": "일반", "grade": "normal", "req_level": 10, "bonus": {"def": 4, "hp": 8}, "desc": "방어 +4 · HP +8", "flavor": "견습을 마친 모험가가 쓰기 좋은 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 1400, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_helm_20": {"name": "비전 마법사의 모자", "slot": "helmet", "class": "mage", "icon": "helmet", "tier": "일반", "grade": "normal", "req_level": 20, "bonus": {"def": 8, "hp": 18}, "desc": "방어 +8 · HP +18", "flavor": "숙련된 모험가에게 어울리는 든든한 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 3500, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_helm_30": {"name": "대마법사의 모자", "slot": "helmet", "class": "mage", "icon": "helmet", "tier": "일반", "grade": "normal", "req_level": 30, "bonus": {"def": 12, "hp": 30}, "desc": "방어 +12 · HP +30", "flavor": "정예 모험가만이 다룰 수 있는 중량급 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 7000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_helm_40": {"name": "현자의 모자", "slot": "helmet", "class": "mage", "icon": "helmet", "tier": "일반", "grade": "normal", "req_level": 40, "bonus": {"def": 17, "hp": 45}, "desc": "방어 +17 · HP +45", "flavor": "전장을 휩쓸던 장인의 걸작 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 14000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_helm_48": {"name": "성광의 관", "slot": "helmet", "class": "mage", "icon": "helmet", "tier": "일반", "grade": "normal", "req_level": 48, "bonus": {"def": 23, "hp": 60}, "desc": "방어 +23 · HP +60", "flavor": "전설 속 영웅만이 다룬다는 최강의 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 22000, "color": Color(0.95, 0.96, 0.98, 1)},
+	# armor — normal 상점 장비
+	"cloth_top": {"name": "수련생 상의", "slot": "armor", "class": "warrior", "icon": "armor", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"def": 2}, "desc": "방어 +2", "flavor": "초보 모험가에게 어울리는 소박한 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 180, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_armor_5": {"name": "무쇠 판금갑", "slot": "armor", "class": "warrior", "icon": "armor", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"def": 5, "hp": 10}, "desc": "방어 +5 · HP +10", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 800, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_armor_10": {"name": "견습 기사의 갑옷", "slot": "armor", "class": "warrior", "icon": "armor", "tier": "일반", "grade": "normal", "req_level": 10, "bonus": {"def": 7, "hp": 14}, "desc": "방어 +7 · HP +14", "flavor": "견습을 마친 모험가가 쓰기 좋은 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 1700, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_armor_20": {"name": "중갑 기사의 판금갑", "slot": "armor", "class": "warrior", "icon": "armor", "tier": "일반", "grade": "normal", "req_level": 20, "bonus": {"def": 12, "hp": 28}, "desc": "방어 +12 · HP +28", "flavor": "숙련된 모험가에게 어울리는 든든한 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 4200, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_armor_30": {"name": "왕국 기사의 판금갑", "slot": "armor", "class": "warrior", "icon": "armor", "tier": "일반", "grade": "normal", "req_level": 30, "bonus": {"def": 18, "hp": 44}, "desc": "방어 +18 · HP +44", "flavor": "정예 모험가만이 다룰 수 있는 중량급 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 8500, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_armor_40": {"name": "철벽 기사의 판금갑", "slot": "armor", "class": "warrior", "icon": "armor", "tier": "일반", "grade": "normal", "req_level": 40, "bonus": {"def": 25, "hp": 64}, "desc": "방어 +25 · HP +64", "flavor": "전장을 휩쓸던 장인의 걸작 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 17000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_armor_48": {"name": "기사왕의 판금갑", "slot": "armor", "class": "warrior", "icon": "armor", "tier": "일반", "grade": "normal", "req_level": 48, "bonus": {"def": 33, "hp": 88}, "desc": "방어 +33 · HP +88", "flavor": "전설 속 영웅만이 다룬다는 최강의 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 26000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_armor_1": {"name": "낡은 가죽 조끼", "slot": "armor", "class": "ranger", "icon": "armor", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"def": 2}, "desc": "방어 +2", "flavor": "초보 모험가에게 어울리는 소박한 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 180, "color": Color(0.95, 0.96, 0.98, 1)},
+	"leather_armor": {"name": "가죽 갑옷", "slot": "armor", "class": "ranger", "icon": "armor", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"def": 5, "hp": 10}, "desc": "방어 +5 · HP +10", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 800, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_armor_10": {"name": "견습 사냥꾼의 경갑", "slot": "armor", "class": "ranger", "icon": "armor", "tier": "일반", "grade": "normal", "req_level": 10, "bonus": {"def": 7, "hp": 14}, "desc": "방어 +7 · HP +14", "flavor": "견습을 마친 모험가가 쓰기 좋은 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 1700, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_armor_20": {"name": "바람 추적자의 경갑", "slot": "armor", "class": "ranger", "icon": "armor", "tier": "일반", "grade": "normal", "req_level": 20, "bonus": {"def": 12, "hp": 28}, "desc": "방어 +12 · HP +28", "flavor": "숙련된 모험가에게 어울리는 든든한 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 4200, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_armor_30": {"name": "폭풍 사냥꾼의 경갑", "slot": "armor", "class": "ranger", "icon": "armor", "tier": "일반", "grade": "normal", "req_level": 30, "bonus": {"def": 18, "hp": 44}, "desc": "방어 +18 · HP +44", "flavor": "정예 모험가만이 다룰 수 있는 중량급 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 8500, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_armor_40": {"name": "유성 추적자의 경갑", "slot": "armor", "class": "ranger", "icon": "armor", "tier": "일반", "grade": "normal", "req_level": 40, "bonus": {"def": 25, "hp": 64}, "desc": "방어 +25 · HP +64", "flavor": "전장을 휩쓸던 장인의 걸작 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 17000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_armor_48": {"name": "천공의 경갑", "slot": "armor", "class": "ranger", "icon": "armor", "tier": "일반", "grade": "normal", "req_level": 48, "bonus": {"def": 33, "hp": 88}, "desc": "방어 +33 · HP +88", "flavor": "전설 속 영웅만이 다룬다는 최강의 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 26000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_armor_1": {"name": "낡은 로브", "slot": "armor", "class": "mage", "icon": "armor", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"def": 2}, "desc": "방어 +2", "flavor": "초보 모험가에게 어울리는 소박한 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 180, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_armor_5": {"name": "수련생 로브", "slot": "armor", "class": "mage", "icon": "armor", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"def": 5, "hp": 10}, "desc": "방어 +5 · HP +10", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 800, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_armor_10": {"name": "견습 마법사의 로브", "slot": "armor", "class": "mage", "icon": "armor", "tier": "일반", "grade": "normal", "req_level": 10, "bonus": {"def": 7, "hp": 14}, "desc": "방어 +7 · HP +14", "flavor": "견습을 마친 모험가가 쓰기 좋은 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 1700, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_armor_20": {"name": "비전 마법사의 로브", "slot": "armor", "class": "mage", "icon": "armor", "tier": "일반", "grade": "normal", "req_level": 20, "bonus": {"def": 12, "hp": 28}, "desc": "방어 +12 · HP +28", "flavor": "숙련된 모험가에게 어울리는 든든한 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 4200, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_armor_30": {"name": "대마법사의 로브", "slot": "armor", "class": "mage", "icon": "armor", "tier": "일반", "grade": "normal", "req_level": 30, "bonus": {"def": 18, "hp": 44}, "desc": "방어 +18 · HP +44", "flavor": "정예 모험가만이 다룰 수 있는 중량급 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 8500, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_armor_40": {"name": "현자의 로브", "slot": "armor", "class": "mage", "icon": "armor", "tier": "일반", "grade": "normal", "req_level": 40, "bonus": {"def": 25, "hp": 64}, "desc": "방어 +25 · HP +64", "flavor": "전장을 휩쓸던 장인의 걸작 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 17000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_armor_48": {"name": "성광의 로브", "slot": "armor", "class": "mage", "icon": "armor", "tier": "일반", "grade": "normal", "req_level": 48, "bonus": {"def": 33, "hp": 88}, "desc": "방어 +33 · HP +88", "flavor": "전설 속 영웅만이 다룬다는 최강의 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 26000, "color": Color(0.95, 0.96, 0.98, 1)},
+	# gloves — normal 상점 장비
+	"iron_glove": {"name": "무쇠 장갑", "slot": "gloves", "class": "warrior", "icon": "gloves", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"def": 2}, "desc": "방어 +2", "flavor": "초보 모험가에게 어울리는 소박한 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 220, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_gloves_5": {"name": "무쇠 건틀릿", "slot": "gloves", "class": "warrior", "icon": "gloves", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"def": 3, "atk": 1}, "desc": "공격 +1 · 방어 +3", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 600, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_gloves_10": {"name": "견습 기사의 건틀릿", "slot": "gloves", "class": "warrior", "icon": "gloves", "tier": "일반", "grade": "normal", "req_level": 10, "bonus": {"def": 4, "atk": 1}, "desc": "공격 +1 · 방어 +4", "flavor": "견습을 마친 모험가가 쓰기 좋은 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 1300, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_gloves_20": {"name": "중갑 기사의 건틀릿", "slot": "gloves", "class": "warrior", "icon": "gloves", "tier": "일반", "grade": "normal", "req_level": 20, "bonus": {"def": 8, "atk": 3}, "desc": "공격 +3 · 방어 +8", "flavor": "숙련된 모험가에게 어울리는 든든한 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 3200, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_gloves_30": {"name": "왕국 기사의 건틀릿", "slot": "gloves", "class": "warrior", "icon": "gloves", "tier": "일반", "grade": "normal", "req_level": 30, "bonus": {"def": 12, "atk": 5}, "desc": "공격 +5 · 방어 +12", "flavor": "정예 모험가만이 다룰 수 있는 중량급 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 6500, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_gloves_40": {"name": "철벽 기사의 건틀릿", "slot": "gloves", "class": "warrior", "icon": "gloves", "tier": "일반", "grade": "normal", "req_level": 40, "bonus": {"def": 16, "atk": 7}, "desc": "공격 +7 · 방어 +16", "flavor": "전장을 휩쓸던 장인의 걸작 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 13000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_gloves_48": {"name": "기사왕의 건틀릿", "slot": "gloves", "class": "warrior", "icon": "gloves", "tier": "일반", "grade": "normal", "req_level": 48, "bonus": {"def": 21, "atk": 9}, "desc": "공격 +9 · 방어 +21", "flavor": "전설 속 영웅만이 다룬다는 최강의 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 20000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_gloves_1": {"name": "낡은 가죽 장갑", "slot": "gloves", "class": "ranger", "icon": "gloves", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"def": 2}, "desc": "방어 +2", "flavor": "초보 모험가에게 어울리는 소박한 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 220, "color": Color(0.95, 0.96, 0.98, 1)},
+	"leather_gloves": {"name": "가죽 장갑", "slot": "gloves", "class": "ranger", "icon": "gloves", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"def": 3, "atk": 1}, "desc": "공격 +1 · 방어 +3", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 600, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_gloves_10": {"name": "견습 사냥꾼의 장갑", "slot": "gloves", "class": "ranger", "icon": "gloves", "tier": "일반", "grade": "normal", "req_level": 10, "bonus": {"def": 4, "atk": 1}, "desc": "공격 +1 · 방어 +4", "flavor": "견습을 마친 모험가가 쓰기 좋은 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 1300, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_gloves_20": {"name": "바람 추적자의 장갑", "slot": "gloves", "class": "ranger", "icon": "gloves", "tier": "일반", "grade": "normal", "req_level": 20, "bonus": {"def": 8, "atk": 3}, "desc": "공격 +3 · 방어 +8", "flavor": "숙련된 모험가에게 어울리는 든든한 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 3200, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_gloves_30": {"name": "폭풍 사냥꾼의 장갑", "slot": "gloves", "class": "ranger", "icon": "gloves", "tier": "일반", "grade": "normal", "req_level": 30, "bonus": {"def": 12, "atk": 5}, "desc": "공격 +5 · 방어 +12", "flavor": "정예 모험가만이 다룰 수 있는 중량급 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 6500, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_gloves_40": {"name": "유성 추적자의 장갑", "slot": "gloves", "class": "ranger", "icon": "gloves", "tier": "일반", "grade": "normal", "req_level": 40, "bonus": {"def": 16, "atk": 7}, "desc": "공격 +7 · 방어 +16", "flavor": "전장을 휩쓸던 장인의 걸작 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 13000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_gloves_48": {"name": "천공의 장갑", "slot": "gloves", "class": "ranger", "icon": "gloves", "tier": "일반", "grade": "normal", "req_level": 48, "bonus": {"def": 21, "atk": 9}, "desc": "공격 +9 · 방어 +21", "flavor": "전설 속 영웅만이 다룬다는 최강의 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 20000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_gloves_1": {"name": "낡은 천 장갑", "slot": "gloves", "class": "mage", "icon": "gloves", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"def": 2}, "desc": "방어 +2", "flavor": "초보 모험가에게 어울리는 소박한 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 220, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_gloves_5": {"name": "수련생 장갑", "slot": "gloves", "class": "mage", "icon": "gloves", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"def": 3, "atk": 1}, "desc": "공격 +1 · 방어 +3", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 600, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_gloves_10": {"name": "견습 마법사의 장갑", "slot": "gloves", "class": "mage", "icon": "gloves", "tier": "일반", "grade": "normal", "req_level": 10, "bonus": {"def": 4, "atk": 1}, "desc": "공격 +1 · 방어 +4", "flavor": "견습을 마친 모험가가 쓰기 좋은 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 1300, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_gloves_20": {"name": "비전 마법사의 장갑", "slot": "gloves", "class": "mage", "icon": "gloves", "tier": "일반", "grade": "normal", "req_level": 20, "bonus": {"def": 8, "atk": 3}, "desc": "공격 +3 · 방어 +8", "flavor": "숙련된 모험가에게 어울리는 든든한 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 3200, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_gloves_30": {"name": "대마법사의 장갑", "slot": "gloves", "class": "mage", "icon": "gloves", "tier": "일반", "grade": "normal", "req_level": 30, "bonus": {"def": 12, "atk": 5}, "desc": "공격 +5 · 방어 +12", "flavor": "정예 모험가만이 다룰 수 있는 중량급 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 6500, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_gloves_40": {"name": "현자의 장갑", "slot": "gloves", "class": "mage", "icon": "gloves", "tier": "일반", "grade": "normal", "req_level": 40, "bonus": {"def": 16, "atk": 7}, "desc": "공격 +7 · 방어 +16", "flavor": "전장을 휩쓸던 장인의 걸작 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 13000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_gloves_48": {"name": "성광의 장갑", "slot": "gloves", "class": "mage", "icon": "gloves", "tier": "일반", "grade": "normal", "req_level": 48, "bonus": {"def": 21, "atk": 9}, "desc": "공격 +9 · 방어 +21", "flavor": "전설 속 영웅만이 다룬다는 최강의 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 20000, "color": Color(0.95, 0.96, 0.98, 1)},
+	# boots — normal 상점 장비
+	"leather_shoes": {"name": "가죽 신발", "slot": "boots", "class": "warrior", "icon": "boots", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"def": 1}, "desc": "방어 +1", "flavor": "초보 모험가에게 어울리는 소박한 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 120, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_boots_5": {"name": "무쇠 철화", "slot": "boots", "class": "warrior", "icon": "boots", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"def": 2}, "desc": "방어 +2", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 500, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_boots_10": {"name": "견습 기사의 철화", "slot": "boots", "class": "warrior", "icon": "boots", "tier": "일반", "grade": "normal", "req_level": 10, "bonus": {"def": 3}, "desc": "방어 +3", "flavor": "견습을 마친 모험가가 쓰기 좋은 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 1100, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_boots_20": {"name": "중갑 기사의 철화", "slot": "boots", "class": "warrior", "icon": "boots", "tier": "일반", "grade": "normal", "req_level": 20, "bonus": {"def": 7, "dex": 1}, "desc": "방어 +7 · 민첩 +1", "flavor": "숙련된 모험가에게 어울리는 든든한 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 2800, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_boots_30": {"name": "왕국 기사의 철화", "slot": "boots", "class": "warrior", "icon": "boots", "tier": "일반", "grade": "normal", "req_level": 30, "bonus": {"def": 11, "dex": 2}, "desc": "방어 +11 · 민첩 +2", "flavor": "정예 모험가만이 다룰 수 있는 중량급 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 5600, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_boots_40": {"name": "철벽 기사의 철화", "slot": "boots", "class": "warrior", "icon": "boots", "tier": "일반", "grade": "normal", "req_level": 40, "bonus": {"def": 15, "dex": 3}, "desc": "방어 +15 · 민첩 +3", "flavor": "전장을 휩쓸던 장인의 걸작 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 11000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"warrior_boots_48": {"name": "기사왕의 철화", "slot": "boots", "class": "warrior", "icon": "boots", "tier": "일반", "grade": "normal", "req_level": 48, "bonus": {"def": 20, "dex": 4}, "desc": "방어 +20 · 민첩 +4", "flavor": "전설 속 영웅만이 다룬다는 최강의 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 17000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_boots_1": {"name": "낡은 가죽 장화", "slot": "boots", "class": "ranger", "icon": "boots", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"def": 1}, "desc": "방어 +1", "flavor": "초보 모험가에게 어울리는 소박한 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 120, "color": Color(0.95, 0.96, 0.98, 1)},
+	"traveler_boots": {"name": "여행자의 부츠", "slot": "boots", "class": "ranger", "icon": "boots", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"def": 2}, "desc": "방어 +2", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 500, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_boots_10": {"name": "견습 사냥꾼의 장화", "slot": "boots", "class": "ranger", "icon": "boots", "tier": "일반", "grade": "normal", "req_level": 10, "bonus": {"def": 3}, "desc": "방어 +3", "flavor": "견습을 마친 모험가가 쓰기 좋은 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 1100, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_boots_20": {"name": "바람 추적자의 장화", "slot": "boots", "class": "ranger", "icon": "boots", "tier": "일반", "grade": "normal", "req_level": 20, "bonus": {"def": 7, "dex": 1}, "desc": "방어 +7 · 민첩 +1", "flavor": "숙련된 모험가에게 어울리는 든든한 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 2800, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_boots_30": {"name": "폭풍 사냥꾼의 장화", "slot": "boots", "class": "ranger", "icon": "boots", "tier": "일반", "grade": "normal", "req_level": 30, "bonus": {"def": 11, "dex": 2}, "desc": "방어 +11 · 민첩 +2", "flavor": "정예 모험가만이 다룰 수 있는 중량급 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 5600, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_boots_40": {"name": "유성 추적자의 장화", "slot": "boots", "class": "ranger", "icon": "boots", "tier": "일반", "grade": "normal", "req_level": 40, "bonus": {"def": 15, "dex": 3}, "desc": "방어 +15 · 민첩 +3", "flavor": "전장을 휩쓸던 장인의 걸작 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 11000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"ranger_boots_48": {"name": "천공의 장화", "slot": "boots", "class": "ranger", "icon": "boots", "tier": "일반", "grade": "normal", "req_level": 48, "bonus": {"def": 20, "dex": 4}, "desc": "방어 +20 · 민첩 +4", "flavor": "전설 속 영웅만이 다룬다는 최강의 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 17000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_boots_1": {"name": "낡은 천 신발", "slot": "boots", "class": "mage", "icon": "boots", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"def": 1}, "desc": "방어 +1", "flavor": "초보 모험가에게 어울리는 소박한 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 120, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_boots_5": {"name": "수련생 신발", "slot": "boots", "class": "mage", "icon": "boots", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"def": 2}, "desc": "방어 +2", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 500, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_boots_10": {"name": "견습 마법사의 신발", "slot": "boots", "class": "mage", "icon": "boots", "tier": "일반", "grade": "normal", "req_level": 10, "bonus": {"def": 3}, "desc": "방어 +3", "flavor": "견습을 마친 모험가가 쓰기 좋은 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 1100, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_boots_20": {"name": "비전 마법사의 신발", "slot": "boots", "class": "mage", "icon": "boots", "tier": "일반", "grade": "normal", "req_level": 20, "bonus": {"def": 7, "dex": 1}, "desc": "방어 +7 · 민첩 +1", "flavor": "숙련된 모험가에게 어울리는 든든한 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 2800, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_boots_30": {"name": "대마법사의 신발", "slot": "boots", "class": "mage", "icon": "boots", "tier": "일반", "grade": "normal", "req_level": 30, "bonus": {"def": 11, "dex": 2}, "desc": "방어 +11 · 민첩 +2", "flavor": "정예 모험가만이 다룰 수 있는 중량급 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 5600, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_boots_40": {"name": "현자의 신발", "slot": "boots", "class": "mage", "icon": "boots", "tier": "일반", "grade": "normal", "req_level": 40, "bonus": {"def": 15, "dex": 3}, "desc": "방어 +15 · 민첩 +3", "flavor": "전장을 휩쓸던 장인의 걸작 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 11000, "color": Color(0.95, 0.96, 0.98, 1)},
+	"mage_boots_48": {"name": "성광의 신발", "slot": "boots", "class": "mage", "icon": "boots", "tier": "일반", "grade": "normal", "req_level": 48, "bonus": {"def": 20, "dex": 4}, "desc": "방어 +20 · 민첩 +4", "flavor": "전설 속 영웅만이 다룬다는 최강의 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 17000, "color": Color(0.95, 0.96, 0.98, 1)},
+	# --- 보스 전용 드랍 장비 (uncommon 고급 · 상점 미판매) — Lv.5 왕슬라임/황금 돼지 · Lv.10 황금 돼지/대왕 멧돼지 ---
+	# uncommon Lv.5 보스 드랍 장비
+	"warrior_weapon_u5": {"name": "단단한 강철 검", "slot": "weapon", "class": "warrior", "icon": "sword", "tier": "고급", "grade": "uncommon", "req_level": 5, "bonus": {"atk": 14}, "desc": "공격 +14", "flavor": "왕슬라임의 기운이 깃든 고급 장비. 묵직한 검날이 단단한 위용을 뽐낸다.", "price": 1400, "color": Color(0.35, 0.92, 0.45, 1)},
+	"ranger_weapon_u5": {"name": "탄력 있는 사냥 활", "slot": "weapon", "class": "ranger", "icon": "bow", "tier": "고급", "grade": "uncommon", "req_level": 5, "bonus": {"atk": 13}, "desc": "공격 +13", "flavor": "왕슬라임의 기운이 깃든 고급 장비. 팽팽한 활시위가 날카로운 울림을 낸다.", "price": 1400, "color": Color(0.35, 0.92, 0.45, 1)},
+	"mage_weapon_u5": {"name": "빛나는 수정 지팡이", "slot": "weapon", "class": "mage", "icon": "staff", "tier": "고급", "grade": "uncommon", "req_level": 5, "bonus": {"atk": 14}, "desc": "공격 +14", "flavor": "왕슬라임의 기운이 깃든 고급 장비. 지팡이 끝의 수정이 은은한 마력을 머금고 있다.", "price": 1400, "color": Color(0.35, 0.92, 0.45, 1)},
+	"warrior_offhand_u5": {"name": "단단한 강철 방패", "slot": "offhand", "class": "warrior", "icon": "shield", "tier": "고급", "grade": "uncommon", "req_level": 5, "bonus": {"def": 8, "hp": 14}, "desc": "방어 +8 · HP +14", "flavor": "왕슬라임의 기운이 깃든 고급 장비. 두툼한 방패면이 든든하게 몸을 지켜 준다.", "price": 1200, "color": Color(0.35, 0.92, 0.45, 1)},
+	"ranger_offhand_u5": {"name": "탄력 있는 화살통", "slot": "offhand", "class": "ranger", "icon": "quiver", "tier": "고급", "grade": "uncommon", "req_level": 5, "bonus": {"atk": 7, "dex": 1}, "desc": "공격 +7 · 민첩 +1", "flavor": "왕슬라임의 기운이 깃든 고급 장비. 가지런히 꽂힌 화살이 등 뒤에서 흔들린다.", "price": 1200, "color": Color(0.35, 0.92, 0.45, 1)},
+	"mage_offhand_u5": {"name": "빛나는 수정 보주", "slot": "offhand", "class": "mage", "icon": "orb", "tier": "고급", "grade": "uncommon", "req_level": 5, "bonus": {"atk": 7, "mp": 16}, "desc": "공격 +7 · MP +16", "flavor": "왕슬라임의 기운이 깃든 고급 장비. 둥근 보주 안에서 푸른 빛이 일렁인다.", "price": 1200, "color": Color(0.35, 0.92, 0.45, 1)},
+	"warrior_helmet_u5": {"name": "단단한 강철 투구", "slot": "helmet", "class": "warrior", "icon": "helmet", "tier": "고급", "grade": "uncommon", "req_level": 5, "bonus": {"def": 5, "hp": 12}, "desc": "방어 +5 · HP +12", "flavor": "왕슬라임의 기운이 깃든 고급 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 900, "color": Color(0.35, 0.92, 0.45, 1)},
+	"ranger_helmet_u5": {"name": "탄력 있는 가죽 두건", "slot": "helmet", "class": "ranger", "icon": "helmet", "tier": "고급", "grade": "uncommon", "req_level": 5, "bonus": {"def": 5, "hp": 12}, "desc": "방어 +5 · HP +12", "flavor": "왕슬라임의 기운이 깃든 고급 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 900, "color": Color(0.35, 0.92, 0.45, 1)},
+	"mage_helmet_u5": {"name": "빛나는 수정 모자", "slot": "helmet", "class": "mage", "icon": "helmet", "tier": "고급", "grade": "uncommon", "req_level": 5, "bonus": {"def": 5, "hp": 12}, "desc": "방어 +5 · HP +12", "flavor": "왕슬라임의 기운이 깃든 고급 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 900, "color": Color(0.35, 0.92, 0.45, 1)},
+	"warrior_armor_u5": {"name": "단단한 사슬 갑옷", "slot": "armor", "class": "warrior", "icon": "armor", "tier": "고급", "grade": "uncommon", "req_level": 5, "bonus": {"def": 7, "hp": 20}, "desc": "방어 +7 · HP +20", "flavor": "왕슬라임의 기운이 깃든 고급 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 1100, "color": Color(0.35, 0.92, 0.45, 1)},
+	"ranger_armor_u5": {"name": "탄력 있는 가죽 경갑", "slot": "armor", "class": "ranger", "icon": "armor", "tier": "고급", "grade": "uncommon", "req_level": 5, "bonus": {"def": 7, "hp": 20}, "desc": "방어 +7 · HP +20", "flavor": "왕슬라임의 기운이 깃든 고급 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 1100, "color": Color(0.35, 0.92, 0.45, 1)},
+	"mage_armor_u5": {"name": "빛나는 수정 로브", "slot": "armor", "class": "mage", "icon": "armor", "tier": "고급", "grade": "uncommon", "req_level": 5, "bonus": {"def": 7, "hp": 20}, "desc": "방어 +7 · HP +20", "flavor": "왕슬라임의 기운이 깃든 고급 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 1100, "color": Color(0.35, 0.92, 0.45, 1)},
+	"warrior_gloves_u5": {"name": "단단한 강철 건틀릿", "slot": "gloves", "class": "warrior", "icon": "gloves", "tier": "고급", "grade": "uncommon", "req_level": 5, "bonus": {"atk": 2, "def": 4}, "desc": "공격 +2 · 방어 +4", "flavor": "왕슬라임의 기운이 깃든 고급 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 900, "color": Color(0.35, 0.92, 0.45, 1)},
+	"ranger_gloves_u5": {"name": "탄력 있는 가죽 장갑", "slot": "gloves", "class": "ranger", "icon": "gloves", "tier": "고급", "grade": "uncommon", "req_level": 5, "bonus": {"atk": 2, "def": 4}, "desc": "공격 +2 · 방어 +4", "flavor": "왕슬라임의 기운이 깃든 고급 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 900, "color": Color(0.35, 0.92, 0.45, 1)},
+	"mage_gloves_u5": {"name": "빛나는 수정 장갑", "slot": "gloves", "class": "mage", "icon": "gloves", "tier": "고급", "grade": "uncommon", "req_level": 5, "bonus": {"atk": 2, "def": 4}, "desc": "공격 +2 · 방어 +4", "flavor": "왕슬라임의 기운이 깃든 고급 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 900, "color": Color(0.35, 0.92, 0.45, 1)},
+	"warrior_boots_u5": {"name": "단단한 강철 부츠", "slot": "boots", "class": "warrior", "icon": "boots", "tier": "고급", "grade": "uncommon", "req_level": 5, "bonus": {"def": 3, "dex": 1}, "desc": "방어 +3 · 민첩 +1", "flavor": "왕슬라임의 기운이 깃든 고급 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 800, "color": Color(0.35, 0.92, 0.45, 1)},
+	"ranger_boots_u5": {"name": "탄력 있는 가죽 장화", "slot": "boots", "class": "ranger", "icon": "boots", "tier": "고급", "grade": "uncommon", "req_level": 5, "bonus": {"def": 3, "dex": 1}, "desc": "방어 +3 · 민첩 +1", "flavor": "왕슬라임의 기운이 깃든 고급 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 800, "color": Color(0.35, 0.92, 0.45, 1)},
+	"mage_boots_u5": {"name": "빛나는 수정 신발", "slot": "boots", "class": "mage", "icon": "boots", "tier": "고급", "grade": "uncommon", "req_level": 5, "bonus": {"def": 3, "dex": 1}, "desc": "방어 +3 · 민첩 +1", "flavor": "왕슬라임의 기운이 깃든 고급 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 800, "color": Color(0.35, 0.92, 0.45, 1)},
+	# uncommon Lv.10 보스 드랍 장비
+	"knight_longsword": {"name": "기사단의 장검", "slot": "weapon", "class": "warrior", "icon": "sword", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"atk": 18}, "desc": "공격 +18", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 묵직한 검날이 단단한 위용을 뽐낸다.", "price": 3000, "color": Color(0.35, 0.92, 0.45, 1)},
+	"wind_composite_bow": {"name": "바람의 컴포지트 보우", "slot": "weapon", "class": "ranger", "icon": "bow", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"atk": 17}, "desc": "공격 +17", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 팽팽한 활시위가 날카로운 울림을 낸다.", "price": 3000, "color": Color(0.35, 0.92, 0.45, 1)},
+	"rune_staff": {"name": "룬 스태프", "slot": "weapon", "class": "mage", "icon": "staff", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"atk": 18}, "desc": "공격 +18", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 지팡이 끝의 수정이 은은한 마력을 머금고 있다.", "price": 3000, "color": Color(0.35, 0.92, 0.45, 1)},
+	"iron_kite_shield": {"name": "철제 카이트 실드", "slot": "offhand", "class": "warrior", "icon": "shield", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"def": 10, "hp": 20}, "desc": "방어 +10 · HP +20", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 두툼한 방패면이 든든하게 몸을 지켜 준다.", "price": 2600, "color": Color(0.35, 0.92, 0.45, 1)},
+	"feather_quiver": {"name": "깃털 화살통", "slot": "offhand", "class": "ranger", "icon": "quiver", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"atk": 8, "dex": 1}, "desc": "공격 +8 · 민첩 +1", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 가지런히 꽂힌 화살이 등 뒤에서 흔들린다.", "price": 2600, "color": Color(0.35, 0.92, 0.45, 1)},
 	"mana_crystal_orb": {"name": "마력 수정 보주", "slot": "offhand", "class": "mage", "icon": "orb", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"atk": 8, "mp": 20}, "desc": "공격 +8 · MP +20", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 둥근 보주 안에서 푸른 빛이 일렁인다.", "price": 2600, "color": Color(0.35, 0.92, 0.45, 1)},
-	# helmet
-	"cloth_hat": {"name": "천 모자", "slot": "helmet", "icon": "helmet", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"def": 1}, "desc": "방어 +1", "flavor": "초보 모험가에게 어울리는 소박한 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 250, "color": Color(0.95, 0.96, 0.98, 1)},
-	"leather_cap": {"name": "가죽 모자", "slot": "helmet", "icon": "helmet", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"def": 3, "hp": 5}, "desc": "방어 +3 · HP +5", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 600, "color": Color(0.95, 0.96, 0.98, 1)},
-	"iron_helmet": {"name": "철제 투구", "slot": "helmet", "icon": "helmet", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"def": 5, "hp": 10}, "desc": "방어 +5 · HP +10", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 2000, "color": Color(0.35, 0.92, 0.45, 1)},
-	# armor
-	"cloth_top": {"name": "수련생 상의", "slot": "armor", "icon": "armor", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"def": 2}, "desc": "방어 +2", "flavor": "초보 모험가에게 어울리는 소박한 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 180, "color": Color(0.95, 0.96, 0.98, 1)},
-	"leather_armor": {"name": "가죽 갑옷", "slot": "armor", "icon": "armor", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"def": 5, "hp": 10}, "desc": "방어 +5 · HP +10", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 800, "color": Color(0.95, 0.96, 0.98, 1)},
-	"chain_armor": {"name": "사슬 갑옷", "slot": "armor", "icon": "armor", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"def": 8, "hp": 20}, "desc": "방어 +8 · HP +20", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 2600, "color": Color(0.35, 0.92, 0.45, 1)},
-	# gloves
-	"iron_glove": {"name": "무쇠 장갑", "slot": "gloves", "icon": "gloves", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"def": 2}, "desc": "방어 +2", "flavor": "초보 모험가에게 어울리는 소박한 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 220, "color": Color(0.95, 0.96, 0.98, 1)},
-	"leather_gloves": {"name": "가죽 장갑", "slot": "gloves", "icon": "gloves", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"atk": 1, "def": 3}, "desc": "공격 +1 · 방어 +3", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 600, "color": Color(0.95, 0.96, 0.98, 1)},
-	"steel_gauntlets": {"name": "강철 건틀릿", "slot": "gloves", "icon": "gloves", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"atk": 2, "def": 5}, "desc": "공격 +2 · 방어 +5", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 2000, "color": Color(0.35, 0.92, 0.45, 1)},
-	# boots
-	"leather_shoes": {"name": "가죽 신발", "slot": "boots", "icon": "boots", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"def": 1}, "desc": "방어 +1", "flavor": "초보 모험가에게 어울리는 소박한 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 120, "color": Color(0.95, 0.96, 0.98, 1)},
-	"traveler_boots": {"name": "여행자의 부츠", "slot": "boots", "icon": "boots", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"def": 2}, "desc": "방어 +2", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 500, "color": Color(0.95, 0.96, 0.98, 1)},
-	"light_battle_boots": {"name": "경량 전투화", "slot": "boots", "icon": "boots", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"def": 4, "dex": 1}, "desc": "방어 +4 · 민첩 +1", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 1800, "color": Color(0.35, 0.92, 0.45, 1)},
-	# ring
-	"copper_ring": {"name": "구리 반지", "slot": "ring", "icon": "ring", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"luk": 1, "fire_res": 3}, "desc": "행운 +1 · 화염저항 +3", "flavor": "초보 모험가에게 어울리는 소박한 장비. 손가락에 끼우면 은은한 기운이 돈다.", "price": 180, "color": Color(0.95, 0.96, 0.98, 1)},
-	"silver_ring": {"name": "은 반지", "slot": "ring", "icon": "ring", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"atk": 1, "luk": 1, "fire_res": 4}, "desc": "공격 +1 · 행운 +1 · 화염저항 +4", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 손가락에 끼우면 은은한 기운이 돈다.", "price": 500, "color": Color(0.95, 0.96, 0.98, 1)},
+	"iron_helmet": {"name": "철제 투구", "slot": "helmet", "class": "warrior", "icon": "helmet", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"def": 5, "hp": 10}, "desc": "방어 +5 · HP +10", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 2000, "color": Color(0.35, 0.92, 0.45, 1)},
+	"chain_armor": {"name": "사슬 갑옷", "slot": "armor", "class": "warrior", "icon": "armor", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"def": 8, "hp": 20}, "desc": "방어 +8 · HP +20", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 2600, "color": Color(0.35, 0.92, 0.45, 1)},
+	"steel_gauntlets": {"name": "강철 건틀릿", "slot": "gloves", "class": "warrior", "icon": "gloves", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"atk": 2, "def": 5}, "desc": "공격 +2 · 방어 +5", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 2000, "color": Color(0.35, 0.92, 0.45, 1)},
+	"light_battle_boots": {"name": "경량 전투화", "slot": "boots", "class": "warrior", "icon": "boots", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"def": 4, "dex": 1}, "desc": "방어 +4 · 민첩 +1", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 1800, "color": Color(0.35, 0.92, 0.45, 1)},
+	"ranger_helmet_u10": {"name": "매의 가죽 투구", "slot": "helmet", "class": "ranger", "icon": "helmet", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"def": 5, "hp": 10}, "desc": "방어 +5 · HP +10", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 2000, "color": Color(0.35, 0.92, 0.45, 1)},
+	"ranger_armor_u10": {"name": "매의 경량 갑옷", "slot": "armor", "class": "ranger", "icon": "armor", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"def": 8, "hp": 20}, "desc": "방어 +8 · HP +20", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 2600, "color": Color(0.35, 0.92, 0.45, 1)},
+	"ranger_gloves_u10": {"name": "매의 장갑", "slot": "gloves", "class": "ranger", "icon": "gloves", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"atk": 2, "def": 5}, "desc": "공격 +2 · 방어 +5", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 2000, "color": Color(0.35, 0.92, 0.45, 1)},
+	"ranger_boots_u10": {"name": "매의 장화", "slot": "boots", "class": "ranger", "icon": "boots", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"def": 4, "dex": 1}, "desc": "방어 +4 · 민첩 +1", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 1800, "color": Color(0.35, 0.92, 0.45, 1)},
+	"mage_helmet_u10": {"name": "룬 마법모자", "slot": "helmet", "class": "mage", "icon": "helmet", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"def": 5, "hp": 10}, "desc": "방어 +5 · HP +10", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 머리를 감싸는 투구가 묵직하게 자리한다.", "price": 2000, "color": Color(0.35, 0.92, 0.45, 1)},
+	"mage_armor_u10": {"name": "룬 로브", "slot": "armor", "class": "mage", "icon": "armor", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"def": 8, "hp": 20}, "desc": "방어 +8 · HP +20", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 몸판을 감싸는 갑옷이 단단하게 버텨 준다.", "price": 2600, "color": Color(0.35, 0.92, 0.45, 1)},
+	"mage_gloves_u10": {"name": "룬 장갑", "slot": "gloves", "class": "mage", "icon": "gloves", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"atk": 2, "def": 5}, "desc": "공격 +2 · 방어 +5", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 손을 감싸는 장비가 생채기를 막아 준다.", "price": 2000, "color": Color(0.35, 0.92, 0.45, 1)},
+	"mage_boots_u10": {"name": "룬 신발", "slot": "boots", "class": "mage", "icon": "boots", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"def": 4, "dex": 1}, "desc": "방어 +4 · 민첩 +1", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 발걸음을 가볍게 받쳐 주는 신발이다.", "price": 1800, "color": Color(0.35, 0.92, 0.45, 1)},
+	# --- 장신구 (제작 전용 · 상점 미판매 · 드랍 없음) — 반지 · 목걸이 · 벨트 normal/uncommon ---
+	"copper_ring": {"name": "구리 반지", "slot": "ring", "icon": "ring", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"atk": 1, "hp": 10, "luk": 1, "fire_res": 3}, "desc": "공격 +1 · HP +10 · 행운 +1 · 화염저항 +3", "flavor": "초보 모험가에게 어울리는 소박한 장비. 손가락에 끼우면 은은한 기운이 돈다.", "price": 180, "color": Color(0.95, 0.96, 0.98, 1)},
+	"silver_ring": {"name": "은 반지", "slot": "ring", "icon": "ring", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"atk": 1, "hp": 15, "luk": 1, "fire_res": 4}, "desc": "공격 +1 · HP +15 · 행운 +1 · 화염저항 +4", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 손가락에 끼우면 은은한 기운이 돈다.", "price": 500, "color": Color(0.95, 0.96, 0.98, 1)},
 	"ruby_ring": {"name": "루비 반지", "slot": "ring", "icon": "ring", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"atk": 2, "luk": 2, "fire_res": 6}, "desc": "공격 +2 · 행운 +2 · 화염저항 +6", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 손가락에 끼우면 은은한 기운이 돈다.", "price": 1800, "color": Color(0.35, 0.92, 0.45, 1)},
-	# necklace
-	"wood_necklace": {"name": "나무 목걸이", "slot": "necklace", "icon": "necklace", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"fire_res": 3}, "desc": "화염저항 +3", "flavor": "초보 모험가에게 어울리는 소박한 장비. 가슴께에서 반짝이는 장신구다.", "price": 200, "color": Color(0.95, 0.96, 0.98, 1)},
+	"wood_necklace": {"name": "나무 목걸이", "slot": "necklace", "icon": "necklace", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"def": 1, "hp": 10, "mp": 5, "fire_res": 3}, "desc": "방어 +1 · HP +10 · MP +5 · 화염저항 +3", "flavor": "초보 모험가에게 어울리는 소박한 장비. 가슴께에서 반짝이는 장신구다.", "price": 200, "color": Color(0.95, 0.96, 0.98, 1)},
 	"bronze_necklace": {"name": "청동 목걸이", "slot": "necklace", "icon": "necklace", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"def": 1, "hp": 10, "mp": 5, "fire_res": 4}, "desc": "방어 +1 · HP +10 · MP +5 · 화염저항 +4", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 가슴께에서 반짝이는 장신구다.", "price": 600, "color": Color(0.95, 0.96, 0.98, 1)},
 	"silver_pendant": {"name": "은빛 팬던트", "slot": "necklace", "icon": "necklace", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"def": 2, "hp": 20, "mp": 10, "fire_res": 8}, "desc": "방어 +2 · HP +20 · MP +10 · 화염저항 +8", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 가슴께에서 반짝이는 장신구다.", "price": 2000, "color": Color(0.35, 0.92, 0.45, 1)},
-	# belt
-	"leather_belt": {"name": "가죽 벨트", "slot": "belt", "icon": "belt", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"def": 1, "fire_res": 3}, "desc": "방어 +1 · 화염저항 +3", "flavor": "초보 모험가에게 어울리는 소박한 장비. 허리를 단단히 조여 주는 허리띠다.", "price": 150, "color": Color(0.95, 0.96, 0.98, 1)},
-	"sturdy_belt": {"name": "튼튼한 벨트", "slot": "belt", "icon": "belt", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"def": 2, "hp": 5, "fire_res": 4}, "desc": "방어 +2 · HP +5 · 화염저항 +4", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 허리를 단단히 조여 주는 허리띠다.", "price": 550, "color": Color(0.95, 0.96, 0.98, 1)},
+	"leather_belt": {"name": "가죽 벨트", "slot": "belt", "icon": "belt", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"def": 1, "hp": 10, "fire_res": 3}, "desc": "방어 +1 · HP +10 · 화염저항 +3", "flavor": "초보 모험가에게 어울리는 소박한 장비. 허리를 단단히 조여 주는 허리띠다.", "price": 150, "color": Color(0.95, 0.96, 0.98, 1)},
+	"sturdy_belt": {"name": "튼튼한 벨트", "slot": "belt", "icon": "belt", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"def": 2, "hp": 5, "mp": 5, "fire_res": 4}, "desc": "방어 +2 · HP +5 · MP +5 · 화염저항 +4", "flavor": "사냥에 익숙해진 모험가가 쓰기 좋은 장비. 허리를 단단히 조여 주는 허리띠다.", "price": 550, "color": Color(0.95, 0.96, 0.98, 1)},
 	"battle_belt": {"name": "전투 벨트", "slot": "belt", "icon": "belt", "tier": "고급", "grade": "uncommon", "req_level": 10, "bonus": {"def": 3, "hp": 10, "fire_res": 6}, "desc": "방어 +3 · HP +10 · 화염저항 +6", "flavor": "제법 단단하고 균형 잡힌 고급 장비. 허리를 단단히 조여 주는 허리띠다.", "price": 1900, "color": Color(0.35, 0.92, 0.45, 1)},
 	# --- 레거시 장비 (이전 세이브 호환) ---
-	"sharp_boots": {"name": "민첩의 장화", "slot": "boots", "icon": "boots", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"def": 9, "dex": 3}, "desc": "방어 +9 · 민첩 +3", "flavor": "가벼운 초록 장화. 발놀림이 빨라져 민첩함이 오른다.", "price": 3800, "color": Color(0.42, 0.55, 0.35, 1)},
+	"sharp_boots": {"name": "민첩의 장화", "slot": "boots", "class": "ranger", "icon": "boots", "tier": "일반", "grade": "normal", "req_level": 5, "bonus": {"def": 9, "dex": 3}, "desc": "방어 +9 · 민첩 +3", "flavor": "가벼운 초록 장화. 발놀림이 빨라져 민첩함이 오른다.", "price": 3800, "color": Color(0.42, 0.55, 0.35, 1)},
 	# --- 슬라임 서식지 드랍 재료 ---
 	"slime_gel": {"name": "슬라임 젤리", "slot": "misc", "stackable": true, "tier": "일반", "desc": "재료 — 초록 슬라임에게서 얻는 말랑한 젤리", "flavor": "탱글탱글한 초록빛 젤리. 손에 쥐면 아직도 미끌거린다.", "price": 18, "color": Color(0.55, 0.86, 0.4, 1)},
-	"blue_gel": {"name": "푸른 슬라임 젤리", "slot": "misc", "stackable": true, "tier": "일반", "desc": "재료 — 뿔 슬라임에게서 얻는 단단한 젤리", "flavor": "푸른빛이 도는 쫄깃한 젤리. 뿔 슬라임의 기운이 엉겨 있다.", "price": 45, "color": Color(0.36, 0.66, 0.95, 1)},
+	"blue_gel": {"name": "뿔슬라임 파편", "slot": "misc", "stackable": true, "tier": "일반", "desc": "재료 — 뿔 슬라임에게서 얻는 단단한 파편", "flavor": "푸른빛이 도는 쫄깃한 파편. 뿔 슬라임의 기운이 엉겨 있다.", "price": 45, "color": Color(0.36, 0.66, 0.95, 1)},
 	"poison_gel": {"name": "독 젤리", "slot": "misc", "stackable": true, "tier": "일반", "desc": "재료 — 독 슬라임에게서 얻는 보랏빛 젤리", "flavor": "독기가 서린 보랏빛 젤리. 맨손으로 만지면 따끔하다.", "price": 70, "color": Color(0.66, 0.42, 0.9, 1)},
 	"dark_gel": {"name": "심연 젤리", "slot": "misc", "stackable": true, "tier": "에픽", "desc": "재료 — 날개 슬라임에게서 얻는 짙은 젤리", "flavor": "빛을 머금은 듯 짙푸른 젤리. 차가운 기운이 손끝을 간질인다.", "price": 180, "color": Color(0.36, 0.3, 0.72, 1)},
-	"slime_crown": {"name": "왕슬라임의 왕관 조각", "slot": "misc", "stackable": true, "tier": "에픽", "desc": "네임드 — 왕슬라임이 떨어뜨린 황금 왕관 조각", "flavor": "왕슬라임이 쓰고 있던 황금 왕관의 파편. 네임드의 위엄이 깃들어 있다.", "price": 600, "color": Color(0.96, 0.8, 0.3, 1)},
+	"slime_crown": {"name": "왕슬라임 핵", "slot": "misc", "stackable": true, "tier": "에픽", "desc": "네임드 — 왕슬라임이 떨어뜨린 황금 핵", "flavor": "왕슬라임 몸속에서 떨어져 나온 황금빛 핵. 네임드의 위엄이 깃들어 있다.", "price": 600, "color": Color(0.96, 0.8, 0.3, 1)},
 	# --- 돼지 서식지 드랍 재료 ---
-	"pig_fur": {"name": "부드러운 털", "slot": "misc", "stackable": true, "tier": "일반", "desc": "재료 — 분홍 돼지에게서 얻는 보송보송한 털", "flavor": "분홍 돼지의 볼에서 뽑아 온 보송보송한 털. 햇볕 냄새가 난다.", "price": 60, "color": Color(0.96, 0.68, 0.72, 1)},
+	"pig_fur": {"name": "분홍 돼지 가죽", "slot": "misc", "stackable": true, "tier": "일반", "desc": "재료 — 분홍 돼지에게서 얻는 부드러운 가죽", "flavor": "분홍 돼지에게서 벗겨 온 보송보송한 가죽. 햇볕 냄새가 난다.", "price": 60, "color": Color(0.96, 0.68, 0.72, 1)},
 	"pig_spotted_hide": {"name": "점박이 털가죽", "slot": "misc", "stackable": true, "tier": "일반", "desc": "재료 — 점박이 돼지에게서 얻는 도톰한 털가죽", "flavor": "말랑한 점박이 무늬가 찍힌 털가죽. 두툼해서 잘 찢어지지 않는다.", "price": 150, "color": Color(0.8, 0.54, 0.36, 1)},
 	"pig_mud_plate": {"name": "흙갑옷 조각", "slot": "misc", "stackable": true, "tier": "에픽", "desc": "재료 — 흙갑옷 돼지의 단단한 흙판", "flavor": "말라붙은 흙과 자갈이 한데 뭉친 갑옷 조각. 묵직하다.", "price": 320, "color": Color(0.58, 0.41, 0.25, 1)},
-	"golden_piggy": {"name": "황금 저금통 조각", "slot": "misc", "stackable": true, "tier": "에픽", "desc": "네임드 — 황금 돼지가 떨어뜨린 황금 조각", "flavor": "황금 돼지의 저금통이 깨지며 나온 반짝이는 조각. 네임드의 위엄이 깃들어 있다.", "price": 1200, "color": Color(0.98, 0.82, 0.3, 1)},
+	"golden_piggy": {"name": "황금 돼지 송곳니", "slot": "misc", "stackable": true, "tier": "에픽", "desc": "네임드 — 황금 돼지가 떨어뜨린 황금 송곳니", "flavor": "황금 돼지의 입에서 빠진 반짝이는 송곳니. 네임드의 위엄이 깃들어 있다.", "price": 1200, "color": Color(0.98, 0.82, 0.3, 1)},
 	# --- 멧돼지 서식지 드랍 재료 ---
 	"boar_bristle": {"name": "단단한 멧돼지 털", "slot": "misc", "stackable": true, "tier": "일반", "desc": "재료 — 멧돼지에게서 얻는 거친 털", "flavor": "정수리에 돋은 뻣뻣한 털. 손으로 쓸면 따갑다.", "price": 110, "color": Color(0.48, 0.32, 0.2, 1)},
-	"boar_tusk": {"name": "멧돼지 엄니", "slot": "misc", "stackable": true, "tier": "일반", "desc": "재료 — 엄니 멧돼지에게서 얻는 날카로운 엄니", "flavor": "크게 휘어 오른 단단한 엄니. 뿌리에서 뾰족한 빛이 돈다.", "price": 260, "color": Color(0.92, 0.88, 0.76, 1)},
-	"boar_red_mane": {"name": "붉은 갈기", "slot": "misc", "stackable": true, "tier": "에픽", "desc": "재료 — 철갑 멧돼지에게서 얻는 붉은 갈기", "flavor": "불길처럼 붉게 타오르는 등 갈기. 만지면 뜨끔하다.", "price": 520, "color": Color(0.78, 0.2, 0.16, 1)},
+	"boar_tusk": {"name": "멧돼지 어금니", "slot": "misc", "stackable": true, "tier": "일반", "desc": "재료 — 엄니 멧돼지에게서 얻는 날카로운 어금니", "flavor": "크게 휘어 오른 단단한 어금니. 뿌리에서 뾰족한 빛이 돈다.", "price": 260, "color": Color(0.92, 0.88, 0.76, 1)},
+	"boar_red_mane": {"name": "대왕 멧돼지 철갑", "slot": "misc", "stackable": true, "tier": "에픽", "desc": "재료 — 철갑 멧돼지에게서 얻는 붉은 철갑", "flavor": "불길처럼 붉게 타오르는 등 철갑. 만지면 뜨끔하다.", "price": 520, "color": Color(0.78, 0.2, 0.16, 1)},
 	"king_boar_tusk": {"name": "대왕의 엄니", "slot": "misc", "stackable": true, "tier": "에픽", "desc": "네임드 — 대왕 멧돼지가 떨어뜨린 황금 엄니", "flavor": "대왕 멧돼지의 황금빛 엄니. 서식지 전체에 울려 퍼지던 위엄이 담겨 있다.", "price": 1800, "color": Color(0.98, 0.8, 0.28, 1)},
 }
+
+const CRAFT_RECIPES := [
+	# 장신구 제작 — 사냥터 몬스터 재료 + 골드로 normal/uncommon 반지 · 목걸이 · 벨트 제작
+	{"id": "copper_ring", "result": "copper_ring", "slot": "ring", "grade": "normal", "gold": 200, "materials": {"slime_gel": 5, "blue_gel": 2}},
+	{"id": "silver_ring", "result": "silver_ring", "slot": "ring", "grade": "normal", "gold": 500, "materials": {"slime_gel": 6, "blue_gel": 4, "pig_fur": 4}},
+	{"id": "ruby_ring", "result": "ruby_ring", "slot": "ring", "grade": "uncommon", "gold": 1800, "materials": {"slime_crown": 1, "pig_spotted_hide": 3, "boar_tusk": 2}},
+	{"id": "wood_necklace", "result": "wood_necklace", "slot": "necklace", "grade": "normal", "gold": 150, "materials": {"slime_gel": 4, "blue_gel": 1}},
+	{"id": "bronze_necklace", "result": "bronze_necklace", "slot": "necklace", "grade": "normal", "gold": 450, "materials": {"blue_gel": 4, "pig_fur": 4}},
+	{"id": "silver_pendant", "result": "silver_pendant", "slot": "necklace", "grade": "uncommon", "gold": 2000, "materials": {"golden_piggy": 1, "pig_spotted_hide": 4, "poison_gel": 4}},
+	{"id": "leather_belt", "result": "leather_belt", "slot": "belt", "grade": "normal", "gold": 120, "materials": {"slime_gel": 3, "pig_fur": 2}},
+	{"id": "sturdy_belt", "result": "sturdy_belt", "slot": "belt", "grade": "normal", "gold": 400, "materials": {"blue_gel": 3, "pig_fur": 5}},
+	{"id": "battle_belt", "result": "battle_belt", "slot": "belt", "grade": "uncommon", "gold": 1900, "materials": {"king_boar_tusk": 1, "boar_tusk": 4, "boar_red_mane": 2}},
+]
 
 ## ---------------------------------------------------------------------------
 ## 성장 · 전투 · 도감 (슬라임 서식지 사냥)
@@ -360,42 +515,47 @@ var pk_now_override: float = -1.0
 ## 나머지 9개 구역은 잠금(준비 중)·탭하면 "준비 중" 안내만 나타난다.
 const FIELD_CHAPTER_COUNT := 6
 const FIELD_REGION_COUNT := 12
+## 월드맵(world_map.png) 위 구역 핀의 정규화 좌표(0~1) — 이미지의 각 지형 중앙에 맞췄다.
+##  1행: 슬라임 숲(좌) · 돼지 초원(중) · 멧돼지 협곡(우)
+##  2행: 해골 납골당(좌) · 도마뱀 늪(중) · 화산 지대(우)
+##  3행: 설원 산맥(좌) · 황금 성채(중) · 용의 둥지(우)
+##  4행: 심연 균열(좌) · 천공 신전(중) · 최종 결전장(우)
 const FIELD_REGIONS := [
 	{
 		"id": "slime", "chapter": 1, "icon": "🌿", "name": "슬라임 서식지", "tier": "초보자 사냥터",
-		"level_range": "Lv.1~5", "status": "open", "zone": 1,
+		"level_range": "Lv.1~5", "status": "open", "zone": 1, "map_pos": Vector2(0.20, 0.20),
 		"desc": "이끼 숲 입구 → 안개 습지대 → 지하 동굴 거대 연못",
 		"maps": ["슬라임 서식지 1", "슬라임 서식지 2", "슬라임 서식지 3"],
 	},
 	{
 		"id": "pig", "chapter": 1, "icon": "🐖", "name": "돼지 서식지", "tier": "초보자 사냥터",
-		"level_range": "Lv.5~10", "status": "open", "zone": 4,
+		"level_range": "Lv.5~10", "status": "open", "zone": 4, "map_pos": Vector2(0.52, 0.17),
 		"desc": "초원 돼지우리 → 과수원 진흙 목욕탕 → 황금 돼지 왕의 마당",
 		"maps": ["돼지 서식지 1", "돼지 서식지 2", "돼지 서식지 3"],
 	},
 	{
 		"id": "boar", "chapter": 2, "icon": "🐗", "name": "멧돼지 서식지", "tier": "중급 사냥터",
-		"level_range": "Lv.10~15", "status": "open", "zone": 7,
+		"level_range": "Lv.10~15", "status": "open", "zone": 7, "map_pos": Vector2(0.82, 0.22),
 		"desc": "흙먼지 벌판 → 바위 협곡 가시덤불 길 → 숲속 멧돼지 소굴",
 		"maps": ["멧돼지 서식지 1", "멧돼지 서식지 2", "멧돼지 서식지 3"],
 	},
 	{
 		"id": "skeleton", "chapter": 2, "icon": "💀", "name": "해골 서식지", "tier": "중급 사냥터",
-		"level_range": "Lv.15~20", "status": "locked", "zone": 0,
+		"level_range": "Lv.15~20", "status": "locked", "zone": 0, "map_pos": Vector2(0.19, 0.41),
 		"desc": "폐허가 된 지하 납골당의 해골 무리 — 준비 중", "maps": [],
 	},
 	{
 		"id": "lizard", "chapter": 3, "icon": "🦎", "name": "도마뱀 서식지", "tier": "상급 사냥터",
-		"level_range": "Lv.20~25", "status": "locked", "zone": 0,
-		"desc": "뜨거운 사막 협곡의 도마뱀 소굴 — 준비 중", "maps": [],
+		"level_range": "Lv.20~25", "status": "locked", "zone": 0, "map_pos": Vector2(0.50, 0.40),
+		"desc": "안개 낀 보랏빛 늪지의 도마뱀 소굴 — 준비 중", "maps": [],
 	},
-	{"id": "unknown_6", "chapter": 3, "icon": "❔", "name": "??? 서식지", "tier": "챕터 3 구역", "level_range": "Lv.25~30", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
-	{"id": "unknown_7", "chapter": 4, "icon": "❔", "name": "??? 서식지", "tier": "챕터 4 구역", "level_range": "Lv.30~35", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
-	{"id": "unknown_8", "chapter": 4, "icon": "❔", "name": "??? 서식지", "tier": "챕터 4 구역", "level_range": "Lv.35~40", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
-	{"id": "unknown_9", "chapter": 5, "icon": "❔", "name": "??? 서식지", "tier": "챕터 5 구역", "level_range": "Lv.40~45", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
-	{"id": "unknown_10", "chapter": 5, "icon": "❔", "name": "??? 서식지", "tier": "챕터 5 구역", "level_range": "Lv.45~48", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
-	{"id": "unknown_11", "chapter": 6, "icon": "❔", "name": "??? 서식지", "tier": "챕터 6 구역", "level_range": "Lv.48~50", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
-	{"id": "unknown_12", "chapter": 6, "icon": "❔", "name": "??? 서식지", "tier": "챕터 6 구역", "level_range": "최종 구역", "status": "locked", "zone": 0, "desc": "아직 알려지지 않은 서식지 — 준비 중", "maps": []},
+	{"id": "unknown_6", "chapter": 3, "icon": "🌋", "name": "화산 서식지", "tier": "챕터 3 구역", "level_range": "Lv.25~30", "status": "locked", "zone": 0, "map_pos": Vector2(0.79, 0.40), "desc": "불길이 솟는 화산 지대의 몬스터 — 준비 중", "maps": []},
+	{"id": "unknown_7", "chapter": 4, "icon": "❄️", "name": "설원 서식지", "tier": "챕터 4 구역", "level_range": "Lv.30~35", "status": "locked", "zone": 0, "map_pos": Vector2(0.20, 0.60), "desc": "눈보라가 몰아치는 설원 산맥 — 준비 중", "maps": []},
+	{"id": "unknown_8", "chapter": 4, "icon": "🏰", "name": "황금 성채", "tier": "챕터 4 구역", "level_range": "Lv.35~40", "status": "locked", "zone": 0, "map_pos": Vector2(0.50, 0.59), "desc": "황금빛 고대 성채를 지키는 수호자 — 준비 중", "maps": []},
+	{"id": "unknown_9", "chapter": 5, "icon": "🐉", "name": "용의 둥지", "tier": "챕터 5 구역", "level_range": "Lv.40~45", "status": "locked", "zone": 0, "map_pos": Vector2(0.80, 0.60), "desc": "붉은 산맥 깊은 곳의 용의 둥지 — 준비 중", "maps": []},
+	{"id": "unknown_10", "chapter": 5, "icon": "🕳️", "name": "심연의 균열", "tier": "챕터 5 구역", "level_range": "Lv.45~48", "status": "locked", "zone": 0, "map_pos": Vector2(0.20, 0.81), "desc": "보랏빛 심연이 갈라진 균열 지대 — 준비 중", "maps": []},
+	{"id": "unknown_11", "chapter": 6, "icon": "⛩️", "name": "천공 신전", "tier": "챕터 6 구역", "level_range": "Lv.48~50", "status": "locked", "zone": 0, "map_pos": Vector2(0.50, 0.82), "desc": "구름 위에 떠 있는 천공의 신전 — 준비 중", "maps": []},
+	{"id": "unknown_12", "chapter": 6, "icon": "👑", "name": "최종 결전장", "tier": "챕터 6 구역", "level_range": "최종 구역", "status": "locked", "zone": 0, "map_pos": Vector2(0.80, 0.81), "desc": "흑요석 요새의 최종 결전장 — 준비 중", "maps": []},
 ]
 
 
@@ -1139,16 +1299,17 @@ func ensure_game_data(character: Dictionary) -> void:
 	var equipment: Dictionary = {}
 	for slot_key in EQUIP_SLOTS:
 		equipment[slot_key] = null
+	var starter: Dictionary = STARTER_GEAR.get(class_id, STARTER_GEAR["warrior"])
 	var weapon_id: String = str(STARTER_WEAPON.get(class_id, "starter_sword"))
 	equipment["weapon"] = make_item(weapon_id, 1)
-	equipment["armor"] = make_item("cloth_top", 1)
-	equipment["boots"] = make_item("leather_shoes", 1)
+	equipment["armor"] = make_item(str(starter.get("armor", "cloth_top")), 1)
+	equipment["boots"] = make_item(str(starter.get("boots", "leather_shoes")), 1)
 	character["equipment"] = equipment
 	var inventory: Array = []
 	_add_item_to_list(inventory, "potion_hp", 5)
 	_add_item_to_list(inventory, "potion_mp", 3)
-	_add_item_to_list(inventory, "iron_glove", 1)
-	_add_item_to_list(inventory, "cloth_hat", 1)
+	_add_item_to_list(inventory, str(starter.get("gloves", "iron_glove")), 1)
+	_add_item_to_list(inventory, str(starter.get("helmet", "cloth_hat")), 1)
 	character["inventory"] = inventory
 	recompute_effective_vitals(character, false)
 	character["hp"] = int(character.get("max_hp", max_hp))
@@ -2226,6 +2387,151 @@ func enhance_item(source: String, ref) -> Dictionary:
 		"rate": float(info["rate"]), "percent": int(info["percent"]),
 		"is_weapon": bool(info["is_weapon"]),
 	}
+
+
+## ---------------------------------------------------------------------------
+## 장신구 제작 (반지 · 목걸이 · 벨트 — 제작 전용 · 상점 미판매 · 드랍 없음)
+## ---------------------------------------------------------------------------
+## 사냥터 몬스터 재료 + 골드로 normal/uncommon 장신구를 만든다. 레시피는 CRAFT_RECIPES 상수 참조.
+func craft_recipe(recipe_id: String) -> Dictionary:
+	for recipe in CRAFT_RECIPES:
+		if str(recipe.get("id", "")) == recipe_id:
+			return recipe
+	return {}
+
+
+## 가방 안의 특정 아이템 총 보유 수량 (재료는 겹쳐 쌓이는 stackable).
+func inventory_item_count(item_id: String) -> int:
+	var total: int = 0
+	for entry in active_inventory():
+		if typeof(entry) == TYPE_DICTIONARY and str(entry.get("id", "")) == item_id:
+			total += int(entry.get("count", 1))
+	return total
+
+
+## 레시피 재료 목록을 [{id, name, need, have, ok}] 배열로 돌려준다 — 제작 UI 표시용.
+func craft_material_status(recipe_id: String) -> Array:
+	var recipe: Dictionary = craft_recipe(recipe_id)
+	var out: Array = []
+	if recipe.is_empty():
+		return out
+	var mats: Dictionary = recipe.get("materials", {})
+	for mat_id in mats.keys():
+		var need: int = int(mats[mat_id])
+		var have: int = inventory_item_count(str(mat_id))
+		out.append({"id": str(mat_id), "name": item_name(str(mat_id)), "need": need, "have": have, "ok": have >= need})
+	return out
+
+
+## 레시피 제작 가능 여부 — 빈 문자열이면 제작 가능, 아니면 안내 문구.
+func craft_block_reason(recipe_id: String) -> String:
+	var recipe: Dictionary = craft_recipe(recipe_id)
+	if recipe.is_empty():
+		return "제작 레시피를 찾을 수 없습니다."
+	var character: Dictionary = active_character()
+	if character.is_empty():
+		return "캐릭터 정보를 찾을 수 없습니다."
+	for mat in craft_material_status(recipe_id):
+		if not bool(mat["ok"]):
+			return "재료가 부족합니다: %s (%d/%d)" % [str(mat["name"]), int(mat["have"]), int(mat["need"])]
+	var gold_cost: int = int(recipe.get("gold", 0))
+	if int(character.get("gold", 0)) < gold_cost:
+		return "골드가 부족합니다. (%s/%s G)" % [_format_number(int(character.get("gold", 0))), _format_number(gold_cost)]
+	var result_id: String = str(recipe.get("result", ""))
+	if not inventory_can_accept(result_id):
+		return "가방이 가득 찼습니다. (최대 %d칸)" % active_bag_capacity()
+	return ""
+
+
+func can_craft(recipe_id: String) -> bool:
+	return craft_block_reason(recipe_id) == ""
+
+
+## 장신구 제작 실행 — 재료(몬스터 드랍)와 골드를 소모하고 result 아이템 1개를 가방에 넣는다.
+func craft_item(recipe_id: String) -> Dictionary:
+	var recipe: Dictionary = craft_recipe(recipe_id)
+	if recipe.is_empty():
+		return {"ok": false, "error": "제작 레시피를 찾을 수 없습니다."}
+	var character: Dictionary = active_character()
+	if character.is_empty():
+		return {"ok": false, "error": "캐릭터 정보를 찾을 수 없습니다."}
+	var block: String = craft_block_reason(recipe_id)
+	if block != "":
+		return {"ok": false, "error": block}
+	var result_id: String = str(recipe.get("result", ""))
+	var gold_cost: int = int(recipe.get("gold", 0))
+	var mats: Dictionary = recipe.get("materials", {})
+	var inventory: Array = active_inventory()
+	# 재료 차감 — stackable 항목의 count 를 줄이고 0 이면 제거한다.
+	for mat_id in mats.keys():
+		var remaining: int = int(mats[mat_id])
+		var i: int = 0
+		while i < inventory.size() and remaining > 0:
+			var entry = inventory[i]
+			if typeof(entry) == TYPE_DICTIONARY and str(entry.get("id", "")) == str(mat_id):
+				var take: int = mini(remaining, int(entry.get("count", 1)))
+				remaining -= take
+				entry["count"] = int(entry.get("count", 1)) - take
+				if int(entry["count"]) <= 0:
+					inventory.remove_at(i)
+					continue
+			i += 1
+	character["gold"] = int(character.get("gold", 0)) - gold_cost
+	_add_item_to_list(inventory, result_id, 1)
+	sync_to_cloud()
+	return {
+		"ok": true, "error": "", "recipe_id": recipe_id, "item_id": result_id,
+		"name": item_name(result_id), "gold": gold_cost, "materials": mats.duplicate(true),
+	}
+
+
+func _format_number(value: int) -> String:
+	var s: String = str(maxi(0, value))
+	var out: String = ""
+	var count: int = 0
+	for i in range(s.length() - 1, -1, -1):
+		if count > 0 and count % 3 == 0:
+			out = "," + out
+		out = s[i] + out
+		count += 1
+	return out
+
+
+## ---------------------------------------------------------------------------
+## 장비 외형 요약 — 착용한 6개 전투 장비의 외형 등급(0~3)을 온라인 접속자에게도 전달한다.
+## ---------------------------------------------------------------------------
+## 요구 레벨 → 외형 티어: Lv.1~5 0(허름한 장비) · Lv.10 1 · Lv.20 2 · Lv.30+ 3(정예/황금/오라).
+## 반환 예: {"weapon": 2, "offhand": 1, "helmet": 2, "armor": 2} — 장착하지 않은 부위는 생략.
+func equipment_visual_summary(character: Dictionary) -> Dictionary:
+	if character.is_empty():
+		return {}
+	var equipment = character.get("equipment", null)
+	if typeof(equipment) != TYPE_DICTIONARY:
+		return {}
+	var out: Dictionary = {}
+	var class_id: String = str(character.get("class", ""))
+	if class_id != "":
+		out["class"] = class_id
+	for slot_key in ["weapon", "offhand", "helmet", "armor"]:
+		var item = (equipment as Dictionary).get(slot_key, null)
+		if typeof(item) != TYPE_DICTIONARY or item.is_empty():
+			continue
+		var item_id: String = str(item.get("id", ""))
+		if item_id == "" or not is_equipment_item(item_id):
+			continue
+		out[slot_key] = equipment_visual_tier_for_req(item_req_level(item_id))
+	return out
+
+
+## 요구 레벨 → 외형 티어 (0: Lv.1~5 · 1: Lv.10 · 2: Lv.20 · 3: Lv.30 이상).
+func equipment_visual_tier_for_req(req_level: int) -> int:
+	if req_level >= 30:
+		return 3
+	if req_level >= 20:
+		return 2
+	if req_level >= 10:
+		return 1
+	return 0
 
 
 func partner_state(partner_name: String) -> Dictionary:

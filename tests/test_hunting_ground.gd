@@ -1085,19 +1085,19 @@ func _run() -> void:
 	var gel_drops: int = 0
 	var slime_gear_drops: int = 0
 	var bad_drop: bool = false
-	var slime_allowed: Array = ["slime_gel", "potion_hp", "iron_helmet", "chain_armor"]
+	var slime_allowed: Array = ["slime_gel", "potion_hp"]
 	for i in range(120):
 		var drops: Array = hunting.roll_loot("slime_green", drop_rng)
 		for d in drops:
 			var did: String = str(d["id"])
 			if did == "slime_gel":
 				gel_drops += 1
-			elif did == "iron_helmet" or did == "chain_armor":
+			elif gs.is_equipment_item(did):
 				slime_gear_drops += 1
 			elif not slime_allowed.has(did):
 				bad_drop = true
-	check(gel_drops > 20 and not bad_drop, "roll_loot(slime_green) yields slime_gel at ~50%% and only slime_gel/potion_hp/equipment drops (%d/120)" % gel_drops)
-	check(slime_gear_drops > 0, "roll_loot(slime_green) drops uncommon equipment (iron_helmet/chain_armor) over 120 rolls (%d)" % slime_gear_drops)
+	check(gel_drops > 20 and not bad_drop, "roll_loot(slime_green) yields slime_gel at ~50%% and only slime_gel/potion_hp drops (%d/120)" % gel_drops)
+	check(slime_gear_drops == 0, "v14: regular monster slime_green drops no equipment (boss-only gear drops · got %d)" % slime_gear_drops)
 	var king_drops: Array = hunting.roll_loot("slime_king", drop_rng)
 	var king_drop_ids: Array = []
 	for d in king_drops:
@@ -1558,18 +1558,18 @@ func _run() -> void:
 	var pig_fur_drops: int = 0
 	var pig_gear_drops: int = 0
 	var pig_bad_drop: bool = false
-	var pig_allowed: Array = ["pig_fur", "potion_hp", "iron_helmet", "chain_armor", "silver_pendant"]
+	var pig_allowed: Array = ["pig_fur", "potion_hp"]
 	for i in range(120):
 		for d in pig1.roll_loot("pig_pink", pig_rng):
 			var pid: String = str(d["id"])
 			if pid == "pig_fur":
 				pig_fur_drops += 1
-			elif pid == "iron_helmet" or pid == "chain_armor" or pid == "silver_pendant":
+			elif gs.is_equipment_item(pid):
 				pig_gear_drops += 1
 			elif not pig_allowed.has(pid):
 				pig_bad_drop = true
-	check(pig_fur_drops > 20 and not pig_bad_drop, "roll_loot(pig_pink) yields 부드러운 털 at ~55%% and only pig_fur/potion_hp/equipment drops (%d/120)" % pig_fur_drops)
-	check(pig_gear_drops > 0, "roll_loot(pig_pink) drops uncommon equipment (iron_helmet/chain_armor/silver_pendant) over 120 rolls (%d)" % pig_gear_drops)
+	check(pig_fur_drops > 20 and not pig_bad_drop, "roll_loot(pig_pink) yields 분홍 돼지 가죽 at ~55%% and only pig_fur/potion_hp drops (%d/120)" % pig_fur_drops)
+	check(pig_gear_drops == 0, "v14: regular monster pig_pink drops no equipment (boss-only gear drops · got %d)" % pig_gear_drops)
 
 	# 4 → 5 : 포탈 이동 + 상태 유지 + 혼합 구성
 	var snap_pig_travel: Dictionary = _state_snapshot(gs)
@@ -1720,18 +1720,18 @@ func _run() -> void:
 	var bristle_drops: int = 0
 	var boar_gear_drops: int = 0
 	var boar_bad_drop: bool = false
-	var boar_allowed: Array = ["boar_bristle", "potion_hp", "iron_helmet", "chain_armor", "battle_belt"]
+	var boar_allowed: Array = ["boar_bristle", "potion_hp"]
 	for i in range(120):
 		for d in boar1.roll_loot("boar_basic", boar_rng):
 			var bid: String = str(d["id"])
 			if bid == "boar_bristle":
 				bristle_drops += 1
-			elif bid == "iron_helmet" or bid == "chain_armor" or bid == "battle_belt":
+			elif gs.is_equipment_item(bid):
 				boar_gear_drops += 1
 			elif not boar_allowed.has(bid):
 				boar_bad_drop = true
-	check(bristle_drops > 20 and not boar_bad_drop, "roll_loot(boar_basic) yields 단단한 멧돼지 털 at ~55%% and only boar_bristle/potion_hp/equipment drops (%d/120)" % bristle_drops)
-	check(boar_gear_drops > 0, "roll_loot(boar_basic) drops uncommon equipment (iron_helmet/chain_armor/battle_belt) over 120 rolls (%d)" % boar_gear_drops)
+	check(bristle_drops > 20 and not boar_bad_drop, "roll_loot(boar_basic) yields 단단한 멧돼지 털 at ~55%% and only boar_bristle/potion_hp drops (%d/120)" % bristle_drops)
+	check(boar_gear_drops == 0, "v14: regular monster boar_basic drops no equipment (boss-only gear drops · got %d)" % boar_gear_drops)
 
 	# 7 → 8
 	var snap_boar_travel: Dictionary = _state_snapshot(gs)
@@ -2809,17 +2809,29 @@ func _run() -> void:
 	# =====================================================================
 	# v13 사냥터 드랍 장비 — 몬스터 드랍은 고급(uncommon · 초록)만, 네임드 보스도 고급 확률 드랍, 상점 장비보다 성능 우위
 	# =====================================================================
+	# v14: 보스 전용 드랍 — 왕슬라임 Lv.5 · 황금 돼지 Lv.5+Lv.10 · 대왕 멧돼지 Lv.10 uncommon
+	#      · 모든 몬스터/보스 드랍에서 장신구(반지·목걸이·벨트) 제외 · 잡몹은 장비 드랍 없음
 	var drop_unknown_grade: Array = []
 	var drop_in_shop: Array = []
 	var drop_ids_seen: Dictionary = {}
 	var drop_ids_by_slot: Dictionary = {}
+	var regular_gear_drops: Array = []
+	var accessory_drops: Array = []
+	var drops_by_boss: Dictionary = {}
 	for sid in mk.SPECIES.keys():
+		var sid_drop_ids: Dictionary = {}
 		for entry in mk.SPECIES[sid].get("drops", []):
 			var did: String = str(entry["id"])
+			sid_drop_ids[did] = true
 			if not gs.is_equipment_item(did):
 				continue
+			var dinfo: Dictionary = gs.item_info(did)
+			var dslot: String = str(dinfo.get("slot", ""))
+			if ["ring", "necklace", "belt"].has(dslot):
+				accessory_drops.append("%s:%s" % [str(sid), did])
+			if not bool(mk.SPECIES[sid].get("named", false)):
+				regular_gear_drops.append("%s:%s" % [str(sid), did])
 			drop_ids_seen[did] = true
-			var dslot: String = str(gs.item_info(did).get("slot", ""))
 			if not drop_ids_by_slot.has(dslot):
 				drop_ids_by_slot[dslot] = {}
 			drop_ids_by_slot[dslot][did] = true
@@ -2827,15 +2839,92 @@ func _run() -> void:
 				drop_unknown_grade.append("%s:%s:%s" % [str(sid), did, gs.item_grade(did)])
 			if gs.SHOP_ITEM_IDS.has(did):
 				drop_in_shop.append(did)
-	check(drop_unknown_grade.is_empty(), "Every hunting-ground drop equipment is uncommon(green) — rare/unique/legendary not added yet — bad: %s" % str(drop_unknown_grade))
-	check(drop_in_shop.is_empty(), "No hunting-ground drop equipment is sold in the Town Shop — bad: %s" % str(drop_in_shop))
-	check(drop_ids_seen.size() == 13 and drop_ids_seen.has("knight_longsword") and drop_ids_seen.has("wind_composite_bow") and drop_ids_seen.has("rune_staff") and drop_ids_seen.has("iron_kite_shield") and drop_ids_seen.has("feather_quiver") and drop_ids_seen.has("mana_crystal_orb") and drop_ids_seen.has("iron_helmet") and drop_ids_seen.has("chain_armor") and drop_ids_seen.has("steel_gauntlets") and drop_ids_seen.has("light_battle_boots") and drop_ids_seen.has("ruby_ring") and drop_ids_seen.has("silver_pendant") and drop_ids_seen.has("battle_belt"), "Drop tables cover all 13 uncommon Lv.10 equipment pieces across all 3 habitats (%d distinct drop gear ids)" % drop_ids_seen.size())
-	for pair in [["slime_king", "rune_staff"], ["slime_king", "ruby_ring"], ["slime_king", "silver_pendant"], ["pig_king", "wind_composite_bow"], ["pig_king", "iron_helmet"], ["pig_king", "chain_armor"], ["pig_king", "silver_pendant"], ["boar_king", "knight_longsword"], ["boar_king", "rune_staff"], ["boar_king", "iron_kite_shield"], ["boar_king", "battle_belt"]]:
-		var boss_found: bool = false
-		for entry in mk.SPECIES[pair[0]].get("drops", []):
-			if str(entry["id"]) == pair[1]:
-				boss_found = true
-		check(boss_found and gs.item_grade(pair[1]) == "uncommon", "Named boss %s drops uncommon(고급) equipment %s" % [pair[0], pair[1]])
+		drops_by_boss[sid] = sid_drop_ids
+	check(drop_unknown_grade.is_empty(), "v14: Every hunting-ground drop equipment is uncommon(green) — bad: %s" % str(drop_unknown_grade))
+	check(drop_in_shop.is_empty(), "v14: No hunting-ground drop equipment is sold in the Town Shop — bad: %s" % str(drop_in_shop))
+	check(regular_gear_drops.is_empty(), "v14: Regular monsters drop NO equipment — boss-specific drops only (bad: %s)" % str(regular_gear_drops))
+	check(accessory_drops.is_empty(), "v14: Accessories (ring · necklace · belt) are removed from ALL boss/monster drop tables (bad: %s)" % str(accessory_drops))
+	var u5_drops: Dictionary = {}
+	var u10_drops: Dictionary = {}
+	for did_seen in drop_ids_seen.keys():
+		var dreq: int = gs.item_req_level(str(did_seen))
+		if dreq == 5:
+			u5_drops[did_seen] = true
+		elif dreq == 10:
+			u10_drops[did_seen] = true
+	check(drop_ids_seen.size() == 36 and u5_drops.size() == 18 and u10_drops.size() == 18, "v14: Boss drop tables cover 36 uncommon combat pieces = 18 Lv.5 + 18 Lv.10 (got %d = %d + %d)" % [drop_ids_seen.size(), u5_drops.size(), u10_drops.size()])
+	var v14_slot_cover: Dictionary = {}
+	for did_cover in drop_ids_seen.keys():
+		var cinfo: Dictionary = gs.item_info(str(did_cover))
+		v14_slot_cover["%s|%s|%d" % [str(cinfo.get("slot", "")), str(cinfo.get("class", "")), int(cinfo.get("req_level", 0))]] = true
+	var cover_missing: Array = []
+	for slot_c in ["weapon", "offhand", "helmet", "armor", "gloves", "boots"]:
+		for cls_c in ["warrior", "ranger", "mage"]:
+			for req_c in [5, 10]:
+				if not v14_slot_cover.has("%s|%s|%d" % [slot_c, cls_c, req_c]):
+					cover_missing.append("%s/%s/Lv.%d" % [cls_c, slot_c, req_c])
+	check(cover_missing.is_empty(), "v14: Drop gear covers all 6 combat slots × 3 classes × Lv.5/Lv.10 uncommon — missing: %s" % str(cover_missing))
+	var slime_king_u5: int = 0
+	var slime_king_u10: int = 0
+	for did_k in drops_by_boss["slime_king"].keys():
+		if gs.is_equipment_item(str(did_k)):
+			if gs.item_req_level(str(did_k)) == 5:
+				slime_king_u5 += 1
+			elif gs.item_req_level(str(did_k)) == 10:
+				slime_king_u10 += 1
+	check(slime_king_u5 == 18 and slime_king_u10 == 0, "v14: 왕슬라임 drops Lv.5 uncommon class-exclusive gear only (18 pieces · got u5=%d u10=%d)" % [slime_king_u5, slime_king_u10])
+	var pig_king_u5: int = 0
+	var pig_king_u10: int = 0
+	for did_p in drops_by_boss["pig_king"].keys():
+		if gs.is_equipment_item(str(did_p)):
+			if gs.item_req_level(str(did_p)) == 5:
+				pig_king_u5 += 1
+			elif gs.item_req_level(str(did_p)) == 10:
+				pig_king_u10 += 1
+	check(pig_king_u5 == 18 and pig_king_u10 == 18, "v14: 황금 돼지 drops BOTH Lv.5 and Lv.10 uncommon gear (u5=%d · u10=%d)" % [pig_king_u5, pig_king_u10])
+	var boar_king_u5: int = 0
+	var boar_king_u10: int = 0
+	for did_b in drops_by_boss["boar_king"].keys():
+		if gs.is_equipment_item(str(did_b)):
+			if gs.item_req_level(str(did_b)) == 5:
+				boar_king_u5 += 1
+			elif gs.item_req_level(str(did_b)) == 10:
+				boar_king_u10 += 1
+	check(boar_king_u5 == 0 and boar_king_u10 == 18, "v14: 대왕 멧돼지 drops Lv.10 uncommon gear only (18 pieces · got u5=%d u10=%d)" % [boar_king_u5, boar_king_u10])
+	# 실제 굴림 — 보스 roll_loot 이 Lv.5/Lv.10 장비를 확률대로 뽑는다
+	var boss_rng := RandomNumberGenerator.new()
+	boss_rng.seed = 20261226
+	var king_roll_gear: Dictionary = {}
+	var pig_roll_gear: Dictionary = {}
+	var boar_roll_gear: Dictionary = {}
+	for i in range(260):
+		for d in mk.roll_loot("slime_king", boss_rng):
+			if gs.is_equipment_item(str(d["id"])):
+				king_roll_gear[d["id"]] = true
+		for d in mk.roll_loot("pig_king", boss_rng):
+			if gs.is_equipment_item(str(d["id"])):
+				pig_roll_gear[d["id"]] = true
+		for d in mk.roll_loot("boar_king", boss_rng):
+			if gs.is_equipment_item(str(d["id"])):
+				boar_roll_gear[d["id"]] = true
+	var king_lv5_only: bool = true
+	for kid in king_roll_gear.keys():
+		if gs.item_req_level(str(kid)) != 5:
+			king_lv5_only = false
+	check(king_roll_gear.size() >= 12 and king_lv5_only, "v14: roll_loot(slime_king) yields a broad spread of Lv.5 uncommon gear (%d/18 pieces)" % king_roll_gear.size())
+	var pig_u5_seen: int = 0
+	var pig_u10_seen: int = 0
+	for pid_r in pig_roll_gear.keys():
+		if gs.item_req_level(str(pid_r)) == 5:
+			pig_u5_seen += 1
+		elif gs.item_req_level(str(pid_r)) == 10:
+			pig_u10_seen += 1
+	check(pig_u5_seen > 0 and pig_u10_seen > 0 and pig_roll_gear.size() >= 24, "v14: roll_loot(pig_king) yields both Lv.5 and Lv.10 gear (u5=%d · u10=%d)" % [pig_u5_seen, pig_u10_seen])
+	var boar_lv10_only: bool = true
+	for bid_r in boar_roll_gear.keys():
+		if gs.item_req_level(str(bid_r)) != 10:
+			boar_lv10_only = false
+	check(boar_roll_gear.size() >= 12 and boar_lv10_only, "v14: roll_loot(boar_king) yields Lv.10 uncommon gear (%d/18 pieces)" % boar_roll_gear.size())
 
 	# 상점 장비 성능 < 드랍 장비 성능 (같은 부위 · 같은 등급 요구 레벨 이상)
 	var score_of := func(item_id: String) -> int:
@@ -2855,6 +2944,55 @@ func _run() -> void:
 			if int(score_of.call(str(drop_did))) <= shop_score:
 				balance_bad.append("%s(%d) vs %s(%d)" % [str(shop_gid), shop_score, str(drop_did), int(score_of.call(str(drop_did)))])
 	check(balance_bad.is_empty(), "Every Town Shop equipment is strictly weaker than hunting-ground drop gear of the same slot at same/higher req_level — bad: %s" % str(balance_bad))
+	# v14: 같은 부위 · 같은 직업 · 같은 티어에서 상점 normal < 보스 드랍 uncommon (모든 6부위 · 3직업 × Lv.5/Lv.10)
+	var same_tier_bad: Array = []
+	for shop_gid in gs.SHOP_ITEM_IDS:
+		if gs.is_stackable(str(shop_gid)):
+			continue
+		var sinfo: Dictionary = gs.item_info(str(shop_gid))
+		var s_req: int = int(sinfo.get("req_level", 0))
+		if s_req != 5 and s_req != 10:
+			continue
+		var shop_score_st: int = int(score_of.call(str(shop_gid)))
+		for drop_did in drop_ids_seen.keys():
+			var dinfo2: Dictionary = gs.item_info(str(drop_did))
+			if str(dinfo2.get("slot", "")) != str(sinfo.get("slot", "")) or str(dinfo2.get("class", "")) != str(sinfo.get("class", "")) or int(dinfo2.get("req_level", 0)) != s_req:
+				continue
+			if shop_score_st >= int(score_of.call(str(drop_did))):
+				same_tier_bad.append("%s vs %s" % [str(shop_gid), str(drop_did)])
+	check(same_tier_bad.is_empty(), "v14: At the same tier/slot/class, every Town Shop normal item is strictly weaker than the boss-drop uncommon item — bad: %s" % str(same_tier_bad))
+
+	# v14: 월드맵 서브존 칩 — 돼지 서식지 핀의 [2] 버튼으로 돼지 서식지 2(zone 5)로 바로 입장
+	var v14_town: Node = load("res://scenes/Town.tscn").instantiate()
+	root.add_child(v14_town)
+	current_scene = v14_town
+	await _wait(4)
+	var v14_portal: Node = null
+	for npc in v14_town.npc_actors():
+		if npc.npc_kind == "portal":
+			v14_portal = npc
+	_place_player_near(v14_town, v14_portal)
+	await _wait(3)
+	await _tap(_actor_screen_pos(v14_portal))
+	await _wait(2)
+	if not (_find(v14_town, "FieldMapModal") as Control).visible:
+		await _tap(_actor_screen_pos(v14_portal))
+		await _wait(2)
+	var v14_map: Control = _find(v14_town, "FieldMapModal") as Control
+	check(v14_map != null and v14_map.visible, "v14: Town portal reopens the illustrated world map for the sub-zone chip test")
+	var v14_world_tex: TextureRect = _find(v14_town, "WorldMapTexture") as TextureRect
+	check(v14_world_tex != null and v14_world_tex.texture != null and v14_world_tex.texture.resource_path.ends_with("world_map.png"), "v14: FieldMapModal has the world_map.png texture")
+	var pig_chip_2: Button = _find(v14_town, "FieldZoneButton_pig_2") as Button
+	check(pig_chip_2 != null and int(pig_chip_2.get_meta("zone", 0)) == 5 and str(pig_chip_2.get_meta("region_id", "")) == "pig", "v14: pig pin sub-zone chip [2] maps to zone 5 (돼지 서식지 2)")
+	await _tap_control(pig_chip_2)
+	await _wait_seconds(0.5)
+	await _wait(4)
+	var v14_hunt: Node = current_scene
+	var v14_hunt_ok: bool = v14_hunt != null and v14_hunt.get_script() != null and str(v14_hunt.get_script().resource_path).ends_with("HuntingGround.gd")
+	check(v14_hunt_ok and gs.hunting_zone == 5 and gs.hunting_prev_zone == 0, "v14: Tapping map pin sub-zone [2] enters 돼지 서식지 2 directly (zone=%d · script=%s)" % [gs.hunting_zone, str(v14_hunt.get_script().resource_path) if v14_hunt != null and v14_hunt.get_script() != null else "null"])
+	if v14_hunt_ok:
+		v14_hunt.set_process(false)
+		check(v14_hunt.zone_name() == "돼지 서식지 2", "v14: World-map sub-zone entry lands on 돼지 서식지 2 (%s)" % v14_hunt.zone_name())
 
 	# 드랍 로그 색상 아키텍처 — 채팅 RichText 변환(고급 초록 · 희귀 파랑 · 유니크 보라 · 전설 검붉은색; 희귀 이상은 추후 콘텐츠용)
 	var grade_markup: String = mk._chat_markup_line("획득: {{UNCOMMON}}기사단의 장검{{/UNCOMMON}} · {{RARE}}왕실 대검{{/RARE}} · {{UNIQUE}}심연의 마검{{/UNIQUE}} · {{LEGENDARY}}용살자의 성검{{/LEGENDARY}}")

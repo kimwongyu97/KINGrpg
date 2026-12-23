@@ -100,6 +100,9 @@ var class_id: String = ""
 var gender: String = "male"
 var hair_style: String = "short_cut"
 var hair_color: String = "black"
+## 장착 장비 외형 요약 — {"weapon": 0~3, "offhand": 0~3, "helmet": 0~3, "armor": 0~3} (없는 부위는 생략).
+## 실제 온라인 접속자는 프레즌스 char_data 의 equip_visual 로 받는다.
+var equip_visual: Dictionary = {}
 var npc_kind: String = ""
 var is_npc: bool = false
 var is_portal: bool = false
@@ -201,7 +204,34 @@ func set_character_data(data: Dictionary) -> void:
 	if not GameSession.HAIR_COLORS.has(hair_color):
 		hair_color = GameSession.DEFAULT_HAIR_COLOR
 	pk_status = GameSession.normalized_pk_status(str(data.get("pk_status", GameSession.PK_STATUS_NORMAL)))
+	_apply_character_equip_visual(data)
 	queue_redraw()
+
+
+## 캐릭터 데이터에서 장비 외형 요약을 읽는다 — equip_visual(프레즌스) 우선, 없으면 equipment(내 캐릭터)에서 계산.
+func _apply_character_equip_visual(data: Dictionary) -> void:
+	var raw_visual = data.get("equip_visual", null)
+	if typeof(raw_visual) == TYPE_DICTIONARY and not (raw_visual as Dictionary).is_empty():
+		equip_visual = EquipmentVisual.normalize_visual(raw_visual)
+		return
+	var equipment_raw = data.get("equipment", null)
+	if typeof(equipment_raw) == TYPE_DICTIONARY:
+		equip_visual = EquipmentVisual.summary_for_equipment(equipment_raw)
+		return
+	equip_visual = {}
+
+
+## 외형 요약을 직접 설정한다 (장비 장착/해제 직후 플레이어 액터 갱신용).
+func set_equip_visual(visual: Dictionary, class_hint: String = "") -> void:
+	equip_visual = EquipmentVisual.normalize_visual(visual)
+	if class_hint != "":
+		equip_visual["class"] = class_hint
+	queue_redraw()
+
+
+## 보이는 부위 중 가장 높은 외형 티어 (0~3 · 장비 없음 -1) — 테스트 · 표시용.
+func equipment_visual_tier() -> int:
+	return EquipmentVisual.max_tier(equip_visual)
 
 
 func configure_as_player(data: Dictionary) -> void:
@@ -1027,6 +1057,9 @@ func _draw() -> void:
 	var hair_tex: Texture2D = hair_texture()
 	if hair_tex != null:
 		draw_texture_rect(hair_tex, sprite_rect, false, sprite_mod)
+	# 장착 장비 도트 오버레이 — 무기 · 보조 · 투구 · 갑옷을 티어별 외형으로 덧그린다.
+	if not equip_visual.is_empty():
+		EquipmentVisual.draw_overlays(self, sprite_rect, class_id, equip_visual)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	# 직업별 무기 공격 모션 (검 휘두름 · 활 겨눔/시위 · 지팡이 시전)

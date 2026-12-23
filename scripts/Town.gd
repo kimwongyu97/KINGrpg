@@ -212,6 +212,10 @@ var _npc_dialog_kind: String = ""
 var _smith_selected: Dictionary = {}
 var _smith_detail_label: Label = null
 var _smith_enhance_button: Button = null
+## 대장장이 모달 탭 — "enhance"(강화) / "craft"(장신구 제작).
+var _smith_tab: String = "enhance"
+var _smith_tab_row: HBoxContainer = null
+var _smith_tab_buttons: Dictionary = {}
 var _npc_pending_status: String = ""
 var _npc_pending_status_color: Color = Color(0.58, 0.92, 0.7, 1.0)
 
@@ -561,6 +565,8 @@ func _presence_char_data(character: Dictionary) -> Dictionary:
 		"hair_style": str(character.get("hair_style", "")),
 		"hair_color": str(character.get("hair_color", "")),
 		"level": int(character.get("level", 1)),
+		# 장착 장비 외형 요약 — 실제 온라인 접속자도 착용 장비 모습을 그대로 보여 준다.
+		"equip_visual": GameSession.equipment_visual_summary(character),
 	}
 
 
@@ -655,6 +661,10 @@ func _normalize_remote_player(raw: Dictionary) -> Dictionary:
 		"x": float(entry.get("x", entry.get("pos_x", 0.0))),
 		"y": float(entry.get("y", entry.get("pos_y", 0.0))),
 	}
+	if typeof(cd.get("equip_visual", null)) == TYPE_DICTIONARY:
+		data["equip_visual"] = EquipmentVisual.normalize_visual(cd.get("equip_visual"))
+	elif typeof(entry.get("equip_visual", null)) == TYPE_DICTIONARY:
+		data["equip_visual"] = EquipmentVisual.normalize_visual(entry.get("equip_visual"))
 	# 거래 · 정보 보기용 선택 필드(테스트 주입 · 프로필 확장용 — 실제 RPC 는 기본 필드만 보낸다).
 	if entry.has("gold"):
 		data["gold"] = maxi(0, int(entry["gold"]))
@@ -1557,9 +1567,17 @@ func _refresh_hud() -> void:
 	_gold_label.text = "🪙 %s G" % _format_gold(GameSession.active_gold())
 	if _portrait != null:
 		_portrait.set_character_data(character)
+	_sync_player_equipment_visual(character)
 	_refresh_cloud_ui()
 	_refresh_badge_extra()
 	_refresh_pk_status_ui()
+
+
+## 플레이어 액터(Town · HuntingGround 월드 스프라이트)의 장비 외형을 현재 착용 장비와 맞춘다.
+func _sync_player_equipment_visual(character: Dictionary) -> void:
+	if _player == null or character.is_empty():
+		return
+	_player.set_equip_visual(GameSession.equipment_visual_summary(character), str(character.get("class", "")))
 
 
 # ---------------------------------------------------------------------------
@@ -2430,6 +2448,7 @@ func _refresh_bag_modal() -> void:
 	_bag_stats_label.text = GameSession.stats_summary(stats)
 	if _bag_portrait != null:
 		_bag_portrait.set_character_data(character)
+	_sync_player_equipment_visual(character)
 	_refresh_bag_item_info_panel()
 
 
@@ -2812,6 +2831,22 @@ func _build_npc_dialog() -> void:
 	_npc_dialog_body.add_theme_constant_override("line_spacing", 4)
 	content.add_child(_npc_dialog_body)
 
+	# 대장장이 전용 탭 — ⚒ 강화 / 💍 제작 (장신구 크래프팅)
+	_smith_tab_row = HBoxContainer.new()
+	_smith_tab_row.name = "SmithTabRow"
+	_smith_tab_row.add_theme_constant_override("separation", 8)
+	_smith_tab_row.visible = false
+	content.add_child(_smith_tab_row)
+	_smith_tab_buttons.clear()
+	for pair in [["enhance", "⚒ 강화"], ["craft", "💍 제작"]]:
+		var tab_id: String = str(pair[0])
+		var tab_button := _make_dark_button("SmithTabButton_" + tab_id, str(pair[1]), 19, Vector2(0.0, 46.0))
+		tab_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tab_button.pressed.connect(_on_smith_tab_pressed.bind(tab_id))
+		_enable_touch_fallback(tab_button, _on_smith_tab_pressed.bind(tab_id))
+		_smith_tab_row.add_child(tab_button)
+		_smith_tab_buttons[tab_id] = tab_button
+
 	var scroll := ScrollContainer.new()
 	scroll.name = "NpcDialogScroll"
 	scroll.custom_minimum_size = Vector2(0.0, 320.0)
@@ -2858,6 +2893,8 @@ func _open_npc_dialog(kind: String) -> void:
 	_npc_dialog_kind = kind
 	_npc_dialog_status.text = ""
 	_smith_selected = {}
+	if _smith_tab_row != null:
+		_smith_tab_row.visible = false
 	if _smith_detail_label != null:
 		_smith_detail_label.visible = false
 		_smith_detail_label.text = ""
@@ -2872,35 +2909,53 @@ func _open_npc_dialog(kind: String) -> void:
 	match kind:
 		"shop":
 			_npc_dialog_title.text = "🏪 잡화상인"
-			_npc_dialog_body.text = "어서 오세요, 모험가님!\n사냥에 필요한 물약과 기본 장비(Lv.1~5)를 팝니다.\nLv.10 이상 장비는 사냥터 몬스터·네임드 드랍에서만 얻을 수 있어요!"
+			var class_id_shop: String = str(character.get("class", "warrior"))
+			var class_label_shop: String = GameSession.class_label(class_id_shop)
+			_npc_dialog_body.text = "%s 전용 normal 등급 장비(Lv.1·5·10·20·30·40·48)와 물약을 팝니다.\n모든 전투 장비(무기·보조·투구·갑옷·장갑·신발)는 직업 전용이라 다른 직업은 착용할 수 없어요!\n고급(uncommon) 장비는 보스 드랍, 반지·목걸이·벨트 장신구는 대장장이 [제작]에서만 얻을 수 있습니다." % class_label_shop
 			var last_req: int = -1
+			var shop_gear: Array = []
 			for item_id in GameSession.SHOP_ITEM_IDS:
 				var item_id_text: String = str(item_id)
+				if GameSession.is_stackable(item_id_text):
+					continue
+				var item_info_shop: Dictionary = GameSession.item_info(item_id_text)
+				if str(item_info_shop.get("class", "")) != class_id_shop:
+					continue
+				shop_gear.append(item_id_text)
+			for item_id in GameSession.SHOP_ITEM_IDS:
+				var item_id_text: String = str(item_id)
+				if not GameSession.is_stackable(item_id_text):
+					continue
+				var potion_info: Dictionary = GameSession.item_info(item_id_text)
+				var potion_price: int = int(potion_info.get("price", 0))
+				var potion_text: String = "%s — %s G  ·  %s" % [str(potion_info.get("name", item_id)), _format_gold(potion_price), str(potion_info.get("desc", ""))]
+				var potion_button := _make_dark_button("ShopBuyButton_" + item_id_text, potion_text, 17, Vector2(0.0, 50.0))
+				potion_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				potion_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+				potion_button.pressed.connect(_on_shop_buy_pressed.bind(item_id_text))
+				_npc_dialog_list.add_child(potion_button)
+			for item_id_text in shop_gear:
 				var info: Dictionary = GameSession.item_info(item_id_text)
 				var price: int = int(info.get("price", 0))
-				var is_equip: bool = not GameSession.is_stackable(item_id_text)
-				var req: int = GameSession.item_req_level(item_id_text) if is_equip else 0
-				if is_equip and req != last_req:
+				var req: int = GameSession.item_req_level(item_id_text)
+				if req != last_req:
 					last_req = req
-					var section := _make_label("── Lv.%d 기본 장비 ──" % req, 15, Color(0.98, 0.82, 0.45, 1.0))
+					var section := _make_label("── Lv.%d %s 전용 장비 ──" % [req, class_label_shop], 15, Color(0.98, 0.82, 0.45, 1.0))
 					section.name = "ShopSection_%d" % req
 					_npc_dialog_list.add_child(section)
-				var text: String = "%s — %s G  ·  %s" % [str(info.get("name", item_id)), _format_gold(price), str(info.get("desc", ""))]
-				if is_equip:
-					text += "  ·  요구 레벨 Lv.%d" % req
+				var text: String = "%s — %s G  ·  %s  ·  요구 레벨 Lv.%d" % [str(info.get("name", item_id_text)), _format_gold(price), str(info.get("desc", "")), req]
 				var button := _make_dark_button("ShopBuyButton_" + item_id_text, text, 17, Vector2(0.0, 50.0))
 				button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 				button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-				if is_equip:
-					if player_level < req:
-						button.add_theme_color_override("font_color", Color(1.0, 0.42, 0.42, 1.0))
-						button.add_theme_color_override("font_hover_color", Color(1.0, 0.5, 0.5, 1.0))
-						button.add_theme_color_override("font_pressed_color", Color(1.0, 0.42, 0.42, 1.0))
-					else:
-						var shop_color: Color = GameSession.item_grade_color(item_id_text, true)
-						button.add_theme_color_override("font_color", shop_color)
-						button.add_theme_color_override("font_hover_color", shop_color)
-						button.add_theme_color_override("font_pressed_color", shop_color)
+				if player_level < req:
+					button.add_theme_color_override("font_color", Color(1.0, 0.42, 0.42, 1.0))
+					button.add_theme_color_override("font_hover_color", Color(1.0, 0.5, 0.5, 1.0))
+					button.add_theme_color_override("font_pressed_color", Color(1.0, 0.42, 0.42, 1.0))
+				else:
+					var shop_color: Color = GameSession.item_grade_color(item_id_text, true)
+					button.add_theme_color_override("font_color", shop_color)
+					button.add_theme_color_override("font_hover_color", shop_color)
+					button.add_theme_color_override("font_pressed_color", shop_color)
 				button.pressed.connect(_on_shop_buy_pressed.bind(item_id_text))
 				_npc_dialog_list.add_child(button)
 			# --- 가방 아이템 팔기 (구매가의 50%) ---
@@ -2934,6 +2989,7 @@ func _open_npc_dialog(kind: String) -> void:
 			if scroll != null:
 				scroll.custom_minimum_size = Vector2(0.0, 330.0)
 		"smith":
+			_smith_tab = "enhance"
 			_build_smith_dialog()
 			if scroll != null:
 				scroll.custom_minimum_size = Vector2(0.0, 240.0)
@@ -2956,9 +3012,21 @@ func _open_npc_dialog(kind: String) -> void:
 		_npc_pending_status = ""
 
 
-## 대장장이 강화 목록 — 장착 장비 + 가방 장비. 누르면 성공 확률과 파괴 경고를 보여 주고 [강화하기]로 실행한다.
+## 대장장이 모달 — 탭(⚒ 강화 / 💍 제작)을 전환하며 강화 목록 또는 장신구 제작 목록을 보여 준다.
 func _build_smith_dialog() -> void:
 	_npc_dialog_title.text = "⚒ 대장장이"
+	if _smith_tab_row != null:
+		_smith_tab_row.visible = true
+	if _smith_tab_buttons.has("enhance") and _smith_tab_buttons.has("craft"):
+		for tab_id in _smith_tab_buttons.keys():
+			var tab_button: Button = _smith_tab_buttons[tab_id]
+			if str(tab_id) == _smith_tab:
+				tab_button.add_theme_stylebox_override("normal", _stylebox(Color(0.36, 0.28, 0.1, 1.0), Color(1.0, 0.86, 0.4, 1.0), 3, 10, 8.0, 6.0))
+			else:
+				tab_button.add_theme_stylebox_override("normal", _stylebox(Color(0.16, 0.2, 0.32, 1.0), Color(0.5, 0.58, 0.78, 1.0), 2, 10, 8.0, 6.0))
+	if _smith_tab == "craft":
+		_build_smith_craft_list()
+		return
 	_npc_dialog_body.text = "장비 강화 — 벼려서 더 강하게 만들어 드립니다!\n· 방어구(투구·갑옷·장갑·신발·벨트·보조·반지·목걸이)\n  +1~+4강 100% 안전 · +5강 30% · +6강 15% · +7강 이상 10% 고정\n· 무기\n  +1~+6강 100% 안전 · +7강 30% · +8강 15% · +9강 이상 10% 고정\n⚠ 안전 구간을 넘기면 실패 시 장비가 파괴(증발)됩니다!"
 	var equipment: Dictionary = GameSession.active_equipment()
 	for slot_key in GameSession.EQUIP_SLOTS:
@@ -2978,6 +3046,106 @@ func _build_smith_dialog() -> void:
 		_smith_enhance_button.visible = true
 		_smith_enhance_button.disabled = true
 		_smith_enhance_button.text = "강화하기"
+
+
+## 대장장이 탭 전환 — 강화 ↔ 제작.
+func _on_smith_tab_pressed(tab_id: String) -> void:
+	if tab_id != "enhance" and tab_id != "craft":
+		return
+	_smith_tab = tab_id
+	_smith_selected = {}
+	if _smith_detail_label != null:
+		_smith_detail_label.visible = false
+		_smith_detail_label.text = ""
+	if _smith_enhance_button != null:
+		_smith_enhance_button.visible = false
+		_smith_enhance_button.disabled = true
+	if _npc_dialog_list != null:
+		_clear_container(_npc_dialog_list)
+	var scroll := _npc_dialog.find_child("NpcDialogScroll", true, false) as ScrollContainer if _npc_dialog != null else null
+	if scroll != null:
+		scroll.custom_minimum_size = Vector2(0.0, 240.0)
+	if _npc_dialog_status != null:
+		_npc_dialog_status.text = ""
+	_build_smith_dialog()
+
+
+func smith_active_tab() -> String:
+	return _smith_tab
+
+
+## 장신구 제작 목록 — 반지 · 목걸이 · 벨트(normal/uncommon) 레시피와 필요 재료/보유량/골드를 보여 준다.
+func _build_smith_craft_list() -> void:
+	_npc_dialog_body.text = "장신구 제작 — 사냥터 몬스터 재료와 골드로 반지 · 목걸이 · 벨트를 만듭니다!\n· 반지 · 목걸이 · 벨트는 제작 전용(상점 미판매 · 드랍 없음)\n· 슬라임 젤리 · 뿔슬라임 파편 · 왕슬라임 핵 · 분홍 돼지 가죽 · 황금 돼지 송곳니 · 멧돼지 어금니 · 대왕 멧돼지 철갑 등을 모아 제작하세요!\n· 모든 장신구는 화염저항 + HP/MP/ATK/DEF 보너스를 가집니다."
+	if _smith_detail_label != null:
+		_smith_detail_label.visible = false
+	if _smith_enhance_button != null:
+		_smith_enhance_button.visible = false
+		_smith_enhance_button.disabled = true
+	var character: Dictionary = GameSession.active_character()
+	var gold_now: int = int(character.get("gold", 0))
+	for recipe in GameSession.CRAFT_RECIPES:
+		var recipe_id: String = str(recipe.get("id", ""))
+		var result_id: String = str(recipe.get("result", ""))
+		var mats: Dictionary = recipe.get("materials", {})
+		var mat_parts: Array = []
+		for mat in GameSession.craft_material_status(recipe_id):
+			var mark: String = "✓" if bool(mat["ok"]) else "✗"
+			mat_parts.append("%s %s %d/%d" % [mark, str(mat["name"]), int(mat["have"]), int(mat["need"])])
+		var gold_cost: int = int(recipe.get("gold", 0))
+		var gold_ok: bool = gold_now >= gold_cost
+		var label: String = "💍 %s  —  %s  ·  %s G %s" % [GameSession.item_name(result_id), " · ".join(mat_parts), _format_gold(gold_cost), "✓" if gold_ok else "✗"]
+		var button := _make_dark_button("CraftRecipeButton_" + recipe_id, label, 15, Vector2(0.0, 52.0))
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var can_make: bool = GameSession.can_craft(recipe_id)
+		var grade_color: Color = GameSession.item_grade_color(result_id, true)
+		if can_make:
+			button.add_theme_color_override("font_color", grade_color)
+			button.add_theme_color_override("font_hover_color", grade_color)
+			button.add_theme_color_override("font_pressed_color", grade_color)
+		else:
+			button.add_theme_color_override("font_color", Color(0.72, 0.56, 0.52, 1.0))
+			button.add_theme_color_override("font_hover_color", Color(0.82, 0.64, 0.58, 1.0))
+			button.add_theme_color_override("font_pressed_color", Color(0.72, 0.56, 0.52, 1.0))
+		button.set_meta("recipe_id", recipe_id)
+		button.set_meta("craftable", can_make)
+		button.pressed.connect(_on_craft_recipe_pressed.bind(recipe_id))
+		_enable_touch_fallback(button, _on_craft_recipe_pressed.bind(recipe_id))
+		_npc_dialog_list.add_child(button)
+
+
+## 제작 버튼 — GameSession.craft_item(recipe_id) 로 재료·골드를 소모하고 장신구 1개를 만든다.
+func _on_craft_recipe_pressed(recipe_id: String) -> void:
+	var result: Dictionary = GameSession.craft_item(recipe_id)
+	if not bool(result.get("ok", false)):
+		_npc_dialog_status.text = str(result.get("error", "제작할 수 없습니다."))
+		_npc_dialog_status.add_theme_color_override("font_color", Color(1.0, 0.55, 0.55, 1.0))
+		_build_smith_dialog_refresh_craft()
+		return
+	var made_name: String = str(result.get("name", ""))
+	_append_chat("[대장장이] %s 제작 완성! (재료 소모 · %s G)" % [made_name, _format_gold(int(result.get("gold", 0)))])
+	_npc_dialog_status.text = "💍 제작 완성! %s" % made_name
+	_npc_dialog_status.add_theme_color_override("font_color", Color(0.58, 0.92, 0.7, 1.0))
+	_refresh_hud()
+	if _menu_modal != null and _menu_modal.visible:
+		_refresh_bag_modal()
+	_build_smith_dialog_refresh_craft()
+
+
+## 제작 탭 목록만 다시 그린다(탭 상태 유지 · 상태 문구는 유지).
+func _build_smith_dialog_refresh_craft() -> void:
+	if _npc_dialog_list == null or _npc_dialog == null:
+		return
+	var keep_status: String = _npc_dialog_status.text if _npc_dialog_status != null else ""
+	var keep_color: Color = _npc_dialog_status.get_theme_color("font_color") if _npc_dialog_status != null else Color(0.58, 0.92, 0.7, 1.0)
+	_clear_container(_npc_dialog_list)
+	_smith_tab = "craft"
+	_build_smith_dialog()
+	if _npc_dialog_status != null:
+		_npc_dialog_status.text = keep_status
+		_npc_dialog_status.add_theme_color_override("font_color", keep_color)
 
 
 func _add_smith_item_button(source: String, key, item: Dictionary) -> void:
@@ -3082,8 +3250,15 @@ func _on_smith_enhance_pressed() -> void:
 
 
 # ---------------------------------------------------------------------------
-# 🗺️ 사냥터 전체 지도 모달 — 챕터 1~6 × 2구역 = 12개 구역 선택 (현재 슬라임 · 돼지 · 멧돼지 서식지 오픈)
 # ---------------------------------------------------------------------------
+# 🗺️ 월드맵 사냥터 선택 모달 — 대륙 일러스트(world_map.png) 위 구역 핀을 눌러 입장
+# · FIELD_REGIONS 12개 구역(챕터 1~6 × 2구역)의 map_pos(0~1) 위치에 핀 버튼을 배치한다.
+# · 열린 구역(슬라임 · 돼지 · 멧돼지): 핀을 누르면 바로 입장, 핀 아래 1·2·3 칩으로 서브존 직접 선택.
+# · 잠금 구역: 🔒 Lv.X~Y 준비 중 안내만 표시.
+# ---------------------------------------------------------------------------
+const WORLD_MAP_VIEW_SIZE := 600.0
+
+
 func _build_field_map_modal() -> void:
 	var built: Dictionary = _create_overlay("FieldMapModal", C_DARK_BG, C_DARK_BORDER, 688.0)
 	_field_map_modal = built["overlay"]
@@ -3093,142 +3268,212 @@ func _build_field_map_modal() -> void:
 	if dim != null:
 		dim.gui_input.connect(_on_field_map_dim_gui_input)
 
-	var header: Dictionary = _make_header_row(content, "🗺️ 사냥터 지도", C_GOLD, "FieldMapCloseButton")
+	var header: Dictionary = _make_header_row(content, "🗺️ 월드맵 · 사냥터 선택", C_GOLD, "FieldMapCloseButton")
 	_field_map_close_button = header["close"]
 	_field_map_close_button.pressed.connect(_close_all_modals)
 	_enable_touch_fallback(_field_map_close_button, _close_all_modals)
 
-	var sub := _make_label("총 12개 구역 (챕터 1~6 × 2구역) — 입장할 사냥터를 선택하세요.\n🌿 슬라임 · 🐖 돼지 · 🐗 멧돼지 서식지는 각각 서식지 1·2·3 이 필드 포탈로 이어져 있습니다.", 14, C_TEXT_DIM)
+	var sub := _make_label("대륙 지도에서 구역 핀을 누르면 바로 입장! 열린 구역은 핀 아래 1·2·3 버튼으로 서브존을 골라 들어갈 수 있어요.", 13, C_TEXT_DIM)
 	sub.name = "FieldMapSubLabel"
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_child(sub)
 
-	# 세로 스크롤되는 지도 보드 — 챕터별 구역 카드 2개씩
-	var board := PanelContainer.new()
-	board.name = "FieldMapBoard"
-	board.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	board.custom_minimum_size = Vector2(0.0, 560.0)
-	board.add_theme_stylebox_override("panel", _stylebox(Color(0.07, 0.14, 0.17, 0.96), Color(0.36, 0.68, 0.72, 0.8), 2, 16, 10.0, 10.0))
-	content.add_child(board)
+	# --- 일러스트 월드맵 보드 (600×600 정사각형) ---
+	var map_frame := PanelContainer.new()
+	map_frame.name = "WorldMapFrame"
+	map_frame.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	map_frame.custom_minimum_size = Vector2(WORLD_MAP_VIEW_SIZE + 6.0, WORLD_MAP_VIEW_SIZE + 6.0)
+	map_frame.add_theme_stylebox_override("panel", _stylebox(Color(0.05, 0.09, 0.15, 1.0), Color(0.62, 0.82, 0.95, 0.95), 3, 14, 3.0, 3.0))
+	content.add_child(map_frame)
 
-	var scroll := ScrollContainer.new()
-	scroll.name = "FieldMapScroll"
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	board.add_child(scroll)
+	var map_view := Control.new()
+	map_view.name = "WorldMapView"
+	map_view.custom_minimum_size = Vector2(WORLD_MAP_VIEW_SIZE, WORLD_MAP_VIEW_SIZE)
+	map_view.clip_contents = true
+	map_frame.add_child(map_view)
 
-	var list := VBoxContainer.new()
-	list.name = "FieldMapList"
-	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	list.add_theme_constant_override("separation", 8)
-	scroll.add_child(list)
+	var map_tex := TextureRect.new()
+	map_tex.name = "WorldMapTexture"
+	if ResourceLoader.exists("res://assets/maps/world_map.png"):
+		map_tex.texture = load("res://assets/maps/world_map.png") as Texture2D
+	map_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	map_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	map_tex.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	map_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map_tex.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	map_view.add_child(map_tex)
 
+	# --- 구역 핀 (FIELD_REGIONS 순서 = 핀 트리 순서: slime → pig → boar → skeleton → lizard → unknown_6..12) ---
 	_field_region_buttons.clear()
-	for chapter_number in range(1, GameSession.FIELD_CHAPTER_COUNT + 1):
-		var chapter_regions: Array = GameSession.field_regions_in_chapter(chapter_number)
-		if chapter_regions.is_empty():
-			continue
-		var chapter_row := HBoxContainer.new()
-		chapter_row.name = "FieldChapter_%d" % chapter_number
-		chapter_row.add_theme_constant_override("separation", 8)
-		list.add_child(chapter_row)
-		var chapter_banner := _make_label("── 챕터 %d ──" % chapter_number, 16, Color(0.58, 0.9, 0.94, 1.0))
-		chapter_banner.name = "FieldChapterLabel_%d" % chapter_number
-		chapter_banner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		chapter_row.add_child(chapter_banner)
-		var grid := GridContainer.new()
-		grid.name = "FieldChapterGrid_%d" % chapter_number
-		grid.columns = 2
-		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		grid.add_theme_constant_override("h_separation", 8)
-		grid.add_theme_constant_override("v_separation", 8)
-		list.add_child(grid)
-		for region in chapter_regions:
-			var card: Button = _make_field_region_card(region)
-			grid.add_child(card)
-			_field_region_buttons[str(region["id"])] = card
+	for region in GameSession.FIELD_REGIONS:
+		var pin_root: Control = _make_field_region_pin(region)
+		map_view.add_child(pin_root)
 
-	_field_map_status_label = _make_label("", 15, Color(1.0, 0.9, 0.6, 1.0))
+	# 챕터 범례 (챕터 1~6)
+	var legend := HBoxContainer.new()
+	legend.name = "FieldChapterLegend"
+	legend.alignment = BoxContainer.ALIGNMENT_CENTER
+	legend.add_theme_constant_override("separation", 10)
+	content.add_child(legend)
+	for chapter_number in range(1, GameSession.FIELD_CHAPTER_COUNT + 1):
+		var chapter_label := _make_label("CH.%d" % chapter_number, 12, Color(0.58, 0.86, 0.95, 1.0))
+		chapter_label.name = "FieldChapterLabel_%d" % chapter_number
+		legend.add_child(chapter_label)
+
+	_field_map_status_label = _make_label("", 14, Color(1.0, 0.9, 0.6, 1.0))
 	_field_map_status_label.name = "FieldMapStatusLabel"
 	_field_map_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_child(_field_map_status_label)
 
-	var cancel_button := _make_dark_button("FieldMapCancelButton", "닫기", 20, Vector2(0.0, 50.0))
+	var cancel_button := _make_dark_button("FieldMapCancelButton", "닫기", 20, Vector2(0.0, 46.0))
 	cancel_button.pressed.connect(_close_all_modals)
 	_enable_touch_fallback(cancel_button, _close_all_modals)
 	content.add_child(cancel_button)
 
 
-## 지도 위 구역 카드 하나 — 오픈 구역은 초록빛 카드 + 「입장 가능 ▶」, 잠금 구역은 어두운 카드 + 「🔒 준비 중」.
+## 월드맵 위 구역 핀 하나 — map_pos 정규화 좌표에 핀 카드(+ 열린 구역 1·2·3 칩)를 절대 배치한다.
+func _make_field_region_pin(region: Dictionary) -> Control:
+	var region_id: String = str(region.get("id", ""))
+	var is_open: bool = str(region.get("status", "")) == "open"
+	var map_pos: Vector2 = region.get("map_pos", Vector2(0.5, 0.5))
+	var pin_w: float = 152.0
+	var pin_h: float = 58.0 if is_open else 52.0
+	var root := Control.new()
+	root.name = "FieldPin_" + region_id
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.anchor_left = map_pos.x
+	root.anchor_right = map_pos.x
+	root.anchor_top = map_pos.y
+	root.anchor_bottom = map_pos.y
+	root.offset_left = -pin_w * 0.5
+	root.offset_right = pin_w * 0.5
+	root.offset_top = -pin_h * 0.5
+	root.offset_bottom = pin_h * 0.5 + (34.0 if is_open else 0.0)
+
+	var card: Button = _make_field_region_card(region)
+	card.position = Vector2(0.0, 0.0)
+	card.size = Vector2(pin_w, pin_h)
+	root.add_child(card)
+	_field_region_buttons[region_id] = card
+
+	if is_open:
+		var chip_row := HBoxContainer.new()
+		chip_row.name = "FieldZoneRow_" + region_id
+		chip_row.position = Vector2(0.0, pin_h + 4.0)
+		chip_row.size = Vector2(pin_w, 30.0)
+		chip_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		chip_row.add_theme_constant_override("separation", 5)
+		root.add_child(chip_row)
+		var base_zone: int = maxi(1, int(region.get("zone", 1)))
+		var map_names: Array = region.get("maps", [])
+		for sub_index in range(3):
+			var zone_number: int = base_zone + sub_index
+			var chip := _make_dark_button("FieldZoneButton_%s_%d" % [region_id, sub_index + 1], "%d" % (sub_index + 1), 15, Vector2(46.0, 28.0))
+			chip.focus_mode = Control.FOCUS_NONE
+			chip.set_meta("region_id", region_id)
+			chip.set_meta("zone", zone_number)
+			chip.add_theme_stylebox_override("normal", _stylebox(Color(0.12, 0.24, 0.2, 0.96), Color(0.55, 0.9, 0.72, 0.95), 2, 8, 4.0, 2.0))
+			chip.add_theme_stylebox_override("hover", _stylebox(Color(0.16, 0.32, 0.26, 1.0), Color(0.72, 1.0, 0.84, 1.0), 2, 8, 4.0, 2.0))
+			chip.add_theme_stylebox_override("pressed", _stylebox(Color(0.1, 0.2, 0.16, 1.0), Color(1.0, 0.88, 0.45, 1.0), 3, 8, 4.0, 2.0))
+			chip.add_theme_color_override("font_color", Color(0.86, 1.0, 0.9, 1.0))
+			chip.add_theme_color_override("font_hover_color", Color(1.0, 1.0, 0.9, 1.0))
+			chip.add_theme_color_override("font_pressed_color", Color(1.0, 0.92, 0.6, 1.0))
+			if sub_index < map_names.size():
+				chip.tooltip_text = str(map_names[sub_index])
+			chip.pressed.connect(_on_field_zone_pressed.bind(region_id, sub_index))
+			_enable_touch_fallback(chip, _on_field_zone_pressed.bind(region_id, sub_index))
+			chip_row.add_child(chip)
+	return root
+
+
+## 월드맵 구역 핀 하나 — 오픈 구역은 초록빛 핀 + 「입장 가능 ▶」, 잠금 구역은 어두운 핀 + 「🔒 준비 중」.
 ## 잠금 구역도 누르면 상태 문구로 "준비 중" 안내만 띄우고 입장하지 않는다.
 func _make_field_region_card(region: Dictionary) -> Button:
 	var region_id: String = str(region["id"])
 	var is_open: bool = str(region.get("status", "")) == "open"
 	var card := Button.new()
 	card.name = "FieldRegionButton_" + region_id
-	card.custom_minimum_size = Vector2(0.0, 96.0)
-	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.focus_mode = Control.FOCUS_NONE
+	card.clip_contents = true
 	card.set_meta("region_id", region_id)
 	card.set_meta("locked", not is_open)
-	var radius: int = 12
-	var focus := _stylebox(Color(0, 0, 0, 0), Color(1.0, 0.9, 0.56, 1.0), 3, radius, 8.0, 6.0)
+	var radius: int = 10
+	var focus := _stylebox(Color(0, 0, 0, 0), Color(1.0, 0.9, 0.56, 1.0), 3, radius, 4.0, 2.0)
 	focus.draw_center = false
 	card.add_theme_stylebox_override("focus", focus)
 	if is_open:
-		card.add_theme_stylebox_override("normal", _stylebox(Color(0.12, 0.3, 0.26, 0.96), Color(0.56, 0.95, 0.72, 0.95), 3, radius, 8.0, 6.0))
-		card.add_theme_stylebox_override("hover", _stylebox(Color(0.16, 0.38, 0.32, 0.98), Color(0.7, 1.0, 0.84, 1.0), 3, radius, 8.0, 6.0))
-		card.add_theme_stylebox_override("pressed", _stylebox(Color(0.1, 0.24, 0.2, 1.0), Color(0.98, 0.86, 0.4, 1.0), 4, radius, 8.0, 6.0))
+		card.add_theme_stylebox_override("normal", _stylebox(Color(0.1, 0.28, 0.22, 0.94), Color(0.62, 1.0, 0.76, 1.0), 3, radius, 4.0, 2.0))
+		card.add_theme_stylebox_override("hover", _stylebox(Color(0.14, 0.38, 0.3, 0.98), Color(0.78, 1.0, 0.88, 1.0), 3, radius, 4.0, 2.0))
+		card.add_theme_stylebox_override("pressed", _stylebox(Color(0.09, 0.22, 0.18, 1.0), Color(0.98, 0.86, 0.4, 1.0), 4, radius, 4.0, 2.0))
 	else:
-		card.add_theme_stylebox_override("normal", _stylebox(Color(0.11, 0.12, 0.18, 0.9), Color(0.4, 0.44, 0.56, 0.7), 2, radius, 8.0, 6.0))
-		card.add_theme_stylebox_override("hover", _stylebox(Color(0.14, 0.15, 0.22, 0.94), Color(0.55, 0.58, 0.7, 0.85), 2, radius, 8.0, 6.0))
-		card.add_theme_stylebox_override("pressed", _stylebox(Color(0.1, 0.11, 0.16, 1.0), Color(0.62, 0.56, 0.42, 0.9), 3, radius, 8.0, 6.0))
+		card.add_theme_stylebox_override("normal", _stylebox(Color(0.1, 0.11, 0.17, 0.9), Color(0.44, 0.48, 0.6, 0.8), 2, radius, 4.0, 2.0))
+		card.add_theme_stylebox_override("hover", _stylebox(Color(0.14, 0.15, 0.22, 0.95), Color(0.58, 0.62, 0.74, 0.9), 2, radius, 4.0, 2.0))
+		card.add_theme_stylebox_override("pressed", _stylebox(Color(0.09, 0.1, 0.15, 1.0), Color(0.62, 0.56, 0.42, 0.9), 3, radius, 4.0, 2.0))
 
 	var box := VBoxContainer.new()
 	box.name = "RegionContent"
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	box.offset_left = 10.0
-	box.offset_right = -10.0
-	box.offset_top = 5.0
-	box.offset_bottom = -5.0
-	box.add_theme_constant_override("separation", 1)
+	box.offset_left = 5.0
+	box.offset_right = -5.0
+	box.offset_top = 2.0
+	box.offset_bottom = -2.0
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 0)
 	card.add_child(box)
 
-	var name_label := _make_label("%s %s" % [str(region.get("icon", "")), str(region["name"])], 18, Color(0.96, 1.0, 0.94, 1.0) if is_open else Color(0.66, 0.7, 0.8, 1.0))
+	var name_label := _make_label("%s %s" % [str(region.get("icon", "")), str(region["name"])], 13, Color(0.96, 1.0, 0.94, 1.0) if is_open else Color(0.7, 0.74, 0.84, 1.0))
 	name_label.name = "RegionName_" + region_id
+	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_label.clip_text = true
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	box.add_child(name_label)
 
-	var tier_label := _make_label("%s · %s" % [str(region.get("tier", "")), str(region.get("level_range", ""))], 12, Color(0.72, 0.86, 0.95, 1.0) if is_open else Color(0.52, 0.56, 0.68, 1.0))
+	var tier_label := _make_label("%s · %s" % [str(region.get("tier", "")), str(region.get("level_range", ""))], 10, Color(0.72, 0.86, 0.95, 1.0) if is_open else Color(0.56, 0.6, 0.72, 1.0))
 	tier_label.name = "RegionTier_" + region_id
+	tier_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tier_label.clip_text = true
+	tier_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	box.add_child(tier_label)
 
-	var status_row := HBoxContainer.new()
-	status_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	status_row.add_theme_constant_override("separation", 6)
-	box.add_child(status_row)
-	var status_label := _make_label("입장 가능 ▶" if is_open else "🔒 준비 중", 14, Color(0.62, 0.98, 0.78, 1.0) if is_open else Color(0.78, 0.62, 0.46, 1.0))
+	var status_label := _make_label("입장 가능 ▶" if is_open else "🔒 Lv.%d~%d (준비 중)" % [_field_region_min_level(region), _field_region_max_level(region)], 11, Color(0.66, 1.0, 0.8, 1.0) if is_open else Color(0.8, 0.64, 0.46, 1.0))
 	status_label.name = "RegionStatus_" + region_id
-	status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	status_row.add_child(status_label)
-	if is_open:
-		var enter_hint := _make_label("입장하기", 14, Color(1.0, 0.9, 0.55, 1.0))
-		enter_hint.name = "RegionEnterHint_" + region_id
-		status_row.add_child(enter_hint)
+	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(status_label)
 
 	card.pressed.connect(_on_field_region_pressed.bind(region_id))
 	_enable_touch_fallback(card, _on_field_region_pressed.bind(region_id))
 	return card
 
 
+## 구역 레벨 범위 문자열("Lv.15~20" / "최종 구역")에서 잠금 표시용 최소·최대 레벨을 뽑는다.
+func _field_region_min_level(region: Dictionary) -> int:
+	var text: String = str(region.get("level_range", ""))
+	if not text.contains("Lv."):
+		return 1
+	var body: String = text.replace("Lv.", "")
+	var parts: Array = body.split("~")
+	if parts.is_empty():
+		return 1
+	return maxi(1, int(parts[0].strip_edges()))
+
+
+func _field_region_max_level(region: Dictionary) -> int:
+	var text: String = str(region.get("level_range", ""))
+	if not text.contains("Lv."):
+		return GameSession.MAX_LEVEL
+	var body: String = text.replace("Lv.", "")
+	var parts: Array = body.split("~")
+	if parts.size() < 2:
+		return _field_region_min_level(region)
+	return maxi(1, int(parts[1].strip_edges()))
+
+
 func open_field_map() -> void:
 	if _field_map_modal == null:
 		return
 	if _field_map_status_label != null:
-		_field_map_status_label.text = "🌿 슬라임 · 🐖 돼지 · 🐗 멧돼지 서식지 — 입장 가능 · 나머지 9개 구역은 준비 중입니다."
+		_field_map_status_label.text = "🌿 슬라임 · 🐖 돼지 · 🐗 멧돼지 서식지 — 지도 위 핀을 누르면 바로 입장! (1·2·3 버튼으로 서브존 선택) · 나머지 9개 구역은 준비 중입니다."
 	_show_overlay(_field_map_modal)
 
 
@@ -3253,7 +3498,7 @@ func _on_field_map_dim_gui_input(event: InputEvent) -> void:
 			_close_all_modals()
 
 
-## 구역 카드 선택 — 오픈 구역은 입장, 잠금 구역은 "준비 중" 안내만 띄운다.
+## 구역 핀 선택 — 오픈 구역은 바로 입장(서브존 1번), 잠금 구역은 "준비 중" 안내만 띄운다.
 func _on_field_region_pressed(region_id: String) -> void:
 	var region: Dictionary = GameSession.field_region(region_id)
 	if region.is_empty():
@@ -3266,12 +3511,23 @@ func _on_field_region_pressed(region_id: String) -> void:
 	_enter_field_region(region_id)
 
 
+## 열린 구역의 1·2·3 서브존 칩 — 해당 서식지(zone)로 바로 입장한다.
+func _on_field_zone_pressed(region_id: String, sub_index: int) -> void:
+	_enter_field_zone(region_id, sub_index)
+
+
 ## 오픈 구역 입장 — 선택한 서식지의 1번 맵부터 시작한다(마을 → 서식지 1).
 func _enter_field_region(region_id: String) -> void:
+	_enter_field_zone(region_id, 0)
+
+
+## 오픈 구역의 지정 서브존(0·1·2)으로 입장 — zone = region.zone + sub_index.
+func _enter_field_zone(region_id: String, sub_index: int) -> void:
 	var region: Dictionary = GameSession.field_region(region_id)
 	if region.is_empty() or str(region.get("status", "")) != "open":
 		return
-	GameSession.hunting_zone = maxi(1, int(region.get("zone", 1)))
+	var base_zone: int = maxi(1, int(region.get("zone", 1)))
+	GameSession.hunting_zone = base_zone + clampi(sub_index, 0, 2)
 	GameSession.hunting_prev_zone = 0
 	_transition_to_scene(HUNTING_GROUND_SCENE)
 

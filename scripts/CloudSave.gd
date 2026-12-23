@@ -620,6 +620,7 @@ func _normalize_presence_rows(raw) -> Array:
 			"x": float(entry.get("pos_x", entry.get("x", 0.0))),
 			"y": float(entry.get("pos_y", entry.get("y", 0.0))),
 			"map_id": str(entry.get("map_id", "")),
+			"equip_visual": cd.get("equip_visual", {}) if typeof(cd.get("equip_visual", null)) == TYPE_DICTIONARY else {},
 		})
 	return out
 
@@ -1263,6 +1264,8 @@ func _apply_realtime_move(payload: Dictionary) -> void:
 			updated["hair_color"] = str(cd_dict["hair_color"])
 		if cd_dict.has("level"):
 			updated["level"] = maxi(1, int(cd_dict["level"]))
+		if typeof(cd_dict.get("equip_visual", null)) == TYPE_DICTIONARY:
+			updated["equip_visual"] = (cd_dict["equip_visual"] as Dictionary).duplicate(true)
 	if payload.has("pk_status"):
 		updated["pk_status"] = str(payload["pk_status"])
 	updated["x"] = float(payload.get("pos_x", payload.get("x", updated.get("x", 0.0))))

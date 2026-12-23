@@ -12,6 +12,9 @@
 > v0.10 변경: **사냥터 PK(10% 피해) · 빨강/갈색 닉네임 페널티** 구현 — 사냥터 라이벌 모험가 · PK 피해 = 원시 공격력의 10% · PK 킬 시 빨간 닉네임(1시간 · 몬스터 EXP -30%) · 빨간 상태로 사망 시 갈색 닉네임(사망 시점부터 1시간 · 몬스터 EXP -50%) · 마을은 안전 지대 · 자동사냥은 몬스터만 (17번)
 > v0.11 변경: **가짜 AI 모험가 전면 제거 · Supabase 온라인 접속자(presence) 동기화** — 마을·사냥터의 시뮬레이션 AI 모험가(검성민수 · 궁수하린 · 법사도니 · 초보영수)를 모두 삭제하고, 실제로 접속 중인 유저만 같은 맵(map_id)에 표시 · 위치 보간 이동 · 실제 닉네임/직업/성별/헤어/레벨/PK 상태 그대로 반영 · `supabase/online_presence.sql`(테이블 + RPC 3종) · SQL 미설치 시 404/PGRST202 는 조용히 무시(봇 0명) (15·17·18번)
 > v0.12 변경: **Supabase Realtime WebSocket(Phoenix Channel v1) 0.1초 실시간 동기화** — 마을·사냥터 같은 맵 토픽(`realtime:kingrpg:<map_id>`)에 `phx_join` → 100ms 이동 `broadcast move` · `chat` 말풍선/채팅 · `pk_hit` PvP 피해 · `leave` 즉시 퇴장 · `presence_state`/`presence_diff`(joins·leaves) · 25초 heartbeat · 맵 전환 시 `phx_leave`→새 토픽 `phx_join` · 끊기면 자동 재연결 + 기존 HTTP 폴링(1.5초)으로 폴백 · 실시간 중 HTTP 업서트는 10초 백업 (18번)
+> v0.13 변경: **9칸 장비(방패·화살통·보주 + 벨트) 풀세트 · TWOM 강화 공식 · 상점/드랍 · 화염저항 · 구역 5레벨 재밸런스** — 9칸 장비(무기·보조·투구·갑옷·장갑·신발·반지·목걸이·벨트), 직업별 보조 라벨(방패/화살통/보주), 요구 레벨 단계(5·10·20·30·40·48), 5등급 색 아키텍처, 상점 normal(Lv.1·5) vs 드랍 uncommon(Lv.10), 대장장이 강화 확률표와 TWOM 스케일링·실패 시 증발, 장신구 화염저항과 법사 PK 화염저항 감소(5·16·17번).
+> v0.14 변경: **직업 전용 6전투부위 · 티어별 캐릭터 장비 외형 · 장신구 제작 · 일러스트 월드맵** — 모든 전투 장비(무기·보조·투구·갑옷·장갑·신발)를 직업 전용(class_req)으로 정리하고, 상점 normal 등급을 Lv.1·5·10·20·30·40·48 7티어(6부위 × 3직업 = 126종)로 확장(같은 티어의 uncommon 드랍 장비보다 항상 약함). 보스 전용 uncommon 드랍 — 왕슬라임 Lv.5, 황금 돼지 Lv.5+Lv.10, 대왕 멧돼지 Lv.10(36종 · 모든 드랍 테이블에서 장신구 제거 · 잡몹은 재료/물약만). 반지·목걸이·벨트는 대장장이 [제작] 탭의 `CRAFT_RECIPES`/`craft_item()`으로 몬스터 재료 + 골드를 소모해 제작 전용. 장착한 무기·보조·투구·갑옷의 req_level에서 외형 티어 0~3을 계산해 `EQUIPMENT VISUAL` 도트 오버레이를 TownActor·CharacterPreview·CharacterPortrait에 직접 그리고, 프레즌스 `char_data.equip_visual`로 온라인 접속자에게도 동기화. FieldMapModal을 일러스트 월드맵(`world_map.png`) + 구역 핀 + 1·2·3 서브존 퀵 칩 UI로 재설계(19번).
+> v0.13 변경: **9칸 장비(방패·화살통·보주 + 벨트) 풀세트 · TWOM 강화 공식 · 상점/드랍 · 화염저항 · 구역 5레벨 재밸런스** — 9칸 장비(무기·보조·투구·갑옷·장갑·신발·반지·목걸이·벨트), 직업별 보조 라벨(방패/화살통/보주), 요구 레벨 단계(5·10·20·30·40·48), 5등급 색 아키텍처, 상점 normal(Lv.1·5) vs 드랍 uncommon(Lv.10), 대장장이 강화 확률표와 TWOM 스케일링·실패 시 증발, 장신구 화염저항과 법사 PK 화염저항 감소(5·16·17번).
 > 이 문서는 지금까지의 기획 세션에서 확정된 시스템을 정리한 초기 기획서입니다.
 > 본문에 "프로토타입 기준"으로 표시한 수치는 미니앱 프로토타입에서 검증한 초안이며, 본 개발에서 밸런스를 다시 조정합니다.
 
@@ -553,3 +556,80 @@
 - **마을(Town.gd)**: `presence_map_id() = "town"` · 같은 맵 접속자를 `_other_players`(account_id → TownActor)로 동기화 · 15초 이상 끊긴 접속자는 제거 · 실제 접속자 프로필을 `GameSession.register_online_player` 로 등록해 1:1 거래/정보 보기 상대로 사용 · 게스트(계정 없음)는 프레즌스 동기화를 하지 않는다.
 - **사냥터(HuntingGround.gd)**: `presence_map_id() = "hunt_<구역>"` · 같은 서식지 접속자를 `_rivals` 로 동기화(PK 대상) · 위치 보간 · 서식지가 다르면서로 보이지 않는다.
 - **검증**: `tests/test_town_scene.gd`(타운 기본 0명 · `_apply_online_players` 4명 주입 · 다른 맵 무시 · 외형/닉네임 색/레벨 · 보간 걷기 · 제거/프로필 해제) · `tests/test_hunting_ground.gd` 17번(사냥터 기본 0명 · 실제 접속자 3명 주입 · 구역별 map_id · 외형/레벨/닉네임 색/보간 · PK 전투) · `tests/test_cloud_save.gd` 8번(업서트 본문 · 스로틀 · 조회 정규화 · 제거).
+
+---
+
+## 19. v14 — 직업 전용 장비 · 티어별 캐릭터 외형 · 장신구 제작 · 일러스트 월드맵 (프로토타입 구현)
+
+> 사용자 요청 — *"그리고 장비 착용시 그 장비로 모습바뀌게 할거라 5렙은 허름한옷 10렙은 조금나은거 20은 더 나은거 30은 더더 나은거 / 점점 간지나게"*
+> *"포탈눌러서 사냥터 선택할때 그냥 텍스트로만 표시말고 전체 지도가 펴지고 구역나눠서 그 구역 눌러서 들어가는 방식이면 좋겠어"*
+
+### 19.1 직업 전용 6전투부위 · 상점 normal 7티어
+
+- **6개 전투 부위(무기 · 보조 · 투구 · 갑옷 · 장갑 · 신발)는 모두 직업 전용**이다 — `ITEM_INFO[...].class` = `"warrior"` · `"ranger"` · `"mage"`. 다른 직업이 착용하려 하면 `equip_block_reason()` 이 `"이 직업(워리어)은 착용할 수 없습니다."` 를 돌려주고 장착을 막는다.
+  - 전사(워리어): 중갑/판금 · 검 · 방패
+  - 궁수(레인저): 가죽/경갑 · 활 · 화살통
+  - 법사(메이지): 로브/마법모자 · 지팡이 · 보주
+- **상점 (`normal` 등급 · 흰색 이름)** — `SHOP_ITEM_IDS` = 소모품 2종 + 직업 전용 normal 장비 **126종 (6부위 × 3직업 × 7티어)**:
+  - 요구 레벨 티어 `1 · 5 · 10 · 20 · 30 · 40 · 48` (`EQUIP_REQ_LEVEL_TIERS`) 전 구간을 판매한다.
+  - **같은 부위 · 같은 직업 · 같은 티어의 uncommon(고급) 보스 드랍 장비보다 항상 약하다** (모든 공유 스탯이 ≤, 최소 하나는 <). 예: `warrior_sword_10` 공격 +15 < `knight_longsword` 공격 +18 · `warrior_shield_10` 방어 +7/HP +12 < `iron_kite_shield` 방어 +10/HP +20 · `warrior_helm_10` 방어 +4/HP +8 < `iron_helmet` 방어 +5/HP +10.
+  - 잡화상인 상점 목록은 **현재 플레이어의 직업 전용 장비만** Lv.1·5·10·20·30·40·48 섹션으로 보여 주고, 플레이어 레벨보다 높은 장비는 빨간색으로 강조한다. 장신구(반지·목걸이·벨트)는 상점에서 팔지 않는다.
+  - 가격 티어(일반): 무기 350·900·2,000·5,000·10,000·20,000·32,000 G · 보조 300·800·1,800·4,500·9,000·18,000·28,000 G · 투구 250·600·1,400·3,500·7,000·14,000·22,000 G · 갑옷 180·800·1,700·4,200·8,500·17,000·26,000 G · 장갑 220·600·1,300·3,200·6,500·13,000·20,000 G · 신발 120·500·1,100·2,800·5,600·11,000·17,000 G.
+- **레거시 세이브 호환**: 예전 공용 장비 ID(`cloth_hat`·`cloth_top`·`iron_glove`·`leather_shoes` → 전사 Lv.1, `leather_cap`·`leather_armor`·`leather_gloves`·`traveler_boots`·`sharp_boots` → 레인저 Lv.5, `iron_helmet`·`chain_armor`·`steel_gauntlets`·`light_battle_boots` → 전사 Lv.10 uncommon)는 스탯·ID를 유지하고 직업 전용으로 정리했다. 직업별 시작 장비는 `STARTER_GEAR` 로 분리(무기 · 갑옷 · 신발 착용, 장갑 · 투구는 가방).
+
+### 19.2 보스 전용 드랍 (`uncommon` 고급 · 초록 — 상점 미판매)
+
+- `HuntingGround.SPECIES[...].drops` 의 장비 드랍은 **네임드 보스 전용**이다. 잡몹은 재료 · 물약만 떨어뜨린다.
+  | 보스 | 장비 드랍 | 수량 |
+  | --- | --- | --- |
+  | `왕슬라임` (Slime Lv.5 Boss · `slime_king`) | **Lv.5 `uncommon`** 6부위 × 3직업 | 18종 · 각 10% |
+  | `황금 돼지` (Pig Lv.10 Boss · `pig_king`) | **Lv.5 `uncommon` + Lv.10 `uncommon` (BOTH)** | 18 + 18종 · 각 7% / 10% |
+  | `대왕 멧돼지` (Boar Lv.15 Boss · `boar_king`) | **Lv.10 `uncommon`** 6부위 × 3직업 | 18종 · 각 12% |
+- **장신구(반지 · 목걸이 · 벨트)는 모든 보스/몬스터 드랍 테이블에서 제거**했다(`drops` 에 `ring`/`necklace`/`belt` 없음). 레거시 Lv.10 uncommon 10종(`knight_longsword` · `wind_composite_bow` · `rune_staff` · `iron_kite_shield` · `feather_quiver` · `mana_crystal_orb` · `iron_helmet` · `chain_armor` · `steel_gauntlets` · `light_battle_boots`)은 전사/레인저/법사 Lv.10 uncommon 드랍으로 유지하고, 레인저 · 법사 방어구 Lv.10 uncommon 8종(`ranger_*_u10` · `mage_*_u10`)과 Lv.5 uncommon 18종(`*_u5`)을 새로 정의했다.
+
+### 19.3 장신구 제작 (`CRAFT_RECIPES` · `craft_item()` — 반지 · 목걸이 · 벨트 제작 전용)
+
+- 대장장이(`대장장이`) 모달에 **`[⚒ 강화]` / `[💍 제작]` 탭**(`SmithTabButton_enhance` · `SmithTabButton_craft`)을 추가했다. 제작 탭에는 9개 레시피가 필요 재료 · 보유량 · 골드와 함께 표시되고(`CraftRecipeButton_<id>` · `craftable` 메타 · 재료 부족은 붉은색), 누르면 `GameSession.craft_item(recipe_id)` 가 재료와 골드를 소모하고 장신구 1개를 가방에 넣는다.
+- **장신구는 상점 미판매 · 드랍 없음 · 제작 전용**이다. 모든 장신구는 `fire_res`(화염저항) + HP/MP/ATK/DEF 보너스를 가진다.
+
+| 레시피 = 결과 아이템 | 등급 | 부위 | 필요 재료 (사냥터 몬스터 드랍) | 골드 |
+| --- | --- | --- | --- | --- |
+| `copper_ring` 구리 반지 | normal | 반지 | 슬라임 젤리(`slime_gel`) ×5 · 뿔슬라임 파편(`blue_gel`) ×2 | 200 G |
+| `silver_ring` 은 반지 | normal | 반지 | 슬라임 젤리 ×6 · 뿔슬라임 파편 ×4 · 분홍 돼지 가죽(`pig_fur`) ×4 | 500 G |
+| `ruby_ring` 루비 반지 | uncommon | 반지 | 왕슬라임 핵(`slime_crown`) ×1 · 점박이 털가죽 ×3 · 멧돼지 어금니(`boar_tusk`) ×2 | 1,800 G |
+| `wood_necklace` 나무 목걸이 | normal | 목걸이 | 슬라임 젤리 ×4 · 뿔슬라임 파편 ×1 | 150 G |
+| `bronze_necklace` 청동 목걸이 | normal | 목걸이 | 뿔슬라임 파편 ×4 · 분홍 돼지 가죽 ×4 | 450 G |
+| `silver_pendant` 은빛 팬던트 | uncommon | 목걸이 | 황금 돼지 송곳니(`golden_piggy`) ×1 · 점박이 털가죽 ×4 · 독 젤리 ×4 | 2,000 G |
+| `leather_belt` 가죽 벨트 | normal | 벨트 | 슬라임 젤리 ×3 · 분홍 돼지 가죽 ×2 | 120 G |
+| `sturdy_belt` 튼튼한 벨트 | normal | 벨트 | 뿔슬라임 파편 ×3 · 분홍 돼지 가죽 ×5 | 400 G |
+| `battle_belt` 전투 벨트 | uncommon | 벨트 | 대왕의 엄니(`king_boar_tusk`) ×1 · 멧돼지 어금니 ×4 · 대왕 멧돼지 철갑(`boar_red_mane`) ×2 | 1,900 G |
+
+- 헬퍼: `GameSession.craft_recipe(id)` · `craft_material_status(id)` · `craft_block_reason(id)` · `can_craft(id)` · `craft_item(recipe_id)` (성공 시 `{ok, item_id, name, gold, materials}`, 실패 시 `{ok:false, error}` — 재료 부족 · 골드 부족 · 가방 가득 참). 재료 이름도 사용자 표현에 맞춰 정리했다 — 뿔슬라임 파편 · 왕슬라임 핵 · 분홍 돼지 가죽 · 황금 돼지 송곳니 · 멧돼지 어금니 · 대왕 멧돼지 철갑.
+
+### 19.4 티어별 캐릭터 장비 외형 오버레이 (`scripts/EquipmentVisual.gd`)
+
+- 착용 장비의 **요구 레벨(req_level) → 외형 티어**: `Lv.1~5 → 0` · `Lv.10 → 1` · `Lv.20 → 2` · `Lv.30 이상 → 3` (`EquipmentVisual.tier_for_req_level` · `GameSession.equipment_visual_tier_for_req`).
+- **무기 · 보조 · 투구 · 갑옷** 을 장착하면 `TownActor` · `CharacterPreview` · `CharacterPortrait`(9칸 장비 중앙 초상화 · HUD 배지 · 캐릭터 슬롯 초상화)의 128×128 스프라이트 위에 픽셀 오버레이를 직접 그린다(`draw_rect` 픽셀 블록 · `TEXTURE_FILTER_NEAREST`).
+  - **Tier 0 (Lv.1~5)** — 허름한 천/가죽 튜닉 · 녹슨/나무 무기 · 작은 나무 방패/구식 화살통/투명 유리 보주
+  - **Tier 1 (Lv.10)** — 조금 더 갖춰진 철제/가죽 아머 · 사냥꾼 망토/어깨패드 · 깔끔한 무기/보조
+  - **Tier 2 (Lv.20)** — 기사단/윈드/아케인 세트 · 투구 깃털/뿔장식 · 망토 · 빛나는 검/장궁/룬 지팡이 · 은은한 오라
+  - **Tier 3 (Lv.30~48)** — 정예/황금/마력 오라 세트 · 화려한 투구·어깨갑주 · 긴 망토 · 금빛 무기 이펙트
+  - 직업별 팔레트(전사=강철/적색, 레인저=녹색/청록, 메이지=보라/청록)와 클래스 고유 형태(방패 · 화살통 · 보주 / 검 · 활 · 지팡이)를 쓴다.
+- **온라인 접속자 외형 동기화**: `Town._presence_char_data()` 가 `equip_visual` 요약(`{"weapon": 2, "offhand": 1, "helmet": 2, "armor": 2, "class": "warrior"}` — 장착한 보이는 4부위만)을 `char_data` 에 넣어 프레즌스/Realtime 으로 전송하고, `CloudSave.gd` · `Town._normalize_remote_player()` 가 그 요약을 전달해 다른 플레이어의 `TownActor.equip_visual` 에 적용한다.
+- 헬퍼: `EquipmentVisual.summary_for_equipment(equipment)` · `normalize_visual(raw)` · `max_tier(visual)` · `tier_for_item(item_id)`. `TownActor.equipment_visual_tier()` · `set_equip_visual(visual, class)`.
+
+### 19.5 일러스트 월드맵 — `FieldMapModal` 재설계
+
+- **`assets/maps/world_map.png`** — AI 생성(레트로 16-bit JRPG 오버월드) 일러스트 대륙 지도(정사각형). 12개 구역 지형(슬라임 숲 · 돼지 초원 · 멧돼지 협곡 · 해골 납골당 · 도마뱀 늪 · 화산 · 설원 · 황금 성채 · 용의 둥지 · 심연 균열 · 천공 신전 · 최종 결전장)이 그려져 있다.
+- `FieldMapModal` 은 헤더 + 일러스트 월드맵 보드(`WorldMapFrame` → `WorldMapView` 600×600 → `WorldMapTexture`) + 챕터 범례(`FieldChapterLabel_1..6`) + 상태 라벨 + 닫기로 구성된다.
+- 각 구역은 `FIELD_REGIONS[...].map_pos`(0~1 정규화 좌표) 위치에 **핀 버튼 `FieldRegionButton_<id>`** 로 배치되고, `RegionName_<id>` · `RegionTier_<id>` · `RegionStatus_<id>` 라벨을 가진다.
+  - **열린 구역**(슬라임 · 돼지 · 멧돼지): 핀을 누르면 바로 서식지 1 로 입장. 핀 아래 **1·2·3 서브존 퀵 칩 `FieldZoneButton_<region>_<1|2|3>`** 으로 해당 서식지(zone = region.zone + n−1)로 바로 들어간다.
+  - **잠금 구역**: `🔒 Lv.X~Y (준비 중)` 표시. 누르면 상태 라벨 + 채팅에 `준비 중` 안내만 띄우고 장면 전환은 없다.
+- 잠금 구역 9종도 지형 이름을 붙였다 — 해골 서식지(Lv.15~20) · 도마뱀 서식지(Lv.20~25) · 화산 서식지(Lv.25~30) · 설원 서식지(Lv.30~35) · 황금 성채(Lv.35~40) · 용의 둥지(Lv.40~45) · 심연의 균열(Lv.45~48) · 천공 신전(Lv.48~50) · 최종 결전장(최종 구역).
+
+### 19.6 검증
+
+- `tests/test_town_scene.gd` — 6전투부위 직업 제한(3직업 × 6부위) · 상점 7티어 섹션 · 직업 필터 · 장신구 미판매 · normal < uncommon Lv.10 · 대장장이 [제작] 탭(9레시피 · 재료/골드 소모 · 부족 안내) · TownActor 장비 외형 티어 0→1→2→3 · 9칸 장비 초상화 · 프레즌스 `equip_visual` · 월드맵 텍스처 · 12핀 배치 · 서브존 칩 존재/범위 · `🔒 Lv.15~20`.
+- `tests/test_hunting_ground.gd` — 잡몹 장비 드랍 0 · 드랍 장신구 0 · 보스별 Lv.5/Lv.10 구성(왕슬라임 18/0 · 황금 돼지 18/18 · 대왕 멧돼지 0/18) · 36종 = 18+18 · `roll_loot` 실제 굴림 · 같은 티어/부위/직업에서 상점 normal < 드랍 uncommon · 월드맵 서브존 칩 `[2]` → 돼지 서식지 2(zone 5) 입장.
+- `tests/test_cloud_save.gd` — 6부위 × 3직업 × 7티어 normal 카탈로그 · 6부위 × 3직업 × Lv.5/Lv.10 uncommon 카탈로그 · 상점 등급 규칙 갱신.
+- 전체 4개 헤드리스 스위트 — **2,780건 · 0 failures** (character_creation 261 · cloud 436 · town 1,036 · hunting 1,047).
