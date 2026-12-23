@@ -140,6 +140,36 @@ func _touch_drag(index: int, pos: Vector2, relative: Vector2) -> void:
 	Input.parse_input_event(ev)
 
 
+## 모달 ScrollContainer 를 손가락으로 위로 끌어 스크롤한다(Android 터치 드래그 재현).
+func _drag_scroll_up(scroll: ScrollContainer, fingers: int = 10, step: float = 22.0) -> void:
+	var rect: Rect2 = scroll.get_global_rect()
+	var pos: Vector2 = rect.position + Vector2(rect.size.x * 0.5, rect.size.y * 0.72)
+	_touch_down(0, pos)
+	await _wait(2)
+	for i in range(1, fingers + 1):
+		var next_pos: Vector2 = pos + Vector2(0.0, -step * float(i))
+		_touch_drag(0, next_pos, Vector2(0.0, -step))
+		await _wait(1)
+	_touch_up(0, pos + Vector2(0.0, -step * float(fingers)))
+	await _wait(3)
+
+
+func _scroll_containers_pass(scroll: ScrollContainer) -> bool:
+	var ok: bool = true
+	var stack: Array = [scroll]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for child in n.get_children():
+			if child is Control:
+				var c: Control = child
+				if c is BaseButton:
+					continue
+				if not (c is Label) and not (c is TextureRect) and c.mouse_filter == Control.MOUSE_FILTER_STOP:
+					ok = false
+			stack.append(child)
+	return ok
+
+
 func _check_tappable(control: Control, name: String) -> void:
 	if control == null:
 		check(false, "%s exists" % name)
@@ -2852,18 +2882,23 @@ func _run() -> void:
 			u5_drops[did_seen] = true
 		elif dreq == 10:
 			u10_drops[did_seen] = true
-	check(drop_ids_seen.size() == 36 and u5_drops.size() == 18 and u10_drops.size() == 18, "v14: Boss drop tables cover 36 uncommon combat pieces = 18 Lv.5 + 18 Lv.10 (got %d = %d + %d)" % [drop_ids_seen.size(), u5_drops.size(), u10_drops.size()])
+	check(drop_ids_seen.size() == 30 and u5_drops.size() == 15 and u10_drops.size() == 15, "v16: Boss drop tables cover 30 uncommon combat pieces = 15 Lv.5 + 15 Lv.10 (offhand removed — got %d = %d + %d)" % [drop_ids_seen.size(), u5_drops.size(), u10_drops.size()])
 	var v14_slot_cover: Dictionary = {}
 	for did_cover in drop_ids_seen.keys():
 		var cinfo: Dictionary = gs.item_info(str(did_cover))
 		v14_slot_cover["%s|%s|%d" % [str(cinfo.get("slot", "")), str(cinfo.get("class", "")), int(cinfo.get("req_level", 0))]] = true
 	var cover_missing: Array = []
-	for slot_c in ["weapon", "offhand", "helmet", "armor", "gloves", "boots"]:
+	for slot_c in ["weapon", "helmet", "armor", "gloves", "boots"]:
 		for cls_c in ["warrior", "ranger", "mage"]:
 			for req_c in [5, 10]:
 				if not v14_slot_cover.has("%s|%s|%d" % [slot_c, cls_c, req_c]):
 					cover_missing.append("%s/%s/Lv.%d" % [cls_c, slot_c, req_c])
-	check(cover_missing.is_empty(), "v14: Drop gear covers all 6 combat slots × 3 classes × Lv.5/Lv.10 uncommon — missing: %s" % str(cover_missing))
+	check(cover_missing.is_empty(), "v16: Boss drop gear covers 5 combat slots (no offhand) × 3 classes × Lv.5/Lv.10 uncommon — missing: %s" % str(cover_missing))
+	var offhand_drops_seen: Array = []
+	for did_off in drop_ids_seen.keys():
+		if str(gs.item_info(str(did_off)).get("slot", "")) == "offhand":
+			offhand_drops_seen.append(str(did_off))
+	check(offhand_drops_seen.is_empty(), "v16: No offhand (방패·화살통·보주) appears in any boss drop table — bad: %s" % str(offhand_drops_seen))
 	var slime_king_u5: int = 0
 	var slime_king_u10: int = 0
 	for did_k in drops_by_boss["slime_king"].keys():
@@ -2872,7 +2907,7 @@ func _run() -> void:
 				slime_king_u5 += 1
 			elif gs.item_req_level(str(did_k)) == 10:
 				slime_king_u10 += 1
-	check(slime_king_u5 == 18 and slime_king_u10 == 0, "v14: 왕슬라임 drops Lv.5 uncommon class-exclusive gear only (18 pieces · got u5=%d u10=%d)" % [slime_king_u5, slime_king_u10])
+	check(slime_king_u5 == 15 and slime_king_u10 == 0, "v16: 왕슬라임 drops Lv.5 uncommon 5-slot gear only (15 pieces · got u5=%d u10=%d)" % [slime_king_u5, slime_king_u10])
 	var pig_king_u5: int = 0
 	var pig_king_u10: int = 0
 	for did_p in drops_by_boss["pig_king"].keys():
@@ -2881,7 +2916,7 @@ func _run() -> void:
 				pig_king_u5 += 1
 			elif gs.item_req_level(str(did_p)) == 10:
 				pig_king_u10 += 1
-	check(pig_king_u5 == 18 and pig_king_u10 == 18, "v14: 황금 돼지 drops BOTH Lv.5 and Lv.10 uncommon gear (u5=%d · u10=%d)" % [pig_king_u5, pig_king_u10])
+	check(pig_king_u5 == 15 and pig_king_u10 == 15, "v16: 황금 돼지 drops BOTH Lv.5 and Lv.10 uncommon gear (u5=%d · u10=%d)" % [pig_king_u5, pig_king_u10])
 	var boar_king_u5: int = 0
 	var boar_king_u10: int = 0
 	for did_b in drops_by_boss["boar_king"].keys():
@@ -2890,7 +2925,7 @@ func _run() -> void:
 				boar_king_u5 += 1
 			elif gs.item_req_level(str(did_b)) == 10:
 				boar_king_u10 += 1
-	check(boar_king_u5 == 0 and boar_king_u10 == 18, "v14: 대왕 멧돼지 drops Lv.10 uncommon gear only (18 pieces · got u5=%d u10=%d)" % [boar_king_u5, boar_king_u10])
+	check(boar_king_u5 == 0 and boar_king_u10 == 15, "v16: 대왕 멧돼지 drops Lv.10 uncommon gear only (15 pieces · got u5=%d u10=%d)" % [boar_king_u5, boar_king_u10])
 	# 실제 굴림 — 보스 roll_loot 이 Lv.5/Lv.10 장비를 확률대로 뽑는다
 	var boss_rng := RandomNumberGenerator.new()
 	boss_rng.seed = 20261226
@@ -2911,7 +2946,7 @@ func _run() -> void:
 	for kid in king_roll_gear.keys():
 		if gs.item_req_level(str(kid)) != 5:
 			king_lv5_only = false
-	check(king_roll_gear.size() >= 12 and king_lv5_only, "v14: roll_loot(slime_king) yields a broad spread of Lv.5 uncommon gear (%d/18 pieces)" % king_roll_gear.size())
+	check(king_roll_gear.size() >= 10 and king_lv5_only, "v16: roll_loot(slime_king) yields a broad spread of Lv.5 uncommon gear (%d/15 pieces)" % king_roll_gear.size())
 	var pig_u5_seen: int = 0
 	var pig_u10_seen: int = 0
 	for pid_r in pig_roll_gear.keys():
@@ -2919,12 +2954,12 @@ func _run() -> void:
 			pig_u5_seen += 1
 		elif gs.item_req_level(str(pid_r)) == 10:
 			pig_u10_seen += 1
-	check(pig_u5_seen > 0 and pig_u10_seen > 0 and pig_roll_gear.size() >= 24, "v14: roll_loot(pig_king) yields both Lv.5 and Lv.10 gear (u5=%d · u10=%d)" % [pig_u5_seen, pig_u10_seen])
+	check(pig_u5_seen > 0 and pig_u10_seen > 0 and pig_roll_gear.size() >= 20, "v16: roll_loot(pig_king) yields both Lv.5 and Lv.10 gear (u5=%d · u10=%d)" % [pig_u5_seen, pig_u10_seen])
 	var boar_lv10_only: bool = true
 	for bid_r in boar_roll_gear.keys():
 		if gs.item_req_level(str(bid_r)) != 10:
 			boar_lv10_only = false
-	check(boar_roll_gear.size() >= 12 and boar_lv10_only, "v14: roll_loot(boar_king) yields Lv.10 uncommon gear (%d/18 pieces)" % boar_roll_gear.size())
+	check(boar_roll_gear.size() >= 10 and boar_lv10_only, "v16: roll_loot(boar_king) yields Lv.10 uncommon gear (%d/15 pieces)" % boar_roll_gear.size())
 
 	# 상점 장비 성능 < 드랍 장비 성능 (같은 부위 · 같은 등급 요구 레벨 이상)
 	var score_of := func(item_id: String) -> int:
@@ -2998,6 +3033,238 @@ func _run() -> void:
 	var grade_markup: String = mk._chat_markup_line("획득: {{UNCOMMON}}기사단의 장검{{/UNCOMMON}} · {{RARE}}왕실 대검{{/RARE}} · {{UNIQUE}}심연의 마검{{/UNIQUE}} · {{LEGENDARY}}용살자의 성검{{/LEGENDARY}}")
 	check(grade_markup.contains("[color=#59eb73]기사단의 장검[/color]") and grade_markup.contains("[color=#59adff]왕실 대검[/color]") and grade_markup.contains("[color=#bf66ff]심연의 마검[/color]") and grade_markup.contains("[color=#c71f2e]용살자의 성검[/color]"), "Drop log grade colors ready: uncommon green · rare blue · unique purple · legendary dark crimson (%s)" % grade_markup)
 
+	# =====================================================================
+	# v16 보조무기 제작 전용 · Lv.30/40 사냥터 제작상인 · Lv.48 11~12구역 보스 드랍
+	# =====================================================================
+	# 1) 일반 구역(1~9, Lv.1~15)에는 제작상인이 없다 — 현재 돼지 서식지 2(zone 5) 확인
+	check(mk.field_crafter_tier() == "" and mk.field_crafter_actor() == null, "v16: Current Lv.5~10 zone has no field crafter (tier empty, actor null)")
+	var v16_talk_gone: Button = _find(mk, "FieldTalkButton") as Button
+	check(v16_talk_gone != null and not v16_talk_gone.visible, "v16: FieldTalkButton (대화) is hidden where no crafter exists")
+	check(mk.crafter_tier_for_level(20) == "" and mk.crafter_tier_for_level(29) == "" and mk.crafter_tier_for_level(30) == "field_30" and mk.crafter_tier_for_level(35) == "field_30" and mk.crafter_tier_for_level(39) == "field_30" and mk.crafter_tier_for_level(40) == "field_40" and mk.crafter_tier_for_level(48) == "field_40" and mk.crafter_tier_for_level(50) == "field_40", "v16: HuntingGround.crafter_tier_for_level maps <30 none · 30~39 field_30 · 40+ field_40")
+	check(mk.zone_region_level(1) == 1 and mk.zone_region_level(4) == 5 and mk.zone_region_level(7) == 10, "v16: ZONE_REGION_LEVEL maps zone 1~3 → 1 · 4~6 → 5 · 7~9 → 10")
+
+	# 테스트 캐릭터 준비 (슬롯 0 전사 원규 · Lv.40 · 자금 · 재료)
+	check(gs.set_active_slot(0) and str(gs.active_character().get("class", "")) == "warrior", "v16: Slot 0 warrior (원규) is active for the field crafter tests")
+	gs.active_character()["level"] = 40
+	gs.active_character()["gold"] = 300000
+	check(gs.grant_item("king_boar_tusk", 6) and gs.grant_item("boar_red_mane", 20) and gs.grant_item("boar_tusk", 20) and gs.grant_item("dark_gel", 10), "v16: grant field crafting materials to the test character")
+
+	# 2) Lv.30 구역(오버라이드 30) — 30제 제작상인 출현 · 대화 · FieldCrafterModal · 제작
+	gs.hunting_zone_level_override = 30
+	var fc30: Node = await _open_hunting_fresh(gs, 1)
+	var v16_fc30_is_hunt: bool = fc30 != null and fc30.get_script() != null and str(fc30.get_script().resource_path).ends_with("HuntingGround.gd")
+	check(v16_fc30_is_hunt and fc30.field_crafter_tier() == "field_30", "v16: A hunting ground at Lv.30 gets the field_30 crafter (tier %s)" % (fc30.field_crafter_tier() if fc30 != null else "<null>"))
+	var crafter30 = fc30.field_crafter_actor()
+	check(crafter30 != null and crafter30.is_npc and crafter30.npc_kind == "field_crafter" and crafter30.roleplate_text() == "[제작상인]" and crafter30.actor_name.contains("제작상인") and crafter30.actor_name.contains("30제"), "v16: Field crafter NPC spawns as 30제 제작상인 with [제작상인] tag (%s / %s)" % [str(crafter30.actor_name) if crafter30 != null else "<null>", str(crafter30.roleplate_text()) if crafter30 != null else "<null>"])
+	check(crafter30 != null and fc30.all_town_actors().has(crafter30) and crafter30.is_targetable(), "v16: Field crafter is registered in the actor list and is targetable")
+	var v16_talk_btn30: Button = _find(fc30, "FieldTalkButton") as Button
+	check(v16_talk_btn30 != null and v16_talk_btn30.visible and v16_talk_btn30.text.contains("대화"), "v16: FieldTalkButton [💬 대화] is visible next to the crafter")
+	_place_player_near(fc30, crafter30)
+	await _wait(3)
+	await _tap_control(v16_talk_btn30)
+	await _wait(3)
+	var fc_modal30: Control = fc30.field_crafter_modal()
+	check(fc_modal30 != null and fc_modal30.visible and fc30.active_overlay() == fc_modal30, "v16: Tapping 대화 opens the FieldCrafterModal")
+	check(fc30.field_crafter_body_text().contains("Lv.30") and fc30.field_crafter_body_text().contains("30제 제작상인") and fc30.field_crafter_body_text().contains("Lv.48") and fc30.field_crafter_body_text().contains("11~12구역"), "v16: FieldCrafterModal(30) explains Lv.30 crafting and where Lv.48 comes from (%s)" % fc30.field_crafter_body_text())
+	var v16_f30_expected: Array = ["craft_30_warrior_sword_30", "craft_30_warrior_shield_30", "craft_30_warrior_helm_30", "craft_30_warrior_armor_30", "craft_30_warrior_gloves_30", "craft_30_warrior_boots_30"]
+	var v16_f30_missing: Array = []
+	for rid30 in v16_f30_expected:
+		if fc30.field_crafter_recipe_button(str(rid30)) == null:
+			v16_f30_missing.append(str(rid30))
+	check(v16_f30_missing.is_empty(), "v16: FieldCrafterModal(30) lists all 6 Lv.30 warrior recipes — sword·shield·helm·armor·gloves·boots (missing %s)" % str(v16_f30_missing))
+	check(fc30.field_crafter_recipe_button("craft_40_warrior_sword_40") == null and fc30.field_crafter_recipe_button("craft_oak_shield") == null and fc30.field_crafter_recipe_button("craft_30_ranger_bow_30") == null, "v16: FieldCrafterModal(30) shows only Lv.30 own-class recipes (no Lv.40 · no town offhand · no other class)")
+	var f30_btn0: Button = fc30.field_crafter_recipe_button("craft_30_warrior_shield_30")
+	check(f30_btn0 != null and f30_btn0.text.contains("왕국 기사의 방패") and f30_btn0.text.contains("9,000 G") and bool(f30_btn0.get_meta("craftable", false)), "v16: Lv.30 recipe button shows the item name + gold cost and is craftable with materials in hand (%s)" % (f30_btn0.text if f30_btn0 != null else "<null>"))
+	# 골드를 잠시 0으로 만들어 잠금 표시 + 실패 안내 확인 → 원복
+	var v16_saved_gold: int = int(gs.active_character().get("gold", 0))
+	gs.active_character()["gold"] = 0
+	fc30.open_field_crafter_modal("field_30")
+	await _wait(2)
+	var f30_btn_locked: Button = fc30.field_crafter_recipe_button("craft_30_warrior_shield_30")
+	check(f30_btn_locked != null and not bool(f30_btn_locked.get_meta("craftable", true)) and f30_btn_locked.text.contains("✗"), "v16: Without enough gold the Lv.30 recipe button is marked not craftable (✗) (%s)" % (f30_btn_locked.text if f30_btn_locked != null else "<null>"))
+	fc30._on_field_craft_recipe_pressed("craft_30_warrior_shield_30")
+	check(fc30.field_crafter_status_text().contains("골드가 부족"), "v16: Field crafter refuses crafting when gold is short (%s)" % fc30.field_crafter_status_text())
+	gs.active_character()["gold"] = v16_saved_gold
+	fc30.open_field_crafter_modal("field_30")
+	await _wait(2)
+	var f30_btn_ready: Button = fc30.field_crafter_recipe_button("craft_30_warrior_shield_30")
+	check(f30_btn_ready != null and bool(f30_btn_ready.get_meta("craftable", false)), "v16: With materials + gold the Lv.30 shield recipe becomes craftable")
+	var v16_f30_gold_before: int = int(gs.active_character().get("gold", 0))
+	var v16_f30_tusk_before: int = gs.inventory_item_count("king_boar_tusk")
+	await _tap_control(f30_btn_ready)
+	await _wait(3)
+	var v16_has_shield30: bool = false
+	for item_f30 in gs.active_inventory():
+		if str(item_f30.get("id", "")) == "warrior_shield_30":
+			v16_has_shield30 = true
+	check(v16_has_shield30, "v16: Tapping the Lv.30 recipe crafts warrior_shield_30 into the bag")
+	check(gs.inventory_item_count("king_boar_tusk") == v16_f30_tusk_before - 1 and int(gs.active_character().get("gold", 0)) == v16_f30_gold_before - 9000, "v16: Lv.30 shield craft consumes 1 king_boar_tusk + materials and 9,000 G (gold %d → %d)" % [v16_f30_gold_before, int(gs.active_character().get("gold", 0))])
+	check(fc30.field_crafter_status_text().contains("제작 완성") and fc30.field_crafter_status_text().contains("왕국 기사의 방패"), "v16: Field crafter status confirms 제작 완성 · 왕국 기사의 방패 (%s)" % fc30.field_crafter_status_text())
+
+	# FieldCrafterModal 스크롤 — Android 터치 드래그 · 자식 컨테이너 PASS · 드래그 중 오제작 없음
+	var fc_scroll: ScrollContainer = _find(fc30, "FieldCrafterScroll") as ScrollContainer
+	check(fc_scroll != null and bool(fc_scroll.get_meta("touch_scroll_ready", false)) and fc_scroll.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED and fc_scroll.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_AUTO and not fc_scroll.follow_focus, "v16 scroll: FieldCrafterScroll is set up for touch scroll (horizontal DISABLED · vertical AUTO · follow_focus off)")
+	check(fc_scroll != null and fc_scroll.mouse_filter == Control.MOUSE_FILTER_PASS and _scroll_containers_pass(fc_scroll) and (fc30._field_crafter_list as Control).mouse_filter == Control.MOUSE_FILTER_PASS, "v16 scroll: FieldCrafterScroll and FieldCrafterList are MOUSE_FILTER_PASS")
+	var fc_scroll_before: int = fc_scroll.scroll_vertical
+	var v16_f30_gold_before_drag: int = int(gs.active_character().get("gold", 0))
+	var v16_f30_tusk_before_drag: int = gs.inventory_item_count("king_boar_tusk")
+	await _drag_scroll_up(fc_scroll, 10, 22.0)
+	check(fc_scroll.scroll_vertical > fc_scroll_before, "v16 scroll: Dragging up on FieldCrafterScroll scrolls it (scroll_vertical %d → %d)" % [fc_scroll_before, fc_scroll.scroll_vertical])
+	check(int(gs.active_character().get("gold", 0)) == v16_f30_gold_before_drag and gs.inventory_item_count("king_boar_tusk") == v16_f30_tusk_before_drag, "v16 scroll: Drag-scrolling on FieldCrafterModal does NOT craft accidentally")
+	# 모달 내부 제작 차단 — 마을 전용 레시피는 사냥터 제작상인에게서 거부
+	var f30_wrong_res: Dictionary = gs.craft_item("craft_oak_shield", "field_30")
+	check(not bool(v16_has_wrong(f30_wrong_res)) and str(f30_wrong_res.get("error", "")).contains("마을 대장장이"), "v16: Town offhand recipe is refused by the field crafter (%s)" % str(f30_wrong_res.get("error", "")))
+	await _tap_control(_find(fc30, "FieldCrafterCloseButton"))
+	await _wait(2)
+	check(not fc_modal30.visible, "v16: FieldCrafterCloseButton closes the FieldCrafterModal")
+
+	# 사냥터 메뉴 도감 · 안내 스크롤도 터치로 굴러간다
+	var v16_menu_btn30: Button = _find(fc30, "MenuButton") as Button
+	await _tap_control(v16_menu_btn30)
+	await _wait(2)
+	await _tap_control(_find(fc30, "MenuTab_codex"))
+	await _wait(2)
+	var hunt_codex_scroll: ScrollContainer = _find(fc30, "CodexScroll") as ScrollContainer
+	check(hunt_codex_scroll != null and bool(hunt_codex_scroll.get_meta("touch_scroll_ready", false)) and _scroll_containers_pass(hunt_codex_scroll), "v16 scroll: HuntingGround 도감 CodexScroll is touch-scroll ready with PASS child containers")
+	var hunt_codex_before: int = hunt_codex_scroll.scroll_vertical
+	await _drag_scroll_up(hunt_codex_scroll, 16, 22.0)
+	check(hunt_codex_scroll.scroll_vertical > hunt_codex_before, "v16 scroll: Dragging up on the HuntingGround 도감 scrolls it (scroll_vertical %d → %d)" % [hunt_codex_before, hunt_codex_scroll.scroll_vertical])
+	await _tap_control(_find(fc30, "MenuTab_settings"))
+	await _wait(2)
+	var hunt_guide_scroll: ScrollContainer = _find(fc30, "GuideScroll") as ScrollContainer
+	check(hunt_guide_scroll != null and bool(hunt_guide_scroll.get_meta("touch_scroll_ready", false)) and _scroll_containers_pass(hunt_guide_scroll), "v16 scroll: HuntingGround 안내·설정 GuideScroll is touch-scroll ready with PASS child containers")
+	var hunt_guide_before: int = hunt_guide_scroll.scroll_vertical
+	await _drag_scroll_up(hunt_guide_scroll, 16, 22.0)
+	check(hunt_guide_scroll.scroll_vertical > hunt_guide_before, "v16 scroll: Dragging up on the HuntingGround 안내·설정 guide scrolls it (scroll_vertical %d → %d)" % [hunt_guide_before, hunt_guide_scroll.scroll_vertical])
+	await _tap_control(_find(fc30, "MenuCloseButton"))
+	await _wait(1)
+
+	# 3) Lv.40 구역(오버라이드 40) — 40제 제작상인 · FieldCrafterModal(40) · 제작
+	gs.hunting_zone_level_override = 40
+	var fc40: Node = await _open_hunting_fresh(gs, 1)
+	check(fc40 != null and fc40.field_crafter_tier() == "field_40", "v16: A hunting ground at Lv.40 gets the field_40 crafter (tier %s)" % (fc40.field_crafter_tier() if fc40 != null else "<null>"))
+	var crafter40 = fc40.field_crafter_actor()
+	check(crafter40 != null and crafter40.npc_kind == "field_crafter" and crafter40.actor_name.contains("40제") and crafter40.get_meta("crafter_tier", "") == "field_40", "v16: Field crafter NPC is 40제 제작상인 with metadata crafter_tier=field_40 (%s)" % (str(crafter40.actor_name) if crafter40 != null else "<null>"))
+	_place_player_near(fc40, crafter40)
+	await _wait(3)
+	fc40._on_talk_pressed()
+	await _wait(3)
+	var fc_modal40: Control = fc40.field_crafter_modal()
+	check(fc_modal40 != null and fc_modal40.visible and fc40.field_crafter_body_text().contains("Lv.40") and fc40.field_crafter_body_text().contains("40제 제작상인"), "v16: FieldCrafterModal(40) explains Lv.40 crafting (%s)" % fc40.field_crafter_body_text())
+	var v16_f40_expected: Array = ["craft_40_warrior_sword_40", "craft_40_warrior_shield_40", "craft_40_warrior_helm_40", "craft_40_warrior_armor_40", "craft_40_warrior_gloves_40", "craft_40_warrior_boots_40"]
+	var v16_f40_missing: Array = []
+	for rid40 in v16_f40_expected:
+		if fc40.field_crafter_recipe_button(str(rid40)) == null:
+			v16_f40_missing.append(str(rid40))
+	check(v16_f40_missing.is_empty(), "v16: FieldCrafterModal(40) lists all 6 Lv.40 warrior recipes — sword·shield·helm·armor·gloves·boots (missing %s)" % str(v16_f40_missing))
+	check(fc40.field_crafter_recipe_button("craft_30_warrior_sword_30") == null and fc40.field_crafter_recipe_button("craft_48_warrior_sword_48") == null, "v16: FieldCrafterModal(40) shows only Lv.40 recipes (no Lv.30 · no Lv.48)")
+	var f40_btn_ready: Button = fc40.field_crafter_recipe_button("craft_40_warrior_sword_40")
+	check(f40_btn_ready != null and bool(f40_btn_ready.get_meta("craftable", false)), "v16: With materials + gold the Lv.40 sword recipe is craftable")
+	var v16_f40_gold_before: int = int(gs.active_character().get("gold", 0))
+	await _tap_control(f40_btn_ready)
+	await _wait(3)
+	var v16_has_sword40: bool = false
+	for item_f40 in gs.active_inventory():
+		if str(item_f40.get("id", "")) == "warrior_sword_40":
+			v16_has_sword40 = true
+	check(v16_has_sword40 and int(gs.active_character().get("gold", 0)) == v16_f40_gold_before - 20000, "v16: Tapping the Lv.40 recipe crafts warrior_sword_40 and deducts 20,000 G")
+	var f40_wrong30: Dictionary = gs.craft_item("craft_30_warrior_sword_30", "field_40")
+	check(not bool(v16_has_wrong(f40_wrong30)) and str(f40_wrong30.get("error", "")).contains("Lv.30 사냥터 제작상인"), "v16: field_40 crafter refuses Lv.30 recipes (%s)" % str(f40_wrong30.get("error", "")))
+	# Lv.30·40 제작 버튼은 마을 대장장이 [제작]에서는 잠겨 있다 (이미 Town 테스트에서 확인 · 여기서는 GameSession 게이팅 재확인)
+	check(gs.craft_block_reason("craft_30_warrior_sword_30", "town").contains("Lv.30 사냥터 제작상인") and gs.craft_block_reason("craft_40_warrior_sword_40", "town").contains("Lv.40 사냥터 제작상인"), "v16: Town Blacksmith (via=town) refuses Lv.30/40 field recipes")
+
+	# 4) Lv.48 장비 = 11~12구역 보스 전용 드랍
+	var v16_lv48: Array = []
+	for iid48h in gs.ITEM_INFO.keys():
+		if gs.is_equipment_item(str(iid48h)) and gs.item_req_level(str(iid48h)) == 48:
+			v16_lv48.append(str(iid48h))
+	v16_lv48.sort()
+	var v16_t11: Array = fc40.region_boss_drop_table(11)
+	var v16_t12: Array = fc40.region_boss_drop_table(12)
+	var v16_t11_ids: Array = []
+	var v16_t12_ids: Array = []
+	for e_t11 in v16_t11:
+		v16_t11_ids.append(str(e_t11["id"]))
+	for e_t12 in v16_t12:
+		v16_t12_ids.append(str(e_t12["id"]))
+	v16_t11_ids.sort()
+	v16_t12_ids.sort()
+	check(v16_lv48.size() == 18 and v16_t11_ids == v16_lv48 and v16_t12_ids == v16_lv48, "v16: Region 11 and 12 boss drop tables hold exactly the 18 Lv.48 equipment pieces (got 11:%d · 12:%d · lv48:%d)" % [v16_t11_ids.size(), v16_t12_ids.size(), v16_lv48.size()])
+	var v16_other_tables: Array = []
+	for rn in range(1, 13):
+		if rn != 11 and rn != 12 and fc40.region_boss_drop_table(rn).size() > 0:
+			v16_other_tables.append(rn)
+	check(v16_other_tables.is_empty(), "v16: Regions other than 11–12 have no Lv.48 boss drop table (bad: %s)" % str(v16_other_tables))
+	var v16_t11_bad: Array = []
+	for entry11 in v16_t11:
+		var id11: String = str(entry11["id"])
+		if gs.item_req_level(id11) != 48 or gs.SHOP_ITEM_IDS.has(id11) or not gs.craft_recipe("craft_48_" + id11).is_empty():
+			v16_t11_bad.append(id11 + ":bad_route")
+		var found_craft48: bool = false
+		for rc48 in gs.CRAFT_RECIPES:
+			if str(rc48.get("result", "")) == id11:
+				found_craft48 = true
+		if found_craft48:
+			v16_t11_bad.append(id11 + ":craftable")
+	check(v16_t11_bad.is_empty(), "v16: Lv.48 boss drops are tagged req_level 48 and are neither sold in the shop nor craftable — bad: %s" % str(v16_t11_bad))
+	var v16_rng := RandomNumberGenerator.new()
+	v16_rng.seed = 20261224
+	var v16_roll11_seen: Dictionary = {}
+	var v16_roll12_seen: Dictionary = {}
+	for i in range(220):
+		for d11r in fc40.roll_region_boss_loot(11, v16_rng):
+			v16_roll11_seen[str(d11r["id"])] = true
+		for d12r in fc40.roll_region_boss_loot(12, v16_rng):
+			v16_roll12_seen[str(d12r["id"])] = true
+	check(v16_roll11_seen.size() >= 12 and v16_roll12_seen.size() >= 12, "v16: roll_region_boss_loot(11/12) yields a broad spread of Lv.48 gear (11:%d · 12:%d of 18)" % [v16_roll11_seen.size(), v16_roll12_seen.size()])
+	var v16_roll_bad: Array = []
+	for kid11 in v16_roll11_seen.keys():
+		if not v16_lv48.has(str(kid11)):
+			v16_roll_bad.append("11:" + str(kid11))
+	for kid12 in v16_roll12_seen.keys():
+		if not v16_lv48.has(str(kid12)):
+			v16_roll_bad.append("12:" + str(kid12))
+	check(v16_roll_bad.is_empty() and fc40.roll_region_boss_loot(10, v16_rng).is_empty() and fc40.roll_region_boss_loot(1, v16_rng).is_empty(), "v16: Boss drop rolls in regions 11–12 yield ONLY Lv.48 gear; other regions yield none (%s)" % str(v16_roll_bad))
+	var v16_spec_high: Array = []
+	for sid_h in mk.SPECIES.keys():
+		for entry_h in mk.SPECIES[sid_h].get("drops", []):
+			var did_h: String = str(entry_h["id"])
+			if gs.is_equipment_item(did_h) and gs.item_req_level(did_h) >= 30:
+				v16_spec_high.append("%s:%s" % [str(sid_h), did_h])
+	check(v16_spec_high.is_empty(), "v16: Existing zone monsters/bosses (Lv.5~10) never drop Lv.30+ gear — Lv.48 lives only in regions 11–12 tables (%s)" % str(v16_spec_high))
+	check(gs.field_region_boss_drops("unknown_11").size() == 18 and gs.field_region_boss_drops("unknown_12").size() == 18 and gs.field_region_boss_drops("unknown_10").is_empty(), "v16: FIELD_REGIONS regions 11–12 (천공 신전 · 최종 결전장) carry the 18 Lv.48 boss drops; region 10 does not")
+
+	# 5) FieldMapModal 미리보기 — 잠금 구역에서도 30제/40제 제작상인 · 48제 보스 드랍 위치를 확인
+	var v16_town: Node = load("res://scenes/Town.tscn").instantiate()
+	root.add_child(v16_town)
+	current_scene = v16_town
+	await _wait(4)
+	v16_town.open_field_map()
+	await _wait(2)
+	var v16_map_status0: String = v16_town.field_map_status_text()
+	check(v16_map_status0.contains("제작상인") and v16_map_status0.contains("Lv.48"), "v16: FieldMapModal status line previews Lv.30·40 crafters and Lv.48 boss drops (%s)" % v16_map_status0)
+	var v16_pin7: Button = v16_town.field_region_button("unknown_7") as Button
+	var v16_pin8: Button = v16_town.field_region_button("unknown_8") as Button
+	var v16_pin9: Button = v16_town.field_region_button("unknown_9") as Button
+	var v16_pin11: Button = v16_town.field_region_button("unknown_11") as Button
+	var v16_pin12: Button = v16_town.field_region_button("unknown_12") as Button
+	check(v16_pin7 != null and v16_pin7.tooltip_text.contains("Lv.30 제작상인") and v16_pin8.tooltip_text.contains("Lv.30 제작상인"), "v16: Field map pins 7–8 (설원 서식지 · 황금 성채) tooltip shows Lv.30 제작상인 (%s)" % (v16_pin7.tooltip_text if v16_pin7 != null else "<null>"))
+	check(v16_pin9 != null and v16_pin9.tooltip_text.contains("Lv.40 제작상인") and v16_pin11 != null and v16_pin11.tooltip_text.contains("Lv.48 보스 전용 드랍") and v16_pin12 != null and v16_pin12.tooltip_text.contains("Lv.48 보스 전용 드랍"), "v16: Field map pins 9/11/12 tooltips show Lv.40 제작상인 and Lv.48 보스 전용 드랍")
+	v16_town._on_field_region_pressed("unknown_11")
+	await _wait(1)
+	check(v16_town.field_map_status_text().contains("천공 신전") and v16_town.field_map_status_text().contains("Lv.48 보스 전용 드랍") and v16_town.field_map_status_text().contains("준비 중"), "v16: Tapping locked 천공 신전 shows the Lv.48 boss drop preview in the status label (%s)" % v16_town.field_map_status_text())
+	v16_town._on_field_region_pressed("unknown_7")
+	await _wait(1)
+	check(v16_town.field_map_status_text().contains("설원 서식지") and v16_town.field_map_status_text().contains("Lv.30 제작상인"), "v16: Tapping locked 설원 서식지 shows the Lv.30 crafter preview (%s)" % v16_town.field_map_status_text())
+	v16_town._on_field_region_pressed("unknown_9")
+	await _wait(1)
+	check(v16_town.field_map_status_text().contains("Lv.40 제작상인"), "v16: Tapping locked 용의 둥지 shows the Lv.40 crafter preview (%s)" % v16_town.field_map_status_text())
+	check(not v16_town.is_inside_tree() or current_scene == v16_town, "v16: Locked-region taps never transition scenes (still Town)")
+	v16_town.queue_free()
+	await _wait(2)
+	current_scene = fc40
+	gs.hunting_zone_level_override = -1
+
 	# 정리 — 세션/클라우드 상태 원복
 	gs.active_character()["pk_status"] = "normal"
 	gs.active_character()["pk_penalty_until"] = 0
@@ -3011,6 +3278,10 @@ func _run() -> void:
 
 
 	_finish()
+
+
+func v16_has_wrong(result: Dictionary) -> bool:
+	return bool(result.get("ok", false))
 
 
 func _finish() -> void:

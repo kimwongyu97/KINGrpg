@@ -1281,6 +1281,215 @@ func _run() -> void:
 	check(not leq.has("hat") and not leq.has("top") and not leq.has("glove") and not leq.has("shoes") and not leq.has("cape") and not leq.has("ring1") and not leq.has("ring2") and leq.size() == 9, "Legacy slot keys are gone — equipment has exactly the 9 new slots")
 	check(int(leq["helmet"].get("req_level", 0)) == 1 and int(leq["helmet"].get("enhance", -1)) == 0 and int(leq["necklace"].get("req_level", 0)) == 1, "Migrated instances receive req_level/enhance metadata")
 
+	# =====================================================================
+	# v16 보조무기 제작 전용 · Lv.30/40 사냥터 제작상인 · Lv.48 11~12구역 보스 드랍
+	# =====================================================================
+	gs.reset_session(gs.MODE_GUEST)
+	check(gs.create_character(0, "제작테", "male", "warrior", "short_cut", "black", {"str": 10, "vit": 10, "int": 7, "dex": 8, "mp": 8, "luk": 7}), "v16: crafting test warrior created")
+	check(gs.enter_game(0), "v16: crafting test warrior enters game")
+	var v16_ch: Dictionary = gs.active_character()
+	v16_ch["level"] = 1
+	check(v16_ch.get("equipment", {}).get("offhand", "missing") == null, "v16: New character starts with no offhand (STARTER_GEAR has no offhand slot)")
+	for cls_starter in ["warrior", "ranger", "mage"]:
+		check(not gs.STARTER_GEAR[cls_starter].has("offhand"), "v16: STARTER_GEAR[%s] has no offhand — crafted from Lv.1" % cls_starter)
+
+	# --- 착용 경로(획득처) 규칙 ---
+	var v16_slot_problems: Array = []
+	var v16_shop_gear: Array = []
+	for iid16 in gs.ITEM_INFO.keys():
+		var id16: String = str(iid16)
+		if not gs.is_equipment_item(id16) or id16 == "sharp_boots":
+			continue
+		var info16: Dictionary = gs.item_info(id16)
+		var slot16: String = str(info16.get("slot", ""))
+		var req16: int = gs.item_req_level(id16)
+		var acq16: String = gs.item_acquisition(id16)
+		if gs.SHOP_ITEM_IDS.has(id16):
+			v16_shop_gear.append(id16)
+		if slot16 == "offhand":
+			if req16 <= 20:
+				if acq16 != "craft_town" or gs.item_crafter_tier(id16) != "town":
+					v16_slot_problems.append("%s(offhand<=20:%s)" % [id16, acq16])
+			elif req16 == 30 or req16 == 40:
+				var want_tier: String = "field_30" if req16 == 30 else "field_40"
+				if acq16 != "field_craft" or gs.item_crafter_tier(id16) != want_tier or gs.item_region_level(id16) != req16:
+					v16_slot_problems.append("%s(offhand %d:%s)" % [id16, req16, acq16])
+			elif req16 == 48:
+				if acq16 != "boss_drop_region_11_12":
+					v16_slot_problems.append("%s(offhand48:%s)" % [id16, acq16])
+		elif ["ring", "necklace", "belt"].has(slot16):
+			if acq16 != "craft_town":
+				v16_slot_problems.append("%s(acc:%s)" % [id16, acq16])
+		elif req16 >= 48:
+			if acq16 != "boss_drop_region_11_12":
+				v16_slot_problems.append("%s(lv48:%s)" % [id16, acq16])
+		elif req16 >= 30:
+			if acq16 != "field_craft" or gs.item_crafter_tier(id16) != ("field_30" if req16 == 30 else "field_40") or gs.item_region_level(id16) != req16:
+				v16_slot_problems.append("%s(field %d:%s/%s)" % [id16, req16, acq16, gs.item_crafter_tier(id16)])
+		elif gs.SHOP_ITEM_IDS.has(id16):
+			if acq16 != "shop":
+				v16_slot_problems.append("%s(shop:%s)" % [id16, acq16])
+		elif acq16 != "boss_drop":
+			v16_slot_problems.append("%s(boss:%s)" % [id16, acq16])
+	check(v16_slot_problems.is_empty(), "v16: Every equipment item's acquisition route matches the rules (offhand<=20 town craft · Lv.30/40 field craft · Lv.48 11-12 boss drop · shop<=Lv.20 5-slot · Lv.5/10 uncommon boss drop) — bad: %s" % str(v16_slot_problems))
+	check(v16_shop_gear.size() == 60, "v16: SHOP_ITEM_IDS holds exactly 60 equipment pieces (5 slots × 3 classes × Lv.1/5/10/20) — got %d" % v16_shop_gear.size())
+	var v16_shop_bad: Array = []
+	for sid16 in gs.SHOP_ITEM_IDS:
+		var sid_text: String = str(sid16)
+		if gs.is_stackable(sid_text):
+			continue
+		var s_slot16: String = str(gs.item_info(sid_text).get("slot", ""))
+		if s_slot16 == "offhand" or ["ring", "necklace", "belt"].has(s_slot16) or gs.item_req_level(sid_text) > 20 or gs.item_grade(sid_text) != "normal":
+			v16_shop_bad.append(sid_text)
+	check(v16_shop_bad.is_empty(), "v16: Town Shop sells only normal Lv.1~20 5-slot gear (no offhand · no accessories · no Lv.30/40/48) — bad: %s" % str(v16_shop_bad))
+	check(not gs.SHOP_ITEM_IDS.has("warrior_sword_30") and not gs.SHOP_ITEM_IDS.has("warrior_sword_40") and not gs.SHOP_ITEM_IDS.has("warrior_sword_48") and not gs.SHOP_ITEM_IDS.has("warrior_shield_30") and not gs.SHOP_ITEM_IDS.has("warrior_shield_48") and not gs.SHOP_ITEM_IDS.has("oak_shield") and not gs.SHOP_ITEM_IDS.has("leather_quiver") and not gs.SHOP_ITEM_IDS.has("apprentice_orb"), "v16: No offhand and no Lv.30/40/48 item appears in SHOP_ITEM_IDS")
+	check(gs.buy_item("warrior_sword_30").get("ok", true) == false and gs.buy_item("warrior_sword_48").get("ok", true) == false and gs.buy_item("oak_shield").get("ok", true) == false, "v16: buy_item rejects Lv.30/Lv.48 gear and offhand (판매하지 않는 상품입니다.)")
+
+	# --- CRAFT_RECIPES 구성 · crafter_tier / region_level 태그 ---
+	var v16_town_recipes: Array = gs.craft_recipes_for_tier("town")
+	var v16_field30_recipes: Array = gs.craft_recipes_for_tier("field_30")
+	var v16_field40_recipes: Array = gs.craft_recipes_for_tier("field_40")
+	check(gs.CRAFT_RECIPES.size() == 63 and v16_town_recipes.size() == 27 and v16_field30_recipes.size() == 18 and v16_field40_recipes.size() == 18, "v16: CRAFT_RECIPES = 63 = 27 town + 18 field_30 + 18 field_40 (got %d = %d + %d + %d)" % [gs.CRAFT_RECIPES.size(), v16_town_recipes.size(), v16_field30_recipes.size(), v16_field40_recipes.size()])
+	var v16_recipe_bad: Array = []
+	for r in gs.CRAFT_RECIPES:
+		var rid16: String = str(r.get("id", ""))
+		var tier16: String = str(r.get("crafter_tier", ""))
+		var res16: String = str(r.get("result", ""))
+		var reg16: int = int(r.get("region_level", -1))
+		if not ["town", "field_30", "field_40"].has(tier16):
+			v16_recipe_bad.append("%s:bad_tier_%s" % [rid16, tier16])
+			continue
+		if gs.craft_recipe(rid16).get("id", "") != rid16:
+			v16_recipe_bad.append("%s:not_found" % rid16)
+		var r_req16: int = gs.item_req_level(res16)
+		if tier16 == "town":
+			if reg16 != 0 or r_req16 > 20:
+				v16_recipe_bad.append("%s:town_req_%d_reg_%d" % [rid16, r_req16, reg16])
+		elif tier16 == "field_30":
+			if reg16 != 30 or r_req16 != 30:
+				v16_recipe_bad.append("%s:field30_req_%d_reg_%d" % [rid16, r_req16, reg16])
+		else:
+			if reg16 != 40 or r_req16 != 40:
+				v16_recipe_bad.append("%s:field40_req_%d_reg_%d" % [rid16, r_req16, reg16])
+		if r_req16 >= 48:
+			v16_recipe_bad.append("%s:lv48_must_not_be_craftable" % rid16)
+	check(v16_recipe_bad.is_empty(), "v16: Every recipe carries a valid crafter_tier/region_level tag and no Lv.48 gear is craftable — bad: %s" % str(v16_recipe_bad))
+
+	# 보조(방패·화살통·보주) 전 티어 제작 커버리지 — Lv.1~20 town, Lv.30/40 field, Lv.48 boss drop
+	var v16_offhand_cov_bad: Array = []
+	var town_off_results: Dictionary = {}
+	var f30_off_results: Dictionary = {}
+	var f40_off_results: Dictionary = {}
+	for r2 in v16_town_recipes:
+		if str(r2.get("slot", "")) == "offhand":
+			town_off_results[str(r2.get("result", ""))] = str(r2.get("grade", ""))
+	for r3 in v16_field30_recipes:
+		if str(r3.get("slot", "")) == "offhand":
+			f30_off_results[str(r3.get("result", ""))] = true
+	for r4 in v16_field40_recipes:
+		if str(r4.get("slot", "")) == "offhand":
+			f40_off_results[str(r4.get("result", ""))] = true
+	var v16_off_total: int = 0
+	for iid_off in gs.ITEM_INFO.keys():
+		var ioff: String = str(iid_off)
+		if not gs.is_equipment_item(ioff) or str(gs.item_info(ioff).get("slot", "")) != "offhand":
+			continue
+		v16_off_total += 1
+		var req_off: int = gs.item_req_level(ioff)
+		if req_off <= 20 and not town_off_results.has(ioff):
+			v16_offhand_cov_bad.append("%s(Lv.%d no town recipe)" % [ioff, req_off])
+		elif req_off == 30 and not f30_off_results.has(ioff):
+			v16_offhand_cov_bad.append("%s(Lv.30 no field_30 recipe)" % ioff)
+		elif req_off == 40 and not f40_off_results.has(ioff):
+			v16_offhand_cov_bad.append("%s(Lv.40 no field_40 recipe)" % ioff)
+		elif req_off == 48 and not gs.field_48_drop_ids().has(ioff):
+			v16_offhand_cov_bad.append("%s(Lv.48 not in 11-12 boss drops)" % ioff)
+	check(v16_off_total == 27 and v16_offhand_cov_bad.is_empty(), "v16: All 27 offhand items (18 normal Lv.1~20 + 6 uncommon Lv.5/10 + 3 Lv.30/40/48... = 27) are covered — Lv.1~20 town · Lv.30/40 field · Lv.48 boss drop — bad: %s" % str(v16_offhand_cov_bad))
+	check(town_off_results.get("warrior_offhand_u5", "") == "uncommon" and town_off_results.get("ranger_offhand_u5", "") == "uncommon" and town_off_results.get("mage_offhand_u5", "") == "uncommon" and town_off_results.get("iron_kite_shield", "") == "uncommon" and town_off_results.get("feather_quiver", "") == "uncommon" and town_off_results.get("mana_crystal_orb", "") == "uncommon", "v16: The 6 boss-material uncommon offhands keep grade=uncommon as town crafting recipes")
+	var v16_field_cover_bad: Array = []
+	var f30_ids: Dictionary = {}
+	var f40_ids: Dictionary = {}
+	for r5 in v16_field30_recipes:
+		f30_ids[str(r5.get("result", ""))] = true
+	for r6 in v16_field40_recipes:
+		f40_ids[str(r6.get("result", ""))] = true
+	for slot_f in ["weapon", "offhand", "helmet", "armor", "gloves", "boots"]:
+		for cls_f in ["warrior", "ranger", "mage"]:
+			for req_f in [30, 40]:
+				var found_f: bool = false
+				for iid_f in gs.ITEM_INFO.keys():
+					var inf_f: Dictionary = gs.item_info(str(iid_f))
+					if gs.is_equipment_item(str(iid_f)) and str(inf_f.get("slot", "")) == slot_f and str(inf_f.get("class", "")) == cls_f and gs.item_req_level(str(iid_f)) == req_f and gs.item_grade(str(iid_f)) == "normal":
+						if (req_f == 30 and f30_ids.has(str(iid_f))) or (req_f == 40 and f40_ids.has(str(iid_f))):
+							found_f = true
+							break
+				if not found_f:
+					v16_field_cover_bad.append("%s/%s/Lv.%d" % [cls_f, slot_f, req_f])
+	check(v16_field_cover_bad.is_empty(), "v16: field_30/field_40 recipes cover all 6 combat slots × 3 classes → 18 + 18 gear pieces — missing: %s" % str(v16_field_cover_bad))
+
+	# --- 마을 제작 vs 사냥터 제작 게이팅 ---
+	check(gs.craft_block_reason("craft_30_warrior_sword_30").contains("Lv.30 사냥터 제작상인"), "v16: A field_30 recipe is blocked at the Town Blacksmith with a clear message (%s)" % gs.craft_block_reason("craft_30_warrior_sword_30"))
+	check(gs.craft_item("craft_30_warrior_sword_30").get("ok", true) == false and gs.craft_item("craft_40_warrior_boots_40").get("ok", true) == false, "v16: craft_item (default via=town) refuses field recipes")
+	check(gs.craft_block_reason("craft_40_warrior_boots_40", "field_30").contains("Lv.40 사냥터 제작상인"), "v16: field_40 recipe is refused by the field_30 crafter (%s)" % gs.craft_block_reason("craft_40_warrior_boots_40", "field_30"))
+	check(gs.craft_block_reason("craft_oak_shield", "field_30").contains("마을 대장장이"), "v16: town-only offhand recipe is refused at the field crafter (%s)" % gs.craft_block_reason("craft_oak_shield", "field_30"))
+	check(gs.grant_item("slime_gel", 4), "v16: grant slime_gel x4 for the Lv.1 oak_shield recipe")
+	var v16_gold_before: int = int(v16_ch.get("gold", 0))
+	var v16_craft_off: Dictionary = gs.craft_item("craft_oak_shield", "town")
+	check(bool(v16_craft_off.get("ok", false)) and str(v16_craft_off.get("item_id", "")) == "oak_shield", "v16: Lv.1 shield oak_shield crafts at the Town Blacksmith from 4 slime_gel (%s)" % str(v16_craft_off.get("error", "")))
+	check(int(v16_ch.get("gold", 0)) == v16_gold_before - 100 and gs.inventory_item_count("slime_gel") == 0, "v16: Crafting oak_shield consumes 4 slime_gel + 100 G (gold %d → %d)" % [v16_gold_before, int(v16_ch.get("gold", 0))])
+	var v16_off_uid: int = -1
+	for item16 in gs.active_inventory():
+		if str(item16.get("id", "")) == "oak_shield":
+			v16_off_uid = int(item16.get("uid", -1))
+	check(v16_off_uid > 0 and gs.equip_item(v16_off_uid), "v16: The crafted Lv.1 shield equips into the warrior offhand slot")
+	check(str(gs.active_equipment().get("offhand", {}).get("id", "")) == "oak_shield", "v16: offhand slot now holds oak_shield (방패)")
+	v16_ch["level"] = 40
+	v16_ch["gold"] = 200000
+	check(gs.grant_item("king_boar_tusk", 10) and gs.grant_item("boar_red_mane", 30) and gs.grant_item("boar_tusk", 30) and gs.grant_item("dark_gel", 20), "v16: grant field crafting materials (king_boar_tusk · boar_red_mane · boar_tusk · dark_gel)")
+	var v16_f30_craft: Dictionary = gs.craft_item("craft_30_warrior_shield_30", "field_30")
+	check(bool(v16_f30_craft.get("ok", false)) and str(v16_f30_craft.get("item_id", "")) == "warrior_shield_30", "v16: field_30 crafter crafts Lv.30 offhand warrior_shield_30 (%s)" % str(v16_f30_craft.get("error", "")))
+	var v16_f40_craft: Dictionary = gs.craft_item("craft_40_warrior_sword_40", "field_40")
+	check(bool(v16_f40_craft.get("ok", false)) and str(v16_f40_craft.get("item_id", "")) == "warrior_sword_40", "v16: field_40 crafter crafts Lv.40 weapon warrior_sword_40 (%s)" % str(v16_f40_craft.get("error", "")))
+	check(gs.craft_recipe("craft_48_warrior_sword_48").is_empty() and not gs.craft_recipes_for_tier("field_48").size() > 0, "v16: There is no crafting tier for Lv.48 gear")
+
+	# --- Lv.48 장비 = 11~12구역 보스 전용 드랍 ---
+	var v16_lv48_ids: Array = []
+	for iid48 in gs.ITEM_INFO.keys():
+		if gs.is_equipment_item(str(iid48)) and gs.item_req_level(str(iid48)) == 48:
+			v16_lv48_ids.append(str(iid48))
+	var v16_drop48_ids: Array = gs.field_48_drop_ids()
+	v16_lv48_ids.sort()
+	v16_drop48_ids.sort()
+	check(v16_lv48_ids.size() == 18 and v16_drop48_ids == v16_lv48_ids, "v16: FIELD_48_BOSS_DROPS lists exactly the 18 Lv.48 equipment pieces (%d vs %d)" % [v16_drop48_ids.size(), v16_lv48_ids.size()])
+	var r11: Dictionary = gs.field_region("unknown_11")
+	var r12: Dictionary = gs.field_region("unknown_12")
+	check(r11.get("name", "") == "천공 신전" and r12.get("name", "") == "최종 결전장", "v16: Regions 11 and 12 are 천공 신전 and 최종 결전장")
+	var d11: Array = gs.field_region_boss_drops("unknown_11")
+	var d12: Array = gs.field_region_boss_drops("unknown_12")
+	var d11_ids: Array = []
+	var d12_ids: Array = []
+	for e11 in d11:
+		d11_ids.append(str(e11["id"]))
+	for e12 in d12:
+		d12_ids.append(str(e12["id"]))
+	d11_ids.sort()
+	d12_ids.sort()
+	check(d11_ids == v16_lv48_ids and d12_ids == v16_lv48_ids, "v16: Regions 11 and 12 boss_drops contain all 18 Lv.48 pieces (11:%d · 12:%d)" % [d11_ids.size(), d12_ids.size()])
+	var v16_other_region_drops: Array = []
+	for region in gs.FIELD_REGIONS:
+		var rid_r: String = str(region.get("id", ""))
+		if rid_r != "unknown_11" and rid_r != "unknown_12" and gs.field_region_boss_drops(rid_r).size() > 0:
+			v16_other_region_drops.append(rid_r)
+	check(v16_other_region_drops.is_empty(), "v16: Lv.48 boss drops exist ONLY in regions 11–12 (bad: %s)" % str(v16_other_region_drops))
+	check(str(r11.get("boss_drop_tier", "")) == "field_48" and str(r12.get("boss_drop_tier", "")) == "field_48" and str(r11.get("boss_name", "")) != "" and str(r12.get("boss_name", "")) != "", "v16: Regions 11–12 are tagged boss_drop_tier=field_48 with named bosses (%s · %s)" % [str(r11.get("boss_name", "")), str(r12.get("boss_name", ""))])
+	check(gs.item_acquisition("warrior_sword_48") == "boss_drop_region_11_12" and gs.item_acquisition("ranger_quiver_48") == "boss_drop_region_11_12" and gs.item_acquisition_label("warrior_sword_48") == "11~12구역 보스 전용 드랍", "v16: Lv.48 items report acquisition boss_drop_region_11_12 (11~12구역 보스 전용 드랍)")
+	check(gs.item_acquisition("steel_sword") == "shop" and gs.item_acquisition("knight_longsword") == "boss_drop" and gs.item_acquisition("oak_shield") == "craft_town" and gs.item_acquisition("copper_ring") == "craft_town" and gs.item_acquisition("warrior_sword_30") == "field_craft" and gs.item_crafter_tier("warrior_sword_30") == "field_30" and gs.item_crafter_tier("warrior_sword_40") == "field_40", "v16: item_acquisition classifies shop · boss_drop · craft_town · field_craft per tier")
+	# 사냥터 지역 레벨 · 제작상인 등급 매핑
+	check(gs.field_crafter_tier_for_region_level(29) == "" and gs.field_crafter_tier_for_region_level(30) == "field_30" and gs.field_crafter_tier_for_region_level(39) == "field_30" and gs.field_crafter_tier_for_region_level(40) == "field_40" and gs.field_crafter_tier_for_region_level(50) == "field_40", "v16: field_crafter_tier_for_region_level: <30 none · 30~39 field_30 · 40+ field_40")
+	check(gs.field_region_crafter_tier("slime") == "" and gs.field_region_crafter_tier("boar") == "" and gs.field_region_crafter_tier("unknown_7") == "field_30" and gs.field_region_crafter_tier("unknown_8") == "field_30" and gs.field_region_crafter_tier("unknown_9") == "field_40" and gs.field_region_crafter_tier("unknown_10") == "field_40" and gs.field_region_crafter_tier("unknown_11") == "field_40" and gs.field_region_crafter_tier("unknown_12") == "field_40", "v16: Regions map crafters: Lv.30~35 설원/황금 성채 → field_30 · Lv.40+ 용의 둥지~최종 결전장 → field_40")
+	check(gs.field_region_loot_summary("unknown_7").contains("Lv.30 제작상인") and gs.field_region_loot_summary("unknown_9").contains("Lv.40 제작상인") and gs.field_region_loot_summary("unknown_11").contains("Lv.48 보스 전용 드랍") and gs.field_region_loot_summary("unknown_12").contains("Lv.48 보스 전용 드랍") and gs.field_region_loot_summary("slime") == "", "v16: field_region_loot_summary previews 30제/40제 crafters and 48제 drops before those regions unlock")
+	check(gs.field_region_level("unknown_7") == 30 and gs.field_region_level("unknown_9") == 40 and gs.field_region_level("unknown_11") == 48 and gs.field_region_level("unknown_12") == 50, "v16: FIELD_REGIONS carry region_level 30 · 40 · 48 · 50 for the late regions")
+
 	# 정리
 	gs.reset_session(gs.MODE_GUEST)
 	cloud.rpc_mock = Callable()

@@ -75,6 +75,7 @@ const TAG_BY_NPC_KIND := {
 	"smith": "[대장장이]",
 	"exchange": "[거래소]",
 	"portal": "[사냥터]",
+	"field_crafter": "[제작상인]",
 }
 
 # --- 발밑 타겟 링 색상 (대상 유형별) ---

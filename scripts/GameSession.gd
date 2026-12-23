@@ -193,25 +193,19 @@ const ITEM_GRADE_BBCODE := {
 	"unique": "bf66ff",
 	"legendary": "c71f2e",
 }
-## 잡화상인 판매 목록 — 소모품 + 직업 전용 normal 등급 장비(요구 레벨 1·5·10·20·30·40·48 · 6부위 × 3직업 = 126종).
+## 잡화상인 판매 목록 — 소모품 + 상점 전용 normal 등급 장비 (Lv.1·5·10·20 · 무기·투구·갑옷·장갑·신발 5부위 × 3직업 = 60종).
 ## 상점 장비는 같은 티어의 uncommon(고급) 보스 드랍 장비보다 항상 약하다. uncommon 장비는 상점에서 팔지 않는다.
-## 반지·목걸이·벨트 장신구는 상점이 아닌 대장장이 [제작] 탭에서만 만든다(CRAFT_RECIPES).
+## 보조(방패·화살통·보주)는 전 티어 대장장이 [제작] 전용, Lv.30·40 장비는 사냥터 제작상인 전용, Lv.48 장비는 11~12구역 보스 전용 드랍이다.
 const SHOP_ITEM_IDS := [
 	"potion_hp", "potion_mp",
-	# Lv.1 직업 전용 normal 장비 (18종 = 6부위 × 3직업)
-	"starter_sword", "starter_bow", "starter_staff", "oak_shield", "leather_quiver", "apprentice_orb", "cloth_hat", "ranger_helm_1", "mage_helm_1", "cloth_top", "ranger_armor_1", "mage_armor_1", "iron_glove", "ranger_gloves_1", "mage_gloves_1", "leather_shoes", "ranger_boots_1", "mage_boots_1",
-	# Lv.5 직업 전용 normal 장비 (18종 = 6부위 × 3직업)
-	"steel_sword", "hunter_bow", "oak_staff", "sturdy_shield", "sturdy_quiver", "crystal_shard_orb", "warrior_helm_5", "leather_cap", "mage_helm_5", "warrior_armor_5", "leather_armor", "mage_armor_5", "warrior_gloves_5", "leather_gloves", "mage_gloves_5", "warrior_boots_5", "traveler_boots", "mage_boots_5",
-	# Lv.10 직업 전용 normal 장비 (18종 = 6부위 × 3직업)
-	"warrior_sword_10", "ranger_bow_10", "mage_staff_10", "warrior_shield_10", "ranger_quiver_10", "mage_orb_10", "warrior_helm_10", "ranger_helm_10", "mage_helm_10", "warrior_armor_10", "ranger_armor_10", "mage_armor_10", "warrior_gloves_10", "ranger_gloves_10", "mage_gloves_10", "warrior_boots_10", "ranger_boots_10", "mage_boots_10",
-	# Lv.20 직업 전용 normal 장비 (18종 = 6부위 × 3직업)
-	"warrior_sword_20", "ranger_bow_20", "mage_staff_20", "warrior_shield_20", "ranger_quiver_20", "mage_orb_20", "warrior_helm_20", "ranger_helm_20", "mage_helm_20", "warrior_armor_20", "ranger_armor_20", "mage_armor_20", "warrior_gloves_20", "ranger_gloves_20", "mage_gloves_20", "warrior_boots_20", "ranger_boots_20", "mage_boots_20",
-	# Lv.30 직업 전용 normal 장비 (18종 = 6부위 × 3직업)
-	"warrior_sword_30", "ranger_bow_30", "mage_staff_30", "warrior_shield_30", "ranger_quiver_30", "mage_orb_30", "warrior_helm_30", "ranger_helm_30", "mage_helm_30", "warrior_armor_30", "ranger_armor_30", "mage_armor_30", "warrior_gloves_30", "ranger_gloves_30", "mage_gloves_30", "warrior_boots_30", "ranger_boots_30", "mage_boots_30",
-	# Lv.40 직업 전용 normal 장비 (18종 = 6부위 × 3직업)
-	"warrior_sword_40", "ranger_bow_40", "mage_staff_40", "warrior_shield_40", "ranger_quiver_40", "mage_orb_40", "warrior_helm_40", "ranger_helm_40", "mage_helm_40", "warrior_armor_40", "ranger_armor_40", "mage_armor_40", "warrior_gloves_40", "ranger_gloves_40", "mage_gloves_40", "warrior_boots_40", "ranger_boots_40", "mage_boots_40",
-	# Lv.48 직업 전용 normal 장비 (18종 = 6부위 × 3직업)
-	"warrior_sword_48", "ranger_bow_48", "mage_staff_48", "warrior_shield_48", "ranger_quiver_48", "mage_orb_48", "warrior_helm_48", "ranger_helm_48", "mage_helm_48", "warrior_armor_48", "ranger_armor_48", "mage_armor_48", "warrior_gloves_48", "ranger_gloves_48", "mage_gloves_48", "warrior_boots_48", "ranger_boots_48", "mage_boots_48",
+	# Lv.1 직업 전용 normal 장비 (15종 = 5부위 × 3직업)
+	"starter_sword", "starter_bow", "starter_staff", "cloth_hat", "ranger_helm_1", "mage_helm_1", "cloth_top", "ranger_armor_1", "mage_armor_1", "iron_glove", "ranger_gloves_1", "mage_gloves_1", "leather_shoes", "ranger_boots_1", "mage_boots_1",
+	# Lv.5 직업 전용 normal 장비 (15종 = 5부위 × 3직업)
+	"steel_sword", "hunter_bow", "oak_staff", "warrior_helm_5", "leather_cap", "mage_helm_5", "warrior_armor_5", "leather_armor", "mage_armor_5", "warrior_gloves_5", "leather_gloves", "mage_gloves_5", "warrior_boots_5", "traveler_boots", "mage_boots_5",
+	# Lv.10 직업 전용 normal 장비 (15종 = 5부위 × 3직업)
+	"warrior_sword_10", "ranger_bow_10", "mage_staff_10", "warrior_helm_10", "ranger_helm_10", "mage_helm_10", "warrior_armor_10", "ranger_armor_10", "mage_armor_10", "warrior_gloves_10", "ranger_gloves_10", "mage_gloves_10", "warrior_boots_10", "ranger_boots_10", "mage_boots_10",
+	# Lv.20 직업 전용 normal 장비 (15종 = 5부위 × 3직업)
+	"warrior_sword_20", "ranger_bow_20", "mage_staff_20", "warrior_helm_20", "ranger_helm_20", "mage_helm_20", "warrior_armor_20", "ranger_armor_20", "mage_armor_20", "warrior_gloves_20", "ranger_gloves_20", "mage_gloves_20", "warrior_boots_20", "ranger_boots_20", "mage_boots_20",
 ]
 ## 최대 강화 실패 증발 안내 등 대장장이용 규칙 문자열은 Town.gd 와 GDD 참조.
 
@@ -228,7 +222,7 @@ const STARTER_WEAPON := {
 }
 
 ## 직업별 시작 장비 — 6개 전투 부위(무기·보조·투구·갑옷·장갑·신발)는 모두 직업 전용이다.
-## 시작 시 무기·갑옷·신발을 착용하고, 장갑·투구는 가방에 들어 있다.
+## 시작 시 무기·갑옷·신발을 착용하고, 장갑·투구는 가방에 들어 있다. 보조(방패·화살통·보주)는 시작 장비에 없고 Lv.1부터 대장장이 [제작]으로 만든다.
 const STARTER_GEAR := {
 	"warrior": {"weapon": "starter_sword", "helmet": "cloth_hat", "armor": "cloth_top", "gloves": "iron_glove", "boots": "leather_shoes"},
 	"ranger": {"weapon": "starter_bow", "helmet": "ranger_helm_1", "armor": "ranger_armor_1", "gloves": "ranger_gloves_1", "boots": "ranger_boots_1"},
@@ -439,17 +433,95 @@ const ITEM_INFO := {
 	"king_boar_tusk": {"name": "대왕의 엄니", "slot": "misc", "stackable": true, "tier": "에픽", "desc": "네임드 — 대왕 멧돼지가 떨어뜨린 황금 엄니", "flavor": "대왕 멧돼지의 황금빛 엄니. 서식지 전체에 울려 퍼지던 위엄이 담겨 있다.", "price": 1800, "color": Color(0.98, 0.8, 0.28, 1)},
 }
 
+## 장비 제작 레시피 — crafter_tier 로 제작 장소를 구분한다.
+## · "town"    : 마을 대장장이 [제작] 탭 — 장신구(반지·목걸이·벨트) + 보조(방패·화살통·보주) Lv.1~20 (normal + 보스 재료 uncommon)
+## · "field_30": Lv.30 사냥터 제작상인 — Lv.30 장비 6부위 × 3직업 (normal)
+## · "field_40": Lv.40 사냥터 제작상인 — Lv.40 장비 6부위 × 3직업 (normal)
+## Lv.48 장비는 제작 레시피에 없다 — 11~12구역 보스 전용 드랍(FIELD_48_BOSS_DROPS).
 const CRAFT_RECIPES := [
-	# 장신구 제작 — 사냥터 몬스터 재료 + 골드로 normal/uncommon 반지 · 목걸이 · 벨트 제작
-	{"id": "copper_ring", "result": "copper_ring", "slot": "ring", "grade": "normal", "gold": 200, "materials": {"slime_gel": 5, "blue_gel": 2}},
-	{"id": "silver_ring", "result": "silver_ring", "slot": "ring", "grade": "normal", "gold": 500, "materials": {"slime_gel": 6, "blue_gel": 4, "pig_fur": 4}},
-	{"id": "ruby_ring", "result": "ruby_ring", "slot": "ring", "grade": "uncommon", "gold": 1800, "materials": {"slime_crown": 1, "pig_spotted_hide": 3, "boar_tusk": 2}},
-	{"id": "wood_necklace", "result": "wood_necklace", "slot": "necklace", "grade": "normal", "gold": 150, "materials": {"slime_gel": 4, "blue_gel": 1}},
-	{"id": "bronze_necklace", "result": "bronze_necklace", "slot": "necklace", "grade": "normal", "gold": 450, "materials": {"blue_gel": 4, "pig_fur": 4}},
-	{"id": "silver_pendant", "result": "silver_pendant", "slot": "necklace", "grade": "uncommon", "gold": 2000, "materials": {"golden_piggy": 1, "pig_spotted_hide": 4, "poison_gel": 4}},
-	{"id": "leather_belt", "result": "leather_belt", "slot": "belt", "grade": "normal", "gold": 120, "materials": {"slime_gel": 3, "pig_fur": 2}},
-	{"id": "sturdy_belt", "result": "sturdy_belt", "slot": "belt", "grade": "normal", "gold": 400, "materials": {"blue_gel": 3, "pig_fur": 5}},
-	{"id": "battle_belt", "result": "battle_belt", "slot": "belt", "grade": "uncommon", "gold": 1900, "materials": {"king_boar_tusk": 1, "boar_tusk": 4, "boar_red_mane": 2}},
+	# --- 마을 대장장이 [제작] · 장신구 (반지 · 목걸이 · 벨트) ---
+	{"id": "copper_ring", "result": "copper_ring", "slot": "ring", "grade": "normal", "crafter_tier": "town", "region_level": 0, "category": "accessory", "gold": 200, "materials": {"slime_gel": 5, "blue_gel": 2}},
+	{"id": "silver_ring", "result": "silver_ring", "slot": "ring", "grade": "normal", "crafter_tier": "town", "region_level": 0, "category": "accessory", "gold": 500, "materials": {"slime_gel": 6, "blue_gel": 4, "pig_fur": 4}},
+	{"id": "ruby_ring", "result": "ruby_ring", "slot": "ring", "grade": "uncommon", "crafter_tier": "town", "region_level": 0, "category": "accessory", "gold": 1800, "materials": {"slime_crown": 1, "pig_spotted_hide": 3, "boar_tusk": 2}},
+	{"id": "wood_necklace", "result": "wood_necklace", "slot": "necklace", "grade": "normal", "crafter_tier": "town", "region_level": 0, "category": "accessory", "gold": 150, "materials": {"slime_gel": 4, "blue_gel": 1}},
+	{"id": "bronze_necklace", "result": "bronze_necklace", "slot": "necklace", "grade": "normal", "crafter_tier": "town", "region_level": 0, "category": "accessory", "gold": 450, "materials": {"blue_gel": 4, "pig_fur": 4}},
+	{"id": "silver_pendant", "result": "silver_pendant", "slot": "necklace", "grade": "uncommon", "crafter_tier": "town", "region_level": 0, "category": "accessory", "gold": 2000, "materials": {"golden_piggy": 1, "pig_spotted_hide": 4, "poison_gel": 4}},
+	{"id": "leather_belt", "result": "leather_belt", "slot": "belt", "grade": "normal", "crafter_tier": "town", "region_level": 0, "category": "accessory", "gold": 120, "materials": {"slime_gel": 3, "pig_fur": 2}},
+	{"id": "sturdy_belt", "result": "sturdy_belt", "slot": "belt", "grade": "normal", "crafter_tier": "town", "region_level": 0, "category": "accessory", "gold": 400, "materials": {"blue_gel": 3, "pig_fur": 5}},
+	{"id": "battle_belt", "result": "battle_belt", "slot": "belt", "grade": "uncommon", "crafter_tier": "town", "region_level": 0, "category": "accessory", "gold": 1900, "materials": {"king_boar_tusk": 1, "boar_tusk": 4, "boar_red_mane": 2}},
+	# --- 마을 대장장이 [제작] · 보조 Lv.1~20 normal (전사 방패 · 궁수 화살통 · 법사 보주) ---
+	{"id": "craft_oak_shield", "result": "oak_shield", "slot": "offhand", "grade": "normal", "crafter_tier": "town", "region_level": 0, "category": "offhand", "gold": 100, "materials": {"slime_gel": 4}},
+	{"id": "craft_sturdy_shield", "result": "sturdy_shield", "slot": "offhand", "grade": "normal", "crafter_tier": "town", "region_level": 0, "category": "offhand", "gold": 400, "materials": {"slime_gel": 5, "blue_gel": 3}},
+	{"id": "craft_warrior_shield_10", "result": "warrior_shield_10", "slot": "offhand", "grade": "normal", "crafter_tier": "town", "region_level": 0, "category": "offhand", "gold": 900, "materials": {"blue_gel": 4, "pig_fur": 4}},
+	{"id": "craft_warrior_shield_20", "result": "warrior_shield_20", "slot": "offhand", "grade": "normal", "crafter_tier": "town", "region_level": 0, "category": "offhand", "gold": 2200, "materials": {"pig_spotted_hide": 3, "boar_tusk": 3, "pig_fur": 5}},
+	{"id": "craft_leather_quiver", "result": "leather_quiver", "slot": "offhand", "grade": "normal", "crafter_tier": "town", "region_level": 0, "category": "offhand", "gold": 100, "materials": {"slime_gel": 4}},
+	{"id": "craft_sturdy_quiver", "result": "sturdy_quiver", "slot": "offhand", "grade": "normal", "crafter_tier": "town", "region_level": 0, "category": "offhand", "gold": 400, "materials": {"slime_gel": 5, "blue_gel": 3}},
+	{"id": "craft_ranger_quiver_10", "result": "ranger_quiver_10", "slot": "offhand", "grade": "normal", "crafter_tier": "town", "region_level": 0, "category": "offhand", "gold": 900, "materials": {"blue_gel": 4, "pig_fur": 4}},
+	{"id": "craft_ranger_quiver_20", "result": "ranger_quiver_20", "slot": "offhand", "grade": "normal", "crafter_tier": "town", "region_level": 0, "category": "offhand", "gold": 2200, "materials": {"pig_spotted_hide": 3, "boar_tusk": 3, "pig_fur": 5}},
+	{"id": "craft_apprentice_orb", "result": "apprentice_orb", "slot": "offhand", "grade": "normal", "crafter_tier": "town", "region_level": 0, "category": "offhand", "gold": 100, "materials": {"slime_gel": 4}},
+	{"id": "craft_crystal_shard_orb", "result": "crystal_shard_orb", "slot": "offhand", "grade": "normal", "crafter_tier": "town", "region_level": 0, "category": "offhand", "gold": 400, "materials": {"slime_gel": 5, "blue_gel": 3}},
+	{"id": "craft_mage_orb_10", "result": "mage_orb_10", "slot": "offhand", "grade": "normal", "crafter_tier": "town", "region_level": 0, "category": "offhand", "gold": 900, "materials": {"blue_gel": 4, "pig_fur": 4}},
+	{"id": "craft_mage_orb_20", "result": "mage_orb_20", "slot": "offhand", "grade": "normal", "crafter_tier": "town", "region_level": 0, "category": "offhand", "gold": 2200, "materials": {"pig_spotted_hide": 3, "boar_tusk": 3, "pig_fur": 5}},
+	# --- 마을 대장장이 [제작] · 보조 uncommon (보스 재료 — 드랍 없음) ---
+	{"id": "craft_warrior_offhand_u5", "result": "warrior_offhand_u5", "slot": "offhand", "grade": "uncommon", "crafter_tier": "town", "region_level": 0, "category": "offhand", "gold": 1200, "materials": {"slime_crown": 1, "dark_gel": 2, "slime_gel": 6}},
+	{"id": "craft_ranger_offhand_u5", "result": "ranger_offhand_u5", "slot": "offhand", "grade": "uncommon", "crafter_tier": "town", "region_level": 0, "category": "offhand", "gold": 1200, "materials": {"slime_crown": 1, "dark_gel": 2, "slime_gel": 6}},
+	{"id": "craft_mage_offhand_u5", "result": "mage_offhand_u5", "slot": "offhand", "grade": "uncommon", "crafter_tier": "town", "region_level": 0, "category": "offhand", "gold": 1200, "materials": {"slime_crown": 1, "dark_gel": 2, "slime_gel": 6}},
+	{"id": "craft_iron_kite_shield", "result": "iron_kite_shield", "slot": "offhand", "grade": "uncommon", "crafter_tier": "town", "region_level": 0, "category": "offhand", "gold": 2600, "materials": {"golden_piggy": 1, "pig_mud_plate": 2, "boar_tusk": 3}},
+	{"id": "craft_feather_quiver", "result": "feather_quiver", "slot": "offhand", "grade": "uncommon", "crafter_tier": "town", "region_level": 0, "category": "offhand", "gold": 2600, "materials": {"golden_piggy": 1, "pig_mud_plate": 2, "boar_tusk": 3}},
+	{"id": "craft_mana_crystal_orb", "result": "mana_crystal_orb", "slot": "offhand", "grade": "uncommon", "crafter_tier": "town", "region_level": 0, "category": "offhand", "gold": 2600, "materials": {"golden_piggy": 1, "pig_mud_plate": 2, "boar_tusk": 3}},
+	# --- Lv.30 사냥터 제작상인 (crafter_tier "field_30" · region_level 30) — 6부위 × 3직업 ---
+	{"id": "craft_30_warrior_sword_30", "result": "warrior_sword_30", "slot": "weapon", "grade": "normal", "crafter_tier": "field_30", "region_level": 30, "category": "field_30", "gold": 10000, "materials": {"king_boar_tusk": 1, "boar_red_mane": 3, "boar_tusk": 5}},
+	{"id": "craft_30_ranger_bow_30", "result": "ranger_bow_30", "slot": "weapon", "grade": "normal", "crafter_tier": "field_30", "region_level": 30, "category": "field_30", "gold": 10000, "materials": {"king_boar_tusk": 1, "boar_red_mane": 3, "boar_tusk": 5}},
+	{"id": "craft_30_mage_staff_30", "result": "mage_staff_30", "slot": "weapon", "grade": "normal", "crafter_tier": "field_30", "region_level": 30, "category": "field_30", "gold": 10000, "materials": {"king_boar_tusk": 1, "boar_red_mane": 3, "boar_tusk": 5}},
+	{"id": "craft_30_warrior_shield_30", "result": "warrior_shield_30", "slot": "offhand", "grade": "normal", "crafter_tier": "field_30", "region_level": 30, "category": "field_30", "gold": 9000, "materials": {"king_boar_tusk": 1, "boar_red_mane": 3, "boar_tusk": 5}},
+	{"id": "craft_30_ranger_quiver_30", "result": "ranger_quiver_30", "slot": "offhand", "grade": "normal", "crafter_tier": "field_30", "region_level": 30, "category": "field_30", "gold": 9000, "materials": {"king_boar_tusk": 1, "boar_red_mane": 3, "boar_tusk": 5}},
+	{"id": "craft_30_mage_orb_30", "result": "mage_orb_30", "slot": "offhand", "grade": "normal", "crafter_tier": "field_30", "region_level": 30, "category": "field_30", "gold": 9000, "materials": {"king_boar_tusk": 1, "boar_red_mane": 3, "boar_tusk": 5}},
+	{"id": "craft_30_warrior_helm_30", "result": "warrior_helm_30", "slot": "helmet", "grade": "normal", "crafter_tier": "field_30", "region_level": 30, "category": "field_30", "gold": 7000, "materials": {"king_boar_tusk": 1, "boar_red_mane": 3, "boar_tusk": 5}},
+	{"id": "craft_30_ranger_helm_30", "result": "ranger_helm_30", "slot": "helmet", "grade": "normal", "crafter_tier": "field_30", "region_level": 30, "category": "field_30", "gold": 7000, "materials": {"king_boar_tusk": 1, "boar_red_mane": 3, "boar_tusk": 5}},
+	{"id": "craft_30_mage_helm_30", "result": "mage_helm_30", "slot": "helmet", "grade": "normal", "crafter_tier": "field_30", "region_level": 30, "category": "field_30", "gold": 7000, "materials": {"king_boar_tusk": 1, "boar_red_mane": 3, "boar_tusk": 5}},
+	{"id": "craft_30_warrior_armor_30", "result": "warrior_armor_30", "slot": "armor", "grade": "normal", "crafter_tier": "field_30", "region_level": 30, "category": "field_30", "gold": 8500, "materials": {"king_boar_tusk": 1, "boar_red_mane": 3, "boar_tusk": 5}},
+	{"id": "craft_30_ranger_armor_30", "result": "ranger_armor_30", "slot": "armor", "grade": "normal", "crafter_tier": "field_30", "region_level": 30, "category": "field_30", "gold": 8500, "materials": {"king_boar_tusk": 1, "boar_red_mane": 3, "boar_tusk": 5}},
+	{"id": "craft_30_mage_armor_30", "result": "mage_armor_30", "slot": "armor", "grade": "normal", "crafter_tier": "field_30", "region_level": 30, "category": "field_30", "gold": 8500, "materials": {"king_boar_tusk": 1, "boar_red_mane": 3, "boar_tusk": 5}},
+	{"id": "craft_30_warrior_gloves_30", "result": "warrior_gloves_30", "slot": "gloves", "grade": "normal", "crafter_tier": "field_30", "region_level": 30, "category": "field_30", "gold": 6500, "materials": {"king_boar_tusk": 1, "boar_red_mane": 3, "boar_tusk": 5}},
+	{"id": "craft_30_ranger_gloves_30", "result": "ranger_gloves_30", "slot": "gloves", "grade": "normal", "crafter_tier": "field_30", "region_level": 30, "category": "field_30", "gold": 6500, "materials": {"king_boar_tusk": 1, "boar_red_mane": 3, "boar_tusk": 5}},
+	{"id": "craft_30_mage_gloves_30", "result": "mage_gloves_30", "slot": "gloves", "grade": "normal", "crafter_tier": "field_30", "region_level": 30, "category": "field_30", "gold": 6500, "materials": {"king_boar_tusk": 1, "boar_red_mane": 3, "boar_tusk": 5}},
+	{"id": "craft_30_warrior_boots_30", "result": "warrior_boots_30", "slot": "boots", "grade": "normal", "crafter_tier": "field_30", "region_level": 30, "category": "field_30", "gold": 5600, "materials": {"king_boar_tusk": 1, "boar_red_mane": 3, "boar_tusk": 5}},
+	{"id": "craft_30_ranger_boots_30", "result": "ranger_boots_30", "slot": "boots", "grade": "normal", "crafter_tier": "field_30", "region_level": 30, "category": "field_30", "gold": 5600, "materials": {"king_boar_tusk": 1, "boar_red_mane": 3, "boar_tusk": 5}},
+	{"id": "craft_30_mage_boots_30", "result": "mage_boots_30", "slot": "boots", "grade": "normal", "crafter_tier": "field_30", "region_level": 30, "category": "field_30", "gold": 5600, "materials": {"king_boar_tusk": 1, "boar_red_mane": 3, "boar_tusk": 5}},
+	# --- Lv.40 사냥터 제작상인 (crafter_tier "field_40" · region_level 40) — 6부위 × 3직업 ---
+	{"id": "craft_40_warrior_sword_40", "result": "warrior_sword_40", "slot": "weapon", "grade": "normal", "crafter_tier": "field_40", "region_level": 40, "category": "field_40", "gold": 20000, "materials": {"king_boar_tusk": 2, "boar_red_mane": 5, "dark_gel": 5}},
+	{"id": "craft_40_ranger_bow_40", "result": "ranger_bow_40", "slot": "weapon", "grade": "normal", "crafter_tier": "field_40", "region_level": 40, "category": "field_40", "gold": 20000, "materials": {"king_boar_tusk": 2, "boar_red_mane": 5, "dark_gel": 5}},
+	{"id": "craft_40_mage_staff_40", "result": "mage_staff_40", "slot": "weapon", "grade": "normal", "crafter_tier": "field_40", "region_level": 40, "category": "field_40", "gold": 20000, "materials": {"king_boar_tusk": 2, "boar_red_mane": 5, "dark_gel": 5}},
+	{"id": "craft_40_warrior_shield_40", "result": "warrior_shield_40", "slot": "offhand", "grade": "normal", "crafter_tier": "field_40", "region_level": 40, "category": "field_40", "gold": 18000, "materials": {"king_boar_tusk": 2, "boar_red_mane": 5, "dark_gel": 5}},
+	{"id": "craft_40_ranger_quiver_40", "result": "ranger_quiver_40", "slot": "offhand", "grade": "normal", "crafter_tier": "field_40", "region_level": 40, "category": "field_40", "gold": 18000, "materials": {"king_boar_tusk": 2, "boar_red_mane": 5, "dark_gel": 5}},
+	{"id": "craft_40_mage_orb_40", "result": "mage_orb_40", "slot": "offhand", "grade": "normal", "crafter_tier": "field_40", "region_level": 40, "category": "field_40", "gold": 18000, "materials": {"king_boar_tusk": 2, "boar_red_mane": 5, "dark_gel": 5}},
+	{"id": "craft_40_warrior_helm_40", "result": "warrior_helm_40", "slot": "helmet", "grade": "normal", "crafter_tier": "field_40", "region_level": 40, "category": "field_40", "gold": 14000, "materials": {"king_boar_tusk": 2, "boar_red_mane": 5, "dark_gel": 5}},
+	{"id": "craft_40_ranger_helm_40", "result": "ranger_helm_40", "slot": "helmet", "grade": "normal", "crafter_tier": "field_40", "region_level": 40, "category": "field_40", "gold": 14000, "materials": {"king_boar_tusk": 2, "boar_red_mane": 5, "dark_gel": 5}},
+	{"id": "craft_40_mage_helm_40", "result": "mage_helm_40", "slot": "helmet", "grade": "normal", "crafter_tier": "field_40", "region_level": 40, "category": "field_40", "gold": 14000, "materials": {"king_boar_tusk": 2, "boar_red_mane": 5, "dark_gel": 5}},
+	{"id": "craft_40_warrior_armor_40", "result": "warrior_armor_40", "slot": "armor", "grade": "normal", "crafter_tier": "field_40", "region_level": 40, "category": "field_40", "gold": 17000, "materials": {"king_boar_tusk": 2, "boar_red_mane": 5, "dark_gel": 5}},
+	{"id": "craft_40_ranger_armor_40", "result": "ranger_armor_40", "slot": "armor", "grade": "normal", "crafter_tier": "field_40", "region_level": 40, "category": "field_40", "gold": 17000, "materials": {"king_boar_tusk": 2, "boar_red_mane": 5, "dark_gel": 5}},
+	{"id": "craft_40_mage_armor_40", "result": "mage_armor_40", "slot": "armor", "grade": "normal", "crafter_tier": "field_40", "region_level": 40, "category": "field_40", "gold": 17000, "materials": {"king_boar_tusk": 2, "boar_red_mane": 5, "dark_gel": 5}},
+	{"id": "craft_40_warrior_gloves_40", "result": "warrior_gloves_40", "slot": "gloves", "grade": "normal", "crafter_tier": "field_40", "region_level": 40, "category": "field_40", "gold": 13000, "materials": {"king_boar_tusk": 2, "boar_red_mane": 5, "dark_gel": 5}},
+	{"id": "craft_40_ranger_gloves_40", "result": "ranger_gloves_40", "slot": "gloves", "grade": "normal", "crafter_tier": "field_40", "region_level": 40, "category": "field_40", "gold": 13000, "materials": {"king_boar_tusk": 2, "boar_red_mane": 5, "dark_gel": 5}},
+	{"id": "craft_40_mage_gloves_40", "result": "mage_gloves_40", "slot": "gloves", "grade": "normal", "crafter_tier": "field_40", "region_level": 40, "category": "field_40", "gold": 13000, "materials": {"king_boar_tusk": 2, "boar_red_mane": 5, "dark_gel": 5}},
+	{"id": "craft_40_warrior_boots_40", "result": "warrior_boots_40", "slot": "boots", "grade": "normal", "crafter_tier": "field_40", "region_level": 40, "category": "field_40", "gold": 11000, "materials": {"king_boar_tusk": 2, "boar_red_mane": 5, "dark_gel": 5}},
+	{"id": "craft_40_ranger_boots_40", "result": "ranger_boots_40", "slot": "boots", "grade": "normal", "crafter_tier": "field_40", "region_level": 40, "category": "field_40", "gold": 11000, "materials": {"king_boar_tusk": 2, "boar_red_mane": 5, "dark_gel": 5}},
+	{"id": "craft_40_mage_boots_40", "result": "mage_boots_40", "slot": "boots", "grade": "normal", "crafter_tier": "field_40", "region_level": 40, "category": "field_40", "gold": 11000, "materials": {"king_boar_tusk": 2, "boar_red_mane": 5, "dark_gel": 5}},
+]
+
+## 제작 장소 등급 라벨 — UI · 안내 문구용.
+const CRAFTER_TIER_TOWN := "town"
+const CRAFTER_TIER_FIELD_30 := "field_30"
+const CRAFTER_TIER_FIELD_40 := "field_40"
+const CRAFTER_TIER_LABELS := {"town": "마을 대장장이 [제작]", "field_30": "Lv.30 사냥터 제작상인", "field_40": "Lv.40 사냥터 제작상인"}
+## Lv.48 장비 전용 — 11~12사냥터(천공 신전 · 최종 결전장) 보스 드랍 테이블. 상점 미판매 · 제작 불가.
+const FIELD_48_BOSS_DROPS := [
+	{"id": "warrior_sword_48", "chance": 0.12, "count": 1}, {"id": "ranger_bow_48", "chance": 0.12, "count": 1}, {"id": "mage_staff_48", "chance": 0.12, "count": 1},
+	{"id": "warrior_shield_48", "chance": 0.12, "count": 1}, {"id": "ranger_quiver_48", "chance": 0.12, "count": 1}, {"id": "mage_orb_48", "chance": 0.12, "count": 1},
+	{"id": "warrior_helm_48", "chance": 0.12, "count": 1}, {"id": "ranger_helm_48", "chance": 0.12, "count": 1}, {"id": "mage_helm_48", "chance": 0.12, "count": 1},
+	{"id": "warrior_armor_48", "chance": 0.12, "count": 1}, {"id": "ranger_armor_48", "chance": 0.12, "count": 1}, {"id": "mage_armor_48", "chance": 0.12, "count": 1},
+	{"id": "warrior_gloves_48", "chance": 0.12, "count": 1}, {"id": "ranger_gloves_48", "chance": 0.12, "count": 1}, {"id": "mage_gloves_48", "chance": 0.12, "count": 1},
+	{"id": "warrior_boots_48", "chance": 0.12, "count": 1}, {"id": "ranger_boots_48", "chance": 0.12, "count": 1}, {"id": "mage_boots_48", "chance": 0.12, "count": 1},
 ]
 
 ## ---------------------------------------------------------------------------
@@ -483,6 +555,8 @@ const CLASS_MP_GROWTH_MULT := {"warrior": 0.7, "novice": 0.7, "ranger": 1.0, "ma
 ## 씬 전환 사이 유지되며 저장 데이터(캐릭터)와 별개로 세션에만 남는다.
 var hunting_zone: int = 1
 var hunting_prev_zone: int = 0
+## 테스트 · 미래 구역 미리보기용 구역 레벨 강제값 — 0 이상이면 HuntingGround 가 이 레벨로 제작상인 등급을 계산한다(기본 -1 = ZONE_REGION_LEVEL 사용).
+var hunting_zone_level_override: int = -1
 
 ## ---------------------------------------------------------------------------
 ## 사냥터 PK · 빨강/갈색 닉네임 페널티
@@ -523,39 +597,39 @@ const FIELD_REGION_COUNT := 12
 const FIELD_REGIONS := [
 	{
 		"id": "slime", "chapter": 1, "icon": "🌿", "name": "슬라임 서식지", "tier": "초보자 사냥터",
-		"level_range": "Lv.1~5", "status": "open", "zone": 1, "map_pos": Vector2(0.20, 0.20),
+		"level_range": "Lv.1~5", "region_level": 1, "crafter_tier": "", "status": "open", "zone": 1, "map_pos": Vector2(0.20, 0.20),
 		"desc": "이끼 숲 입구 → 안개 습지대 → 지하 동굴 거대 연못",
 		"maps": ["슬라임 서식지 1", "슬라임 서식지 2", "슬라임 서식지 3"],
 	},
 	{
 		"id": "pig", "chapter": 1, "icon": "🐖", "name": "돼지 서식지", "tier": "초보자 사냥터",
-		"level_range": "Lv.5~10", "status": "open", "zone": 4, "map_pos": Vector2(0.52, 0.17),
+		"level_range": "Lv.5~10", "region_level": 5, "crafter_tier": "", "status": "open", "zone": 4, "map_pos": Vector2(0.52, 0.17),
 		"desc": "초원 돼지우리 → 과수원 진흙 목욕탕 → 황금 돼지 왕의 마당",
 		"maps": ["돼지 서식지 1", "돼지 서식지 2", "돼지 서식지 3"],
 	},
 	{
 		"id": "boar", "chapter": 2, "icon": "🐗", "name": "멧돼지 서식지", "tier": "중급 사냥터",
-		"level_range": "Lv.10~15", "status": "open", "zone": 7, "map_pos": Vector2(0.82, 0.22),
+		"level_range": "Lv.10~15", "region_level": 10, "crafter_tier": "", "status": "open", "zone": 7, "map_pos": Vector2(0.82, 0.22),
 		"desc": "흙먼지 벌판 → 바위 협곡 가시덤불 길 → 숲속 멧돼지 소굴",
 		"maps": ["멧돼지 서식지 1", "멧돼지 서식지 2", "멧돼지 서식지 3"],
 	},
 	{
 		"id": "skeleton", "chapter": 2, "icon": "💀", "name": "해골 서식지", "tier": "중급 사냥터",
-		"level_range": "Lv.15~20", "status": "locked", "zone": 0, "map_pos": Vector2(0.19, 0.41),
+		"level_range": "Lv.15~20", "region_level": 15, "crafter_tier": "", "status": "locked", "zone": 0, "map_pos": Vector2(0.19, 0.41),
 		"desc": "폐허가 된 지하 납골당의 해골 무리 — 준비 중", "maps": [],
 	},
 	{
 		"id": "lizard", "chapter": 3, "icon": "🦎", "name": "도마뱀 서식지", "tier": "상급 사냥터",
-		"level_range": "Lv.20~25", "status": "locked", "zone": 0, "map_pos": Vector2(0.50, 0.40),
+		"level_range": "Lv.20~25", "region_level": 20, "crafter_tier": "", "status": "locked", "zone": 0, "map_pos": Vector2(0.50, 0.40),
 		"desc": "안개 낀 보랏빛 늪지의 도마뱀 소굴 — 준비 중", "maps": [],
 	},
-	{"id": "unknown_6", "chapter": 3, "icon": "🌋", "name": "화산 서식지", "tier": "챕터 3 구역", "level_range": "Lv.25~30", "status": "locked", "zone": 0, "map_pos": Vector2(0.79, 0.40), "desc": "불길이 솟는 화산 지대의 몬스터 — 준비 중", "maps": []},
-	{"id": "unknown_7", "chapter": 4, "icon": "❄️", "name": "설원 서식지", "tier": "챕터 4 구역", "level_range": "Lv.30~35", "status": "locked", "zone": 0, "map_pos": Vector2(0.20, 0.60), "desc": "눈보라가 몰아치는 설원 산맥 — 준비 중", "maps": []},
-	{"id": "unknown_8", "chapter": 4, "icon": "🏰", "name": "황금 성채", "tier": "챕터 4 구역", "level_range": "Lv.35~40", "status": "locked", "zone": 0, "map_pos": Vector2(0.50, 0.59), "desc": "황금빛 고대 성채를 지키는 수호자 — 준비 중", "maps": []},
-	{"id": "unknown_9", "chapter": 5, "icon": "🐉", "name": "용의 둥지", "tier": "챕터 5 구역", "level_range": "Lv.40~45", "status": "locked", "zone": 0, "map_pos": Vector2(0.80, 0.60), "desc": "붉은 산맥 깊은 곳의 용의 둥지 — 준비 중", "maps": []},
-	{"id": "unknown_10", "chapter": 5, "icon": "🕳️", "name": "심연의 균열", "tier": "챕터 5 구역", "level_range": "Lv.45~48", "status": "locked", "zone": 0, "map_pos": Vector2(0.20, 0.81), "desc": "보랏빛 심연이 갈라진 균열 지대 — 준비 중", "maps": []},
-	{"id": "unknown_11", "chapter": 6, "icon": "⛩️", "name": "천공 신전", "tier": "챕터 6 구역", "level_range": "Lv.48~50", "status": "locked", "zone": 0, "map_pos": Vector2(0.50, 0.82), "desc": "구름 위에 떠 있는 천공의 신전 — 준비 중", "maps": []},
-	{"id": "unknown_12", "chapter": 6, "icon": "👑", "name": "최종 결전장", "tier": "챕터 6 구역", "level_range": "최종 구역", "status": "locked", "zone": 0, "map_pos": Vector2(0.80, 0.81), "desc": "흑요석 요새의 최종 결전장 — 준비 중", "maps": []},
+	{"id": "unknown_6", "chapter": 3, "icon": "🌋", "name": "화산 서식지", "tier": "챕터 3 구역", "level_range": "Lv.25~30", "region_level": 25, "crafter_tier": "", "status": "locked", "zone": 0, "map_pos": Vector2(0.79, 0.40), "desc": "불길이 솟는 화산 지대의 몬스터 — 준비 중", "maps": []},
+	{"id": "unknown_7", "chapter": 4, "icon": "❄️", "name": "설원 서식지", "tier": "챕터 4 구역", "level_range": "Lv.30~35", "region_level": 30, "crafter_tier": "field_30", "status": "locked", "zone": 0, "map_pos": Vector2(0.20, 0.60), "desc": "눈보라가 몰아치는 설원 산맥 — 준비 중", "maps": []},
+	{"id": "unknown_8", "chapter": 4, "icon": "🏰", "name": "황금 성채", "tier": "챕터 4 구역", "level_range": "Lv.35~40", "region_level": 35, "crafter_tier": "field_30", "status": "locked", "zone": 0, "map_pos": Vector2(0.50, 0.59), "desc": "황금빛 고대 성채를 지키는 수호자 — 준비 중", "maps": []},
+	{"id": "unknown_9", "chapter": 5, "icon": "🐉", "name": "용의 둥지", "tier": "챕터 5 구역", "level_range": "Lv.40~45", "region_level": 40, "crafter_tier": "field_40", "status": "locked", "zone": 0, "map_pos": Vector2(0.80, 0.60), "desc": "붉은 산맥 깊은 곳의 용의 둥지 — 준비 중", "maps": []},
+	{"id": "unknown_10", "chapter": 5, "icon": "🕳️", "name": "심연의 균열", "tier": "챕터 5 구역", "level_range": "Lv.45~48", "region_level": 45, "crafter_tier": "field_40", "status": "locked", "zone": 0, "map_pos": Vector2(0.20, 0.81), "desc": "보랏빛 심연이 갈라진 균열 지대 — 준비 중", "maps": []},
+	{"id": "unknown_11", "chapter": 6, "icon": "⛩️", "name": "천공 신전", "tier": "챕터 6 구역", "level_range": "Lv.48~50", "region_level": 48, "crafter_tier": "field_40", "boss_drop_tier": "field_48", "boss_name": "천공의 수호자", "boss_drops": FIELD_48_BOSS_DROPS, "status": "locked", "zone": 0, "map_pos": Vector2(0.50, 0.82), "desc": "구름 위에 떠 있는 천공의 신전 — Lv.48 보스 전용 드랍 — 준비 중", "maps": []},
+	{"id": "unknown_12", "chapter": 6, "icon": "👑", "name": "최종 결전장", "tier": "챕터 6 구역", "level_range": "최종 구역", "region_level": 50, "crafter_tier": "field_40", "boss_drop_tier": "field_48", "boss_name": "최종 결전의 군주", "boss_drops": FIELD_48_BOSS_DROPS, "status": "locked", "zone": 0, "map_pos": Vector2(0.80, 0.81), "desc": "흑요석 요새의 최종 결전장 — Lv.48 보스 전용 드랍 — 준비 중", "maps": []},
 ]
 
 
@@ -576,6 +650,64 @@ func field_regions_in_chapter(chapter_number: int) -> Array:
 		if int(region.get("chapter", 0)) == chapter_number:
 			out.append(region)
 	return out
+
+
+## 구역 레벨 → 사냥터 제작상인 등급. Lv.40 이상 구역은 40제 제작상인, Lv.30 이상 구역은 30제 제작상인.
+func field_crafter_tier_for_region_level(level: int) -> String:
+	if level >= 40:
+		return CRAFTER_TIER_FIELD_40
+	if level >= 30:
+		return CRAFTER_TIER_FIELD_30
+	return ""
+
+
+func field_region_level(region_id: String) -> int:
+	return int(field_region(region_id).get("region_level", 0))
+
+
+## 구역의 사냥터 제작상인 등급 — FIELD_REGIONS.crafter_tier (없으면 region_level 로 계산).
+func field_region_crafter_tier(region_id: String) -> String:
+	var region: Dictionary = field_region(region_id)
+	if region.is_empty():
+		return ""
+	if region.has("crafter_tier"):
+		return str(region.get("crafter_tier", ""))
+	return field_crafter_tier_for_region_level(int(region.get("region_level", 0)))
+
+
+## 구역 보스 전용 드랍 테이블 — 11~12구역(천공 신전 · 최종 결전장)이 Lv.48 장비 18종을 공유한다.
+func field_region_boss_drops(region_id: String) -> Array:
+	var region: Dictionary = field_region(region_id)
+	if region.is_empty():
+		return []
+	var drops = region.get("boss_drops", [])
+	return drops if typeof(drops) == TYPE_ARRAY else []
+
+
+## Lv.48 장비 18종 ID — 11~12구역 보스 전용 드랍.
+func field_48_drop_ids() -> Array:
+	var out: Array = []
+	for entry in FIELD_48_BOSS_DROPS:
+		out.append(str(entry["id"]))
+	return out
+
+
+## 구역 카드 툴팁 · 잠금 안내용 한 줄 요약 — 미리보기로 30/40 제작 · 48 보스 드랍 위치를 알려 준다.
+func field_region_loot_summary(region_id: String) -> String:
+	var region: Dictionary = field_region(region_id)
+	if region.is_empty():
+		return ""
+	var parts: Array = []
+	var tier: String = field_region_crafter_tier(region_id)
+	if tier == CRAFTER_TIER_FIELD_30:
+		parts.append("Lv.30 제작상인 — 30제 장비 제작")
+	elif tier == CRAFTER_TIER_FIELD_40:
+		parts.append("Lv.40 제작상인 — 40제 장비 제작")
+	if str(region.get("boss_drop_tier", "")) == "field_48":
+		parts.append("Lv.48 보스 전용 드랍 — %s" % str(region.get("boss_name", "보스")))
+	if parts.is_empty():
+		return ""
+	return " · ".join(parts)
 
 var login_mode: String = MODE_GUEST
 var characters: Array = [{}, {}, {}]
@@ -2400,6 +2532,83 @@ func craft_recipe(recipe_id: String) -> Dictionary:
 	return {}
 
 
+## 제작 장소 등급별 레시피 목록 — class_id 를 주면 직업 전용 레시피(보조·30제·40제 장비)는 그 직업 것만, 공용(장신구)은 모두 돌려준다.
+func craft_recipes_for_tier(tier: String, class_id: String = "") -> Array:
+	var out: Array = []
+	for recipe in CRAFT_RECIPES:
+		if str(recipe.get("crafter_tier", CRAFTER_TIER_TOWN)) != tier:
+			continue
+		var result_id: String = str(recipe.get("result", ""))
+		var item_class: String = str(item_info(result_id).get("class", ""))
+		if class_id != "" and item_class != "" and item_class != class_id:
+			continue
+		out.append(recipe)
+	return out
+
+
+## 레시피가 요구하는 제작 장소 등급 — "town" · "field_30" · "field_40".
+func recipe_crafter_tier(recipe_id: String) -> String:
+	return str(craft_recipe(recipe_id).get("crafter_tier", CRAFTER_TIER_TOWN))
+
+
+## 아이템 획득 경로 — "shop" · "craft_town" · "field_craft" · "boss_drop" · "boss_drop_region_11_12" · ""(장비 외).
+func item_acquisition(item_id: String) -> String:
+	if not ITEM_INFO.has(item_id):
+		return ""
+	var info: Dictionary = item_info(item_id)
+	var slot_key: String = str(info.get("slot", ""))
+	if not EQUIP_SLOTS.has(slot_key):
+		return ""
+	var req: int = item_req_level(item_id)
+	if req >= 48:
+		return "boss_drop_region_11_12"
+	if req >= 30:
+		return "field_craft"
+	if slot_key == "offhand":
+		return "craft_town"
+	if [ "ring", "necklace", "belt" ].has(slot_key):
+		return "craft_town"
+	if SHOP_ITEM_IDS.has(item_id):
+		return "shop"
+	if item_grade(item_id) == ITEM_GRADE_UNCOMMON:
+		return "boss_drop"
+	return ""
+
+
+## 아이템의 제작 장소 등급 — 마을 제작은 "town", 30제·40제 제작은 "field_30"/"field_40", 그 외 "".
+func item_crafter_tier(item_id: String) -> String:
+	var acq: String = item_acquisition(item_id)
+	if acq == "craft_town":
+		return CRAFTER_TIER_TOWN
+	if acq == "field_craft":
+		var req: int = item_req_level(item_id)
+		return CRAFTER_TIER_FIELD_30 if req < 40 else CRAFTER_TIER_FIELD_40
+	return ""
+
+
+## 아이템의 지역 레벨 태그 — 30제 30 · 40제 40 · 48제 48 · 그 외 0.
+func item_region_level(item_id: String) -> int:
+	var req: int = item_req_level(item_id)
+	return req if req >= 30 else 0
+
+
+## 획득 경로 한국어 라벨 — 정보 패널 · 도감 · 안내용.
+func item_acquisition_label(item_id: String) -> String:
+	match item_acquisition(item_id):
+		"shop":
+			return "잡화상인 판매"
+		"craft_town":
+			return "대장장이 [제작]"
+		"field_craft":
+			return "%s 전용 제작" % str(CRAFTER_TIER_LABELS.get(item_crafter_tier(item_id), "사냥터 제작상인"))
+		"boss_drop":
+			return "보스 드랍"
+		"boss_drop_region_11_12":
+			return "11~12구역 보스 전용 드랍"
+		_:
+			return ""
+
+
 ## 가방 안의 특정 아이템 총 보유 수량 (재료는 겹쳐 쌓이는 stackable).
 func inventory_item_count(item_id: String) -> int:
 	var total: int = 0
@@ -2424,10 +2633,15 @@ func craft_material_status(recipe_id: String) -> Array:
 
 
 ## 레시피 제작 가능 여부 — 빈 문자열이면 제작 가능, 아니면 안내 문구.
-func craft_block_reason(recipe_id: String) -> String:
+func craft_block_reason(recipe_id: String, via_tier: String = CRAFTER_TIER_TOWN) -> String:
 	var recipe: Dictionary = craft_recipe(recipe_id)
 	if recipe.is_empty():
 		return "제작 레시피를 찾을 수 없습니다."
+	var required_tier: String = str(recipe.get("crafter_tier", CRAFTER_TIER_TOWN))
+	if required_tier != via_tier:
+		if required_tier == CRAFTER_TIER_FIELD_30 or required_tier == CRAFTER_TIER_FIELD_40:
+			return "이 제작법은 Lv.%d 사냥터 제작상인에게서만 만들 수 있습니다." % int(recipe.get("region_level", 0))
+		return "이 제작법은 마을 대장장이 [제작]에서만 만들 수 있습니다."
 	var character: Dictionary = active_character()
 	if character.is_empty():
 		return "캐릭터 정보를 찾을 수 없습니다."
@@ -2443,19 +2657,19 @@ func craft_block_reason(recipe_id: String) -> String:
 	return ""
 
 
-func can_craft(recipe_id: String) -> bool:
-	return craft_block_reason(recipe_id) == ""
+func can_craft(recipe_id: String, via_tier: String = CRAFTER_TIER_TOWN) -> bool:
+	return craft_block_reason(recipe_id, via_tier) == ""
 
 
 ## 장신구 제작 실행 — 재료(몬스터 드랍)와 골드를 소모하고 result 아이템 1개를 가방에 넣는다.
-func craft_item(recipe_id: String) -> Dictionary:
+func craft_item(recipe_id: String, via_tier: String = CRAFTER_TIER_TOWN) -> Dictionary:
 	var recipe: Dictionary = craft_recipe(recipe_id)
 	if recipe.is_empty():
 		return {"ok": false, "error": "제작 레시피를 찾을 수 없습니다."}
 	var character: Dictionary = active_character()
 	if character.is_empty():
 		return {"ok": false, "error": "캐릭터 정보를 찾을 수 없습니다."}
-	var block: String = craft_block_reason(recipe_id)
+	var block: String = craft_block_reason(recipe_id, via_tier)
 	if block != "":
 		return {"ok": false, "error": block}
 	var result_id: String = str(recipe.get("result", ""))

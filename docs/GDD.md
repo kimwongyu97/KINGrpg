@@ -13,6 +13,7 @@
 > v0.11 변경: **가짜 AI 모험가 전면 제거 · Supabase 온라인 접속자(presence) 동기화** — 마을·사냥터의 시뮬레이션 AI 모험가(검성민수 · 궁수하린 · 법사도니 · 초보영수)를 모두 삭제하고, 실제로 접속 중인 유저만 같은 맵(map_id)에 표시 · 위치 보간 이동 · 실제 닉네임/직업/성별/헤어/레벨/PK 상태 그대로 반영 · `supabase/online_presence.sql`(테이블 + RPC 3종) · SQL 미설치 시 404/PGRST202 는 조용히 무시(봇 0명) (15·17·18번)
 > v0.12 변경: **Supabase Realtime WebSocket(Phoenix Channel v1) 0.1초 실시간 동기화** — 마을·사냥터 같은 맵 토픽(`realtime:kingrpg:<map_id>`)에 `phx_join` → 100ms 이동 `broadcast move` · `chat` 말풍선/채팅 · `pk_hit` PvP 피해 · `leave` 즉시 퇴장 · `presence_state`/`presence_diff`(joins·leaves) · 25초 heartbeat · 맵 전환 시 `phx_leave`→새 토픽 `phx_join` · 끊기면 자동 재연결 + 기존 HTTP 폴링(1.5초)으로 폴백 · 실시간 중 HTTP 업서트는 10초 백업 (18번)
 > v0.15 변경: **맨손·속옷 기본 바디 + AI 도트 장비 PNG 레이어** — v14 의 `draw_rect` 장비 오버레이를 전면 삭제하고, `base_male_underwear` · `base_female_underwear`(민머리·맨손·속옷 기본 바디) 위에 헤어 틴트 → 갑옷 → 투구 → 보조 → 무기 순서로 투명 PNG 픽셀아트 레이어(`assets/sprites/equip/equip_<slot>_<class>_t<tier>_<gender>.png` · 3직업 × 4부위 × 4티어 × 남/여 = 96장)를 `Texture2D` 로 합성한다. 무기를 빼면 맨손, 갑옷을 빼면 속옷 기본 바디가 그대로 드러난다(20번).
+> v0.16 변경: **보조무기 제작 전용 · Lv.30/40 사냥터 제작상인 · Lv.48 11~12구역 보스 드랍 · Android 터치 스크롤 수정** — 방패·화살통·보주를 상점·보스 드랍에서 전부 제거하고 대장장이 [제작]으로 이동(Lv.1~20 normal 12 + 보스 재료 uncommon 6), 상점은 소모품 + Lv.1·5·10·20 normal 5부위 60종만 판매, Lv.30·40 장비 36레시피는 `crafter_tier`/`region_level` 태그로 사냥터 제작상인(`FieldCrafterModal`) 전용, Lv.48 장비 18종은 11~12구역 보스 전용 드랍(`FIELD_48_BOSS_DROPS`), 모든 모달 ScrollContainer 에 터치 드래그 스크롤 적용(21번).
 > v0.13 변경: **9칸 장비(방패·화살통·보주 + 벨트) 풀세트 · TWOM 강화 공식 · 상점/드랍 · 화염저항 · 구역 5레벨 재밸런스** — 9칸 장비(무기·보조·투구·갑옷·장갑·신발·반지·목걸이·벨트), 직업별 보조 라벨(방패/화살통/보주), 요구 레벨 단계(5·10·20·30·40·48), 5등급 색 아키텍처, 상점 normal(Lv.1·5) vs 드랍 uncommon(Lv.10), 대장장이 강화 확률표와 TWOM 스케일링·실패 시 증발, 장신구 화염저항과 법사 PK 화염저항 감소(5·16·17번).
 > v0.14 변경: **직업 전용 6전투부위 · 티어별 캐릭터 장비 외형 · 장신구 제작 · 일러스트 월드맵** — 모든 전투 장비(무기·보조·투구·갑옷·장갑·신발)를 직업 전용(class_req)으로 정리하고, 상점 normal 등급을 Lv.1·5·10·20·30·40·48 7티어(6부위 × 3직업 = 126종)로 확장(같은 티어의 uncommon 드랍 장비보다 항상 약함). 보스 전용 uncommon 드랍 — 왕슬라임 Lv.5, 황금 돼지 Lv.5+Lv.10, 대왕 멧돼지 Lv.10(36종 · 모든 드랍 테이블에서 장신구 제거 · 잡몹은 재료/물약만). 반지·목걸이·벨트는 대장장이 [제작] 탭의 `CRAFT_RECIPES`/`craft_item()`으로 몬스터 재료 + 골드를 소모해 제작 전용. 장착한 무기·보조·투구·갑옷의 req_level에서 외형 티어 0~3을 계산해 `EQUIPMENT VISUAL` 도트 오버레이를 TownActor·CharacterPreview·CharacterPortrait에 직접 그리고, 프레즌스 `char_data.equip_visual`로 온라인 접속자에게도 동기화. FieldMapModal을 일러스트 월드맵(`world_map.png`) + 구역 핀 + 1·2·3 서브존 퀵 칩 UI로 재설계(19번).
 > v0.13 변경: **9칸 장비(방패·화살통·보주 + 벨트) 풀세트 · TWOM 강화 공식 · 상점/드랍 · 화염저항 · 구역 5레벨 재밸런스** — 9칸 장비(무기·보조·투구·갑옷·장갑·신발·반지·목걸이·벨트), 직업별 보조 라벨(방패/화살통/보주), 요구 레벨 단계(5·10·20·30·40·48), 5등급 색 아키텍처, 상점 normal(Lv.1·5) vs 드랍 uncommon(Lv.10), 대장장이 강화 확률표와 TWOM 스케일링·실패 시 증발, 장신구 화염저항과 법사 PK 화염저항 감소(5·16·17번).
@@ -677,3 +678,69 @@
 - 전체 4개 헤드리스 스위트 — **2,800건 · 0 failures** (character_creation 263 · cloud 436 · town 1,054 · hunting 1,047).
 - 미리보기: `/workspace/downloads/KINGrpg_v15_preview.png` (기본 바디 · 헤어 밀착 · 남/여 3직업 × 4티어 풀장착 · 장착/해제 상태 비교).
 
+
+---
+
+## 21. v16 — 보조무기 제작 전용 · Lv.30/40 사냥터 제작상인 · Lv.48 11~12구역 보스 드랍 · 터치 스크롤 (프로토타입 구현)
+
+> 사용자 요청 — *"보조무기방패 화살통 보주도 제작으로 가자 30제 이후 장비 템들은 사냥터에 제작상인 있어서 거기서 만들수있게 해주고 30제는 30사냥터에 40제는 40사냥터에 48제는 보스드랍으로 11-12사냥터에서 뜨게 할게"*
+> *"그리고 메뉴나 마을엔피씨들 선택하고 메뉴 열리면 스크롤이 안된다"*
+
+### 21.1 장비 획득 경로 개편 (요약)
+
+| 요구 레벨 / 부위 | 획득처 | 상점 | 제작 | 보스 드랍 |
+| --- | --- | --- | --- | --- |
+| Lv.1·5·10·20 `weapon`·`helmet`·`armor`·`gloves`·`boots` (normal 60종) | **잡화상인 상점** | ✅ | ❌ | ❌ |
+| Lv.5·10 uncommon 5부위 (30종) | **기존 네임드 보스** (왕슬라임 · 황금 돼지 · 대왕 멧돼지) | ❌ | ❌ | ✅ |
+| 보조 `offhand`(방패·화살통·보주) Lv.1~20 normal 12종 + uncommon 6종 | **마을 대장장이 [제작]** (`crafter_tier="town"`) | ❌ | ✅ | ❌ |
+| 반지·목걸이·벨트 9종 (normal/uncommon) | 마을 대장장이 [제작] (`"town"`) | ❌ | ✅ | ❌ |
+| Lv.30·40 6부위(보조 포함) × 3직업 normal 36종 | **사냥터 제작상인** (`field_30` · `field_40`, 레시피 18 + 18) | ❌ | ✅ (해당 제작상인만) | ❌ |
+| **Lv.48 6부위 × 3직업 normal 18종** | **11~12구역(천공 신전 · 최종 결전장) 보스 전용 드랍** | ❌ | ❌ | ✅ (`FIELD_48_BOSS_DROPS`, 각 12%) |
+
+- `GameSession.item_acquisition(id)` — `"shop"` · `"boss_drop"` · `"craft_town"` · `"field_craft"` · `"boss_drop_region_11_12"`. `item_crafter_tier(id)` — `"town"` · `"field_30"` · `"field_40"`. `item_region_level(id)` — 30제 30 · 40제 40 · 48제 48. `item_acquisition_label(id)` — UI/안내용 한국어 라벨.
+- `STARTER_GEAR` 에는 보조가 없다 — 새 캐릭터는 보조 없이 시작하고, Lv.1 보조(나무 방패 · 가죽 화살통 · 유리 보주)는 슬라임 젤리 4 + 100 G 로 대장장이 [제작]에서 바로 만든다.
+
+### 21.2 `CRAFT_RECIPES` — 63레시피 (`crafter_tier` · `region_level` 태그)
+
+| 구분 | 수 | `crafter_tier` | `region_level` | 내용 |
+| --- | --- | --- | --- | --- |
+| 마을 장신구 | 9 | `"town"` | 0 | 기존 반지·목걸이·벨트 normal/uncommon |
+| 마을 보조 normal | 12 | `"town"` | 0 | Lv.1·5·10·20 × 3직업. Lv.1 = 슬라임 젤리 4 + 100 G · Lv.5 = 젤리 5 + 뿔 파편 3 + 400 G · Lv.10 = 뿔 파편 4 + 분홍 가죽 4 + 900 G · Lv.20 = 점박이 털가죽 3 + 멧돼지 어금니 3 + 분홍 가죽 5 + 2,200 G |
+| 마을 보조 uncommon | 6 | `"town"` | 0 | `warrior_offhand_u5` · `ranger_offhand_u5` · `mage_offhand_u5` = 왕슬라임 핵 1 + 심연 젤리 2 + 슬라임 젤리 6 + 1,200 G / `iron_kite_shield` · `feather_quiver` · `mana_crystal_orb` = 황금 돼지 송곳니 1 + 흙갑옷 조각 2 + 멧돼지 어금니 3 + 2,600 G |
+| 사냥터 30제 | 18 | `"field_30"` | 30 | Lv.30 6부위 × 3직업. 대왕의 엄니 1 + 대왕 멧돼지 철갑 3 + 멧돼지 어금니 5 + 아이템 가격(5,600~10,000 G) |
+| 사냥터 40제 | 18 | `"field_40"` | 40 | Lv.40 6부위 × 3직업. 대왕의 엄니 2 + 대왕 멧돼지 철갑 5 + 심연 젤리 5 + 아이템 가격(11,000~20,000 G) |
+
+- 레시피 ID 규칙: 마을 장신구 = 결과 ID 그대로(`copper_ring` …) · 마을 보조 = `craft_<result_id>`(예 `craft_oak_shield`) · 사냥터 = `craft_<30|40>_<result_id>`(예 `craft_30_warrior_shield_30`, `craft_40_warrior_sword_40`). Lv.48 은 레시피 자체가 없다.
+- 헬퍼: `craft_recipes_for_tier(tier, class_id)` (공용 장신구 + 해당 직업 전용 레시피) · `recipe_crafter_tier(id)` · `craft_block_reason(id, via_tier="town")` · `can_craft(id, via_tier)` · `craft_item(id, via_tier)` — 레시피의 `crafter_tier` 와 호출한 제작 장소가 다르면 `이 제작법은 Lv.30 사냥터 제작상인에게서만 만들 수 있습니다.` / `이 제작법은 마을 대장장이 [제작]에서만 만들 수 있습니다.` 로 거부한다.
+- 대장장이 [제작] 탭은 `craft_recipes_for_tier("town", 내 직업)` 만 보여 준다(장신구 9 + 내 직업 보조 6). `_build_smith_craft_list` · `_on_craft_recipe_pressed` 는 `via_tier="town"` 을 명시한다.
+
+### 21.3 사냥터 제작상인 (`HuntingGround.gd`)
+
+- `ZONE_REGION_LEVEL` — 구역별 지역 레벨(현재 오픈 1~9 = 1·5·10, 미래 10~27 = 30·35·40·45·48·50 매핑). `crafter_tier_for_level(level)` — `<30=""` · `30~39="field_30"` · `40+="field_40"`. `GameSession.field_crafter_tier_for_region_level(level)` · `field_region_crafter_tier(region_id)` 도 동일 규칙.
+- `_ready` 에서 `_crafter_tier = _resolve_crafter_tier()`(테스트/미리보기용 `GameSession.hunting_zone_level_override >= 0` 우선) → `_spawn_field_crafter()` 가 `Npc_field_crafter`(`TownActor.configure_as_npc("field_crafter", "30제 제작상인" | "40제 제작상인")`, `[제작상인]` 태그, 입구 근처 워커블 자리)를 출현시킨다. Lv.1~15 구역에는 출현하지 않는다.
+- 상호작용 — ① 액터 터치(첫 터치 선택 → 재터치 대화) ② 우측 액션 패드 `FieldTalkButton` `[💬 대화하기]`(제작상인이 있는 구역에서만 표시, 사거리 밖이면 자동 접근) ③ `_interact_with_target` 이 `FieldCrafterModal` 을 연다.
+- `FieldCrafterModal` — 헤더(`⚒ 사냥터 제작상인`) · 안내문(`30제 제작상인 — 재료와 골드로 Lv.30 장비 제작 · Lv.48 은 11~12구역 보스 전용 드랍`) · `FieldCrafterScroll` 안에 내 직업의 해당 등급 레시피 6개(`FieldCraftRecipeButton_<recipe_id>`, 재료 ✓/✗ · 보유/필요 · 골드 · `craftable` 메타) · 상태 라벨(`FieldCrafterStatus`) · 닫기. 레시피 버튼은 `GameSession.craft_item(recipe_id, tier)` 로 제작하고 재료·골드를 소모한다. 다른 등급·마을 레시피는 표시하지 않고 `GameSession` 도 거부한다.
+- 월드맵 미리보기 — `FIELD_REGIONS` 각 구역에 `region_level` · `crafter_tier` · (11~12구역) `boss_drop_tier="field_48"` · `boss_name` · `boss_drops` 를 추가. `GameSession.field_region_loot_summary(region_id)` 가 `Lv.30 제작상인 — 30제 장비 제작` · `Lv.40 제작상인 — 40제 장비 제작` · `Lv.48 보스 전용 드랍 — 천공의 수호자` 같은 한 줄을 만들고, `FieldMapModal` 의 구역 핀 `tooltip_text` 와 잠금 구역 클릭 시 상태 라벨이 이를 보여 준다. `open_field_map()` 상태 줄에도 `Lv.30·40 제작상인 · Lv.48 11~12구역 보스 드랍` 안내를 넣었다.
+
+### 21.4 Lv.48 장비 = 11~12구역 보스 전용 드랍
+
+- `GameSession.FIELD_48_BOSS_DROPS` — Lv.48 무기·보조·투구·갑옷·장갑·신발 × 3직업 18종, 각 12%.
+- `FIELD_REGIONS` 11번 `천공 신전`(Lv.48~50 · 천공의 수호자) · 12번 `최종 결전장`(최종 구역 · 최종 결전의 군주)의 `boss_drops` 에 같은 테이블을 연결. `GameSession.field_region_boss_drops(id)` · `field_48_drop_ids()` · `HuntingGround.region_boss_drop_table(region_number)`(11/12만 반환) · `roll_region_boss_loot(region_number, rng)`.
+- Lv.48 장비는 `SHOP_ITEM_IDS` 에 없고 `CRAFT_RECIPES` 에도 없다. 기존 `SPECIES`(왕슬라임·황금 돼지·대왕 멧돼지) 드랍 테이블은 보조 6종을 제거한 Lv.5·10 uncommon 30종(5부위 × 3직업 × 2티어)만 남는다.
+
+### 21.5 Android 터치 스크롤 수정 (`Town.gd` 공용 · `HuntingGround.gd` 상속)
+
+- **원인**: 모달 `ScrollContainer` 안의 자식 버튼·컨테이너가 `MOUSE_FILTER_STOP` 이어서 `InputEventScreenTouch`/`InputEventScreenDrag` 를 삼켰고, `ScrollContainer` 자체의 터치 드래그(`gui_input`)까지 전달되지 않았다.
+- **수정**:
+  1. `_setup_touch_scroll(scroll)` — `follow_focus = false` · `horizontal_scroll_mode = SCROLL_MODE_DISABLED` · `vertical_scroll_mode = SCROLL_MODE_AUTO` · ScrollContainer `MOUSE_FILTER_PASS` · 내부의 비상호작용 컨테이너 `MOUSE_FILTER_PASS`(라벨·아이콘 IGNORE 유지, 버튼은 기존 클릭 동작 유지) · `touch_scroll_ready` 메타.
+  2. `_input(event)` — 모달이 열려 있을 때 화면 좌표 아래의 가장 안쪽 `ScrollContainer` 를 찾아 `InputEventScreenTouch`(index) → `InputEventScreenDrag` 를 직접 추적한다. 세로 이동이 `TOUCH_SCROLL_DRAG_THRESHOLD = 8px` 를 넘으면 드래그 시작, `scroll_vertical` 을 `relative.y` 만큼 부드럽게 이동(0~max 클램프). 드래그 중에는 그 스크롤 안 버튼을 잠시 `disabled` 로 막아 오클릭(오제작 · 오구매 · 오아이템 토글)을 방지하고, 손을 떼면 원복한다. 드래그 뒤 손가락 해제·에뮬레이션 마우스 이벤트(`DEVICE_ID_EMULATION`)는 `set_input_as_handled()` 로 소비해 버튼 클릭을 막는다.
+  3. `_show_overlay()` · 목록 갱신(`_refresh_bag_modal` · `_build_smith_dialog` · `_build_smith_craft_list` · `_refresh_trade_picker` · `_refresh_field_crafter_list`) 직후 `_apply_touch_scrolls()` 로 동적 버튼에도 설정을 재적용한다.
+- **적용 범위**: `BagScroll` · `StatsScroll` · `TownCodexScroll` · `GuideScroll`(마을/사냥터) · `NpcDialogScroll`(잡화상인 · 대장장이 강화/제작 · 거래소) · `TradePickerScroll` · `FieldCrafterScroll` · `CodexScroll`(사냥터 몬스터 도감). 스탯 탭 · 마을 도감 탭 · 거래소 미리보기 목록은 ScrollContainer 로 감쌌다.
+- `project.godot` 은 기본값 `emulate_mouse_from_touch=true` 를 그대로 둔다(터치가 에뮬레이션 마우스로 버튼 클릭을 처리하고, 드래그는 위 `_input` 처리가 가로챈다).
+
+### 21.6 검증
+
+- `tests/test_cloud_save.gd` (v16 추가 40건) — 모든 장비의 획득 경로 일관성 · 상점 60종(5부위 × 3직업 × Lv.1~20, 보조·장신구·Lv.30+ 없음) · `CRAFT_RECIPES` 63 = 27 town + 18 field_30 + 18 field_40 및 태그 검증 · 보조 27종(18 normal Lv.1~20 + 6 uncommon + Lv.30/40/48) 커버리지 · Lv.1 보조 제작(슬라임 젤리 4 + 100 G) 후 착용 · field_30/field_40 제작 · 등급 불일치 거부 · Lv.48 18종 = `FIELD_48_BOSS_DROPS` = 11·12구역 `boss_drops`(다른 구역 0) · `field_region_loot_summary` 미리보기 · `field_crafter_tier_for_region_level` 경계(29/30/39/40/50).
+- `tests/test_town_scene.gd` (v16 추가 46건) — 상점 Lv.1·5·10·20 섹션만 · `ShopBuyButton_warrior_sword_30/40/48` 없음 · 보조/장신구 미판매 · 대장장이 [제작] 내 직업 보조 레시피 표시·타 직업/사냥터 레시피 숨김 · UI 로 나무 방패 제작→착용 · **터치 드래그 스크롤**(대장장이 제작 · 잡화상인 · 거래소 · 메뉴 가방/스탯/도감/안내·설정 · 거래 고르기 `TradePickerScroll`)에서 `scroll_vertical` 증가, 자식 컨테이너 `MOUSE_FILTER_PASS`, 드래그 중 오제작·오구매·오선택 없음.
+- `tests/test_hunting_ground.gd` (v16 추가 55건) — 일반 구역 제작상인 없음 · Lv.30 구역 `field_30` 제작상인 출현(제목·`[제작상인]` 태그·`FieldTalkButton` 표시) · 대화로 `FieldCrafterModal`(Lv.30 전사 6레시피 · 타 등급/마을 레시피 없음 · 골드 부족 잠금/안내 · 제작→`warrior_shield_30` · 재료/9,000 G 소모) · `FieldCrafterScroll` 터치 스크롤/오제작 방지 · 사냥터 도감·안내 스크롤 · Lv.40 구역 `field_40` 제작상인(6레시피 · `warrior_sword_40` 제작 · 20,000 G · Lv.30 레시피 거부) · 11·12구역 보스 드랍 테이블 18종 = Lv.48 전부 · 다른 구역 0 · `roll_region_boss_loot` 실제 굴림 · 기존 `SPECIES` Lv.30+ 드랍 0 · `FieldMapModal` 핀 툴팁/잠금 클릭 미리보기.
+- 전체 4개 헤드리스 스위트 — **2,941건 · 0 failures** (character_creation 263 · cloud 476 · town 1,100 · hunting 1,102).

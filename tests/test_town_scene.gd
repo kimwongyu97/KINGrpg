@@ -105,6 +105,37 @@ func _touch_drag(index: int, pos: Vector2, relative: Vector2) -> void:
 	Input.parse_input_event(ev)
 
 
+## 모달 ScrollContainer 를 손가락으로 위로 끌어 스크롤한다(Android 터치 드래그 재현).
+func _drag_scroll_up(scroll: ScrollContainer, fingers: int = 8, step: float = 24.0) -> void:
+	var rect: Rect2 = scroll.get_global_rect()
+	var pos: Vector2 = rect.position + Vector2(rect.size.x * 0.5, rect.size.y * 0.72)
+	_touch_down(0, pos)
+	await _wait(2)
+	for i in range(1, fingers + 1):
+		var next_pos: Vector2 = pos + Vector2(0.0, -step * float(i))
+		_touch_drag(0, next_pos, Vector2(0.0, -step))
+		await _wait(1)
+	_touch_up(0, pos + Vector2(0.0, -step * float(fingers)))
+	await _wait(3)
+
+
+## ScrollContainer 내부의 비상호작용 컨테이너들이 MOUSE_FILTER_PASS 로 설정됐는지 검사한다(버튼은 STOP 유지 가능).
+func _scroll_containers_pass(scroll: ScrollContainer) -> bool:
+	var ok: bool = true
+	var stack: Array = [scroll]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for child in n.get_children():
+			if child is Control:
+				var c: Control = child
+				if c is BaseButton:
+					continue
+				if not (c is Label) and not (c is TextureRect) and c.mouse_filter == Control.MOUSE_FILTER_STOP:
+					ok = false
+			stack.append(child)
+	return ok
+
+
 func _hit_label(control: Control) -> String:
 	var hit: Control = _hit_test(control.get_tree().root, control.get_global_rect().get_center())
 	if hit == null:
@@ -1701,7 +1732,16 @@ func _run() -> void:
 		shop_tiers_seen[gs.item_req_level(str(shop_id))] = true
 		if gs.item_grade(str(shop_id)) != "normal" or not [1, 5, 10, 20, 30, 40, 48].has(gs.item_req_level(str(shop_id))):
 			shop_bad_tier.append(str(shop_id))
-	check(shop_bad_tier.is_empty() and shop_gear_count == 126 and shop_tiers_seen.size() == 7, "v14: Every equipment sold in the Town Shop is normal grade across req_level tiers 1·5·10·20·30·40·48 — 126 class-exclusive pieces (count %d · tiers %d · bad %s)" % [shop_gear_count, shop_tiers_seen.size(), str(shop_bad_tier)])
+	check(shop_bad_tier.is_empty() and shop_gear_count == 60 and shop_tiers_seen.size() == 4 and shop_tiers_seen.has(1) and shop_tiers_seen.has(5) and shop_tiers_seen.has(10) and shop_tiers_seen.has(20), "v16: Town Shop sells 60 normal pieces = 5 slots × 3 classes × Lv.1·5·10·20 (count %d · tiers %d · bad %s)" % [shop_gear_count, shop_tiers_seen.size(), str(shop_bad_tier)])
+	var shop_offhand_or_high: Array = []
+	for shop_id2 in gs.SHOP_ITEM_IDS:
+		if gs.is_stackable(str(shop_id2)):
+			continue
+		var s_info2: Dictionary = gs.item_info(str(shop_id2))
+		if str(s_info2.get("slot", "")) == "offhand" or gs.item_req_level(str(shop_id2)) >= 30:
+			shop_offhand_or_high.append(str(shop_id2))
+	check(shop_offhand_or_high.is_empty(), "v16: No offhand and no Lv.30/40/48 gear is sold in the Town Shop — bad: %s" % str(shop_offhand_or_high))
+	check(not gs.SHOP_ITEM_IDS.has("oak_shield") and not gs.SHOP_ITEM_IDS.has("leather_quiver") and not gs.SHOP_ITEM_IDS.has("apprentice_orb") and not gs.SHOP_ITEM_IDS.has("warrior_shield_20") and not gs.SHOP_ITEM_IDS.has("warrior_sword_30") and not gs.SHOP_ITEM_IDS.has("warrior_sword_40") and not gs.SHOP_ITEM_IDS.has("warrior_sword_48"), "v16: Offhand (방패·화살통·보주) and Lv.30·40·48 gear are removed from SHOP_ITEM_IDS")
 	check(not gs.SHOP_ITEM_IDS.has("copper_ring") and not gs.SHOP_ITEM_IDS.has("silver_ring") and not gs.SHOP_ITEM_IDS.has("ruby_ring") and not gs.SHOP_ITEM_IDS.has("wood_necklace") and not gs.SHOP_ITEM_IDS.has("bronze_necklace") and not gs.SHOP_ITEM_IDS.has("silver_pendant") and not gs.SHOP_ITEM_IDS.has("leather_belt") and not gs.SHOP_ITEM_IDS.has("sturdy_belt") and not gs.SHOP_ITEM_IDS.has("battle_belt"), "v14: Accessories (ring · necklace · belt) are crafting-only — not in SHOP_ITEM_IDS")
 	# 가방 아이템 팔기 (구매가의 50%) — 체력 물약 1개 판매 → +40 G
 	var sell_potion_btn: Button = _find(town, "ShopSellButton_%d" % hp_uid)
@@ -1826,17 +1866,20 @@ func _run() -> void:
 			v14_missing_class.append(str(iid))
 	check(v14_missing_class.is_empty(), "v14: Every combat gear item (weapon/offhand/helmet/armor/gloves/boots) has a class requirement — bad: %s" % str(v14_missing_class))
 
-	# (2) 상점: 직업 필터 · normal 7티어 섹션 · 장신구 미판매
+	# (2) 상점: 직업 필터 · normal Lv.1·5·10·20 섹션 · 보조/장신구/Lv.30+ 미판매
 	await _tap_actor(town, npc_shop)
 	await _wait(1)
 	var v14_missing_sections: Array = []
-	for req_tier in [1, 5, 10, 20, 30, 40, 48]:
+	for req_tier in [1, 5, 10, 20]:
 		if _find(town, "ShopSection_%d" % int(req_tier)) == null:
 			v14_missing_sections.append(req_tier)
-	check(v14_missing_sections.is_empty(), "v14: Shop lists normal tiers Lv.1·5·10·20·30·40·48 sections for the warrior (missing %s)" % str(v14_missing_sections))
-	var buy_sword_30: Button = _find(town, "ShopBuyButton_warrior_sword_30") as Button
-	check(buy_sword_30 != null and buy_sword_30.text.contains("왕국 기사의 대검") and buy_sword_30.text.contains("요구 레벨 Lv.30"), "v14: Shop lists Lv.30 normal warrior gear (ShopBuyButton_warrior_sword_30 · %s)" % (buy_sword_30.text if buy_sword_30 != null else "<null>"))
-	check(_find(town, "ShopBuyButton_ranger_bow_30") == null and _find(town, "ShopBuyButton_mage_staff_1") == null, "v14: Shop only shows the player's own class (warrior) gear — other class gear hidden")
+	check(v14_missing_sections.is_empty(), "v16: Shop lists normal tiers Lv.1·5·10·20 sections for the warrior (missing %s)" % str(v14_missing_sections))
+	check(_find(town, "ShopSection_30") == null and _find(town, "ShopSection_40") == null and _find(town, "ShopSection_48") == null, "v16: Shop has no Lv.30/40/48 sections (field crafter / boss drop only)")
+	var buy_sword_20: Button = _find(town, "ShopBuyButton_warrior_sword_20") as Button
+	check(buy_sword_20 != null and buy_sword_20.text.contains("중갑 기사의 검") and buy_sword_20.text.contains("요구 레벨 Lv.20"), "v16: Shop lists the Lv.20 normal warrior weapon (ShopBuyButton_warrior_sword_20 · %s)" % (buy_sword_20.text if buy_sword_20 != null else "<null>"))
+	check(_find(town, "ShopBuyButton_warrior_sword_30") == null and _find(town, "ShopBuyButton_warrior_sword_40") == null and _find(town, "ShopBuyButton_warrior_sword_48") == null, "v16: Shop does not sell Lv.30/40/48 gear (ShopBuyButton_warrior_sword_30/40/48 absent)")
+	check(_find(town, "ShopBuyButton_oak_shield") == null and _find(town, "ShopBuyButton_warrior_shield_10") == null and _find(town, "ShopBuyButton_warrior_shield_20") == null, "v16: Offhand (방패) is not sold in the Town Shop — crafting only")
+	check(_find(town, "ShopBuyButton_ranger_bow_20") == null and _find(town, "ShopBuyButton_mage_staff_1") == null, "v14: Shop only shows the player's own class (warrior) gear — other class gear hidden")
 	check(_find(town, "ShopBuyButton_copper_ring") == null and _find(town, "ShopBuyButton_bronze_necklace") == null and _find(town, "ShopBuyButton_leather_belt") == null, "v14: Accessories are not sold in the Town Shop (crafting only)")
 	check(int(gs.item_bonus("warrior_sword_10").get("atk", 0)) < int(gs.item_bonus("knight_longsword").get("atk", 0)) and int(gs.item_bonus("warrior_helm_10").get("def", 0)) < int(gs.item_bonus("iron_helmet").get("def", 0)), "v14: normal Lv.10 shop gear is strictly weaker than uncommon Lv.10 boss-drop gear")
 	await _tap_control(npc_close)
@@ -1855,7 +1898,12 @@ func _run() -> void:
 	check(craft_btn != null and bool(craft_btn.get_meta("craftable", false)), "v14: copper_ring recipe is marked craftable when materials + gold suffice")
 	for acc_id_recipe in ["copper_ring", "silver_ring", "ruby_ring", "wood_necklace", "bronze_necklace", "silver_pendant", "leather_belt", "sturdy_belt", "battle_belt"]:
 		check(_find(town, "CraftRecipeButton_" + str(acc_id_recipe)) != null, "v14: Craft tab lists recipe %s" % str(acc_id_recipe))
-	check(gs.CRAFT_RECIPES.size() == 9 and gs.craft_recipe("ruby_ring").get("grade", "") == "uncommon" and gs.craft_recipe("copper_ring").get("grade", "") == "normal", "v14: CRAFT_RECIPES exposes normal + uncommon ring/necklace/belt recipes (9)")
+	check(gs.CRAFT_RECIPES.size() == 63 and gs.craft_recipe("ruby_ring").get("grade", "") == "uncommon" and gs.craft_recipe("copper_ring").get("grade", "") == "normal", "v16: CRAFT_RECIPES has 63 recipes = 27 town (9 accessories + 18 offhand) + 18 field_30 + 18 field_40 (got %d)" % gs.CRAFT_RECIPES.size())
+	for off_recipe_id in ["craft_oak_shield", "craft_sturdy_shield", "craft_warrior_shield_10", "craft_warrior_shield_20", "craft_warrior_offhand_u5", "craft_iron_kite_shield"]:
+		var off_btn_craft: Button = _find(town, "CraftRecipeButton_" + str(off_recipe_id)) as Button
+		check(off_btn_craft != null, "v16: Blacksmith [제작] lists warrior offhand recipe %s" % str(off_recipe_id))
+	check(_find(town, "CraftRecipeButton_craft_leather_quiver") == null and _find(town, "CraftRecipeButton_craft_apprentice_orb") == null, "v16: Blacksmith [제작] hides other-class offhand recipes for the warrior")
+	check(_find(town, "CraftRecipeButton_craft_30_warrior_sword_30") == null and _find(town, "CraftRecipeButton_craft_40_warrior_sword_40") == null, "v16: Lv.30/40 field recipes are not craftable at the Town Blacksmith")
 	await _tap_control(craft_btn)
 	await _wait(2)
 	var crafted_ring_uid: int = -1
@@ -1873,6 +1921,98 @@ func _run() -> void:
 	check(npc_status.text.contains("재료가 부족"), "v14: Crafting without materials shows a 재료가 부족 notice (%s)" % npc_status.text)
 	check(gs.active_inventory().size() == bag_size_before_fail, "v14: A failed craft adds nothing to the bag")
 	await _tap_control(npc_close)
+
+	# (3-b) v16 보조무기 제작 (대장장이 [제작]) + Android 터치 스크롤 (모든 모달 ScrollContainer)
+	check(gs.grant_item("slime_gel", 6), "v16: grant slime_gel for the Lv.1 offhand recipe")
+	await _tap_actor(town, npc_smith)
+	check(npc_dialog.visible and town.smith_active_tab() == "enhance", "v16: Blacksmith reopens on the enhance tab")
+	await _tap_control(_find(town, "SmithTabButton_craft"))
+	var smith_scroll_ui_0: ScrollContainer = _find(town, "NpcDialogScroll") as ScrollContainer
+	check(smith_scroll_ui_0 != null and bool(smith_scroll_ui_0.get_meta("touch_scroll_ready", false)), "v16 scroll: NpcDialogScroll is set up for touch scroll")
+	check(smith_scroll_ui_0 != null and smith_scroll_ui_0.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED and smith_scroll_ui_0.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_AUTO and not smith_scroll_ui_0.follow_focus, "v16 scroll: NpcDialogScroll has horizontal DISABLED · vertical AUTO · follow_focus off")
+	check(smith_scroll_ui_0 != null and smith_scroll_ui_0.mouse_filter == Control.MOUSE_FILTER_PASS and _scroll_containers_pass(smith_scroll_ui_0), "v16 scroll: NpcDialogScroll and its child containers use MOUSE_FILTER_PASS")
+	check(_find(town, "NpcDialogList") != null and (_find(town, "NpcDialogList") as Control).mouse_filter == Control.MOUSE_FILTER_PASS, "v16 scroll: NpcDialogList container is MOUSE_FILTER_PASS")
+	# 보조 레시피는 장신구 9개 아래에 있다 — 터치 드래그로 스크롤해서 보이는지 확인
+	var smith_gold_before_drag: int = int(gs.active_character().get("gold", 0))
+	var smith_slime_before_drag: int = gs.inventory_item_count("slime_gel")
+	var smith_scroll_start: int = smith_scroll_ui_0.scroll_vertical
+	await _drag_scroll_up(smith_scroll_ui_0, 16, 24.0)
+	check(smith_scroll_ui_0.scroll_vertical > smith_scroll_start, "v16 scroll: Dragging up on the Smith [제작] list scrolls it (scroll_vertical %d → %d)" % [smith_scroll_start, smith_scroll_ui_0.scroll_vertical])
+	check(int(gs.active_character().get("gold", 0)) == smith_gold_before_drag and gs.inventory_item_count("slime_gel") == smith_slime_before_drag, "v16 scroll: Drag-scrolling does NOT trigger an accidental craft on the recipe button row")
+	var off_craft_btn: Button = _find(town, "CraftRecipeButton_craft_oak_shield") as Button
+	check(off_craft_btn != null and off_craft_btn.text.contains("나무 방패") and off_craft_btn.text.contains("슬라임 젤리") and bool(off_craft_btn.get_meta("craftable", false)), "v16: Craft tab offers the craftable Lv.1 나무 방패 offhand recipe (%s)" % (off_craft_btn.text if off_craft_btn != null else "<null>"))
+	check(off_craft_btn != null and smith_scroll_ui_0.get_global_rect().intersects(off_craft_btn.get_global_rect()), "v16 scroll: After dragging, the 나무 방패 offhand recipe row is inside the visible scroll window")
+	var off_gold_before: int = int(gs.active_character().get("gold", 0))
+	var off_slime_before: int = gs.inventory_item_count("slime_gel")
+	var oak_before: int = gs.inventory_item_count("oak_shield")
+	await _tap_control(off_craft_btn)
+	await _wait(2)
+	check(gs.inventory_item_count("oak_shield") == oak_before + 1 and gs.inventory_item_count("slime_gel") == off_slime_before - 4, "v16: Crafting craft_oak_shield adds 나무 방패 to the bag and consumes 4 slime_gel")
+	check(int(gs.active_character().get("gold", 0)) == off_gold_before - 100, "v16: Crafting craft_oak_shield deducts 100 G")
+	check(npc_status.text.contains("제작 완성") and npc_status.text.contains("나무 방패"), "v16: Blacksmith status confirms 나무 방패 제작 완성 (%s)" % npc_status.text)
+	var oak_uid_ui: int = -1
+	for item_o in gs.active_inventory():
+		if str(item_o.get("id", "")) == "oak_shield":
+			oak_uid_ui = int(item_o.get("uid", -1))
+	check(oak_uid_ui > 0 and gs.equip_item(oak_uid_ui) and str(gs.active_equipment().get("offhand", {}).get("id", "")) == "oak_shield", "v16: Crafted 나무 방패 equips into the warrior 방패 slot")
+	# 거래 고르기 목록이 스크롤될 만큼 가방에 아이템이 있도록 몇 개 더 넣어 둔다
+	check(gs.grant_item("leather_shoes", 1) and gs.grant_item("wood_necklace", 1) and gs.grant_item("leather_belt", 1), "v16: grant 3 extra bag items so the Trade picker overflows and scrolls")
+
+	await _tap_control(npc_close)
+
+	# --- Android 터치 스크롤: 잡화상인 Shop (NpcDialogScroll) ---
+	await _tap_actor(town, npc_shop)
+	await _wait(1)
+	var shop_scroll: ScrollContainer = _find(town, "NpcDialogScroll") as ScrollContainer
+	check(shop_scroll != null and bool(shop_scroll.get_meta("touch_scroll_ready", false)) and _scroll_containers_pass(shop_scroll), "v16 scroll: Shop NpcDialogScroll is touch-scroll ready and children are PASS")
+	var shop_vertical_before: int = shop_scroll.scroll_vertical
+	var shop_gold_before_drag: int = int(gs.active_character().get("gold", 0))
+	await _drag_scroll_up(shop_scroll, 10, 24.0)
+	check(shop_scroll.scroll_vertical > shop_vertical_before, "v16 scroll: Dragging up on the Shop list scrolls it (scroll_vertical %d → %d)" % [shop_vertical_before, shop_scroll.scroll_vertical])
+	check(int(gs.active_character().get("gold", 0)) == shop_gold_before_drag, "v16 scroll: Drag-scrolling on the Shop list does NOT buy an item")
+	await _tap_control(npc_close)
+
+	# --- Android 터치 스크롤: 거래소 Exchange (NpcDialogScroll) ---
+	town._open_npc_dialog("exchange")
+	await _wait(2)
+	var exchange_scroll: ScrollContainer = _find(town, "NpcDialogScroll") as ScrollContainer
+	check(npc_dialog.visible and _find(town, "NpcDialogList").get_child_count() >= 10 and bool(exchange_scroll.get_meta("touch_scroll_ready", false)) and _scroll_containers_pass(exchange_scroll), "v16 scroll: Exchange dialog lists preview items in a touch-scroll-ready NpcDialogScroll")
+	var exchange_vertical_before: int = exchange_scroll.scroll_vertical
+	await _drag_scroll_up(exchange_scroll, 10, 22.0)
+	check(exchange_scroll.scroll_vertical > exchange_vertical_before, "v16 scroll: Dragging up on the Exchange list scrolls it (scroll_vertical %d → %d)" % [exchange_vertical_before, exchange_scroll.scroll_vertical])
+	await _tap_control(npc_close)
+
+	# --- Android 터치 스크롤: MenuModal 탭 (가방 · 스탯 · 도감 · 안내/설정) ---
+	await _tap_control(menu_button)
+	await _wait(1)
+	check(menu_modal.visible, "v16 scroll: Menu modal opens for the scroll test")
+	var bag_scroll_ui: ScrollContainer = _find(town, "BagScroll") as ScrollContainer
+	check(bag_scroll_ui != null and bool(bag_scroll_ui.get_meta("touch_scroll_ready", false)) and _scroll_containers_pass(bag_scroll_ui), "v16 scroll: Menu 가방 BagScroll is touch-scroll ready with PASS child containers")
+	var bag_scroll_before: int = bag_scroll_ui.scroll_vertical
+	await _drag_scroll_up(bag_scroll_ui, 10, 22.0)
+	if bag_scroll_ui.get_v_scroll_bar().max_value > bag_scroll_ui.get_v_scroll_bar().page + 1.0:
+		check(bag_scroll_ui.scroll_vertical > bag_scroll_before, "v16 scroll: Dragging up on the 메뉴 가방 grid scrolls it (scroll_vertical %d → %d)" % [bag_scroll_before, bag_scroll_ui.scroll_vertical])
+	else:
+		check(true, "v16 scroll: Menu 가방 grid fits without overflow (BagScroll ready but nothing to scroll)")
+	# 가방 탭에서 드래그해도 아이템 선택(정보 패널)이 바뀌지 않는다 — 선택 전 상태 확인
+	check(not (town._bag_selected_item() as Dictionary).has("source"), "v16 scroll: Bag drag did not accidentally select a bag item")
+	await _tap_control(_find(town, "MenuTab_stats"))
+	await _wait(1)
+	var stats_scroll: ScrollContainer = _find(town, "StatsScroll") as ScrollContainer
+	check(stats_scroll != null and bool(stats_scroll.get_meta("touch_scroll_ready", false)) and _scroll_containers_pass(stats_scroll), "v16 scroll: Menu 스탯 StatsScroll is touch-scroll ready with PASS child containers")
+	await _tap_control(_find(town, "MenuTab_codex"))
+	await _wait(1)
+	var codex_scroll_ui: ScrollContainer = _find(town, "TownCodexScroll") as ScrollContainer
+	check(codex_scroll_ui != null and bool(codex_scroll_ui.get_meta("touch_scroll_ready", false)) and _scroll_containers_pass(codex_scroll_ui), "v16 scroll: Menu 도감 TownCodexScroll is touch-scroll ready with PASS child containers")
+	await _tap_control(_find(town, "MenuTab_settings"))
+	await _wait(1)
+	var guide_scroll_ui: ScrollContainer = _find(town, "GuideScroll") as ScrollContainer
+	check(guide_scroll_ui != null and bool(guide_scroll_ui.get_meta("touch_scroll_ready", false)) and _scroll_containers_pass(guide_scroll_ui), "v16 scroll: Menu 안내·설정 GuideScroll is touch-scroll ready with PASS child containers")
+	var guide_vertical_before: int = guide_scroll_ui.scroll_vertical
+	await _drag_scroll_up(guide_scroll_ui, 10, 22.0)
+	check(guide_scroll_ui.scroll_vertical > guide_vertical_before, "v16 scroll: Dragging up on the 안내·설정 guide scrolls it (scroll_vertical %d → %d)" % [guide_vertical_before, guide_scroll_ui.scroll_vertical])
+	await _tap_control(menu_close_button)
+	check(not menu_modal.visible, "v16 scroll: Menu closes after the scroll tests")
 
 	# (4) 장비 외형 오버레이 — Lv.5(0) → Lv.10(1) → Lv.20(2) → Lv.30+(3) 티어 상승
 	gs.active_character()["level"] = 48
@@ -2117,6 +2257,8 @@ func _run() -> void:
 		if str(item.get("id", "")) == "iron_glove":
 			glove_uid_2 = int(item.get("uid", -1))
 	check(glove_uid_2 > 0, "무쇠 장갑 still in bag for trade")
+	# v16: 고르기 목록(TradePickerScroll)이 확실히 넘치도록 가방 항목 2개 추가
+	check(gs.grant_item("leather_cap", 1) and gs.grant_item("hunter_bow", 1), "v16: grant 2 extra bag items so the Trade picker scrolls")
 	await _tap_control(offer_button)
 	check(picker_panel.visible, "아이템 올리기 opens the bag item picker")
 	var pick_button: Button = _find(town, "TradePickButton_%d" % glove_uid_2)
@@ -2124,6 +2266,15 @@ func _run() -> void:
 	await _tap_control(pick_button)
 	check((town.trade_state()["my_uids"] as Array).has(glove_uid_2), "Picking 무쇠 장갑 adds it to my offer")
 	check(my_items_label.text.contains("무쇠 장갑"), "My offer label lists 무쇠 장갑 (%s)" % my_items_label.text)
+
+	# v16 Android 터치 스크롤: TradeModal 아이템 고르기 목록 (TradePickerScroll)
+	var trade_picker_scroll: ScrollContainer = _find(town, "TradePickerScroll") as ScrollContainer
+	check(trade_picker_scroll != null and bool(trade_picker_scroll.get_meta("touch_scroll_ready", false)) and _scroll_containers_pass(trade_picker_scroll), "v16 scroll: TradeModal TradePickerScroll is touch-scroll ready with PASS child containers")
+	var trade_vertical_before: int = trade_picker_scroll.scroll_vertical
+	var trade_uids_before_drag: Array = (town.trade_state()["my_uids"] as Array).duplicate()
+	await _drag_scroll_up(trade_picker_scroll, 10, 22.0)
+	check(trade_picker_scroll.scroll_vertical > trade_vertical_before, "v16 scroll: Dragging up on the Trade item picker scrolls it (scroll_vertical %d → %d)" % [trade_vertical_before, trade_picker_scroll.scroll_vertical])
+	check((town.trade_state()["my_uids"] as Array) == trade_uids_before_drag, "v16 scroll: Drag-scrolling the Trade picker does NOT toggle an item offer (%s)" % str(town.trade_state()["my_uids"]))
 
 	# 잠금(Lock) → 양쪽 잠금 · 거래 확정 활성화
 	await _tap_control(lock_button)

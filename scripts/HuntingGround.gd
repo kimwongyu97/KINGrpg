@@ -12,6 +12,19 @@ extends "res://scripts/Town.gd"
 
 const TOWN_SCENE := "res://scenes/Town.tscn"
 const ZONE_COUNT := 9
+## 구역별 지역 레벨 — 사냥터 제작상인(제작상인) 등급 판정용.
+## 1~9 = 현재 오픈 3구역(슬라임 Lv.1 · 돼지 Lv.5 · 멧돼지 Lv.10).
+## 10~27 = 미래 구역 매핑(설원 Lv.30 · 황금 성채 Lv.35 · 용의 둥지 Lv.40 · 심연 균열 Lv.45 · 천공 신전 Lv.48 · 최종 결전장 Lv.50).
+const ZONE_REGION_LEVEL := {
+	1: 1, 2: 1, 3: 1, 4: 5, 5: 5, 6: 5, 7: 10, 8: 10, 9: 10,
+	10: 30, 11: 30, 12: 30, 13: 35, 14: 35, 15: 35, 16: 40, 17: 40, 18: 40,
+	19: 45, 20: 45, 21: 45, 22: 48, 23: 48, 24: 48, 25: 50, 26: 50, 27: 50,
+}
+## Lv.48 보스 전용 드랍 구역 번호 — 11(천공 신전) · 12(최종 결전장).
+const FIELD_48_REGION_NUMBERS := [11, 12]
+## 사냥터 제작상인 표기 — 등급별 제목·안내.
+const FIELD_CRAFTER_TITLES := {"field_30": "30제 제작상인", "field_40": "40제 제작상인"}
+const FIELD_CRAFTER_LEVEL_LABELS := {"field_30": "Lv.30", "field_40": "Lv.40"}
 ## 533 논리 좌표(맵 에셋과 같은 격자) → 3200 월드 좌표 (2× 확장 맵).
 const HUNT_SCALE := 3200.0 / 533.0
 
@@ -91,7 +104,7 @@ const SPECIES := {
 		"name": "왕슬라임", "sprite": "monster_slime_king", "tier": "네임드",
 		"level": 5, "max_hp": 440, "atk": 29, "def": 6, "exp": 270, "gold": 110,
 		"speed": 36.0, "scale": 1.55, "attack_interval": 1.9, "named": true,
-		"drops": [{"id": "slime_crown", "chance": 1.00, "count": 1}, {"id": "dark_gel", "chance": 1.00, "count": 2}, {"id": "potion_hp", "chance": 0.60, "count": 1}, {"id": "warrior_weapon_u5", "chance": 0.10, "count": 1}, {"id": "ranger_weapon_u5", "chance": 0.10, "count": 1}, {"id": "mage_weapon_u5", "chance": 0.10, "count": 1}, {"id": "warrior_offhand_u5", "chance": 0.10, "count": 1}, {"id": "ranger_offhand_u5", "chance": 0.10, "count": 1}, {"id": "mage_offhand_u5", "chance": 0.10, "count": 1}, {"id": "warrior_helmet_u5", "chance": 0.10, "count": 1}, {"id": "ranger_helmet_u5", "chance": 0.10, "count": 1}, {"id": "mage_helmet_u5", "chance": 0.10, "count": 1}, {"id": "warrior_armor_u5", "chance": 0.10, "count": 1}, {"id": "ranger_armor_u5", "chance": 0.10, "count": 1}, {"id": "mage_armor_u5", "chance": 0.10, "count": 1}, {"id": "warrior_gloves_u5", "chance": 0.10, "count": 1}, {"id": "ranger_gloves_u5", "chance": 0.10, "count": 1}, {"id": "mage_gloves_u5", "chance": 0.10, "count": 1}, {"id": "warrior_boots_u5", "chance": 0.10, "count": 1}, {"id": "ranger_boots_u5", "chance": 0.10, "count": 1}, {"id": "mage_boots_u5", "chance": 0.10, "count": 1}],
+		"drops": [{"id": "slime_crown", "chance": 1.00, "count": 1}, {"id": "dark_gel", "chance": 1.00, "count": 2}, {"id": "potion_hp", "chance": 0.60, "count": 1}, {"id": "warrior_weapon_u5", "chance": 0.10, "count": 1}, {"id": "ranger_weapon_u5", "chance": 0.10, "count": 1}, {"id": "mage_weapon_u5", "chance": 0.10, "count": 1}, {"id": "warrior_helmet_u5", "chance": 0.10, "count": 1}, {"id": "ranger_helmet_u5", "chance": 0.10, "count": 1}, {"id": "mage_helmet_u5", "chance": 0.10, "count": 1}, {"id": "warrior_armor_u5", "chance": 0.10, "count": 1}, {"id": "ranger_armor_u5", "chance": 0.10, "count": 1}, {"id": "mage_armor_u5", "chance": 0.10, "count": 1}, {"id": "warrior_gloves_u5", "chance": 0.10, "count": 1}, {"id": "ranger_gloves_u5", "chance": 0.10, "count": 1}, {"id": "mage_gloves_u5", "chance": 0.10, "count": 1}, {"id": "warrior_boots_u5", "chance": 0.10, "count": 1}, {"id": "ranger_boots_u5", "chance": 0.10, "count": 1}, {"id": "mage_boots_u5", "chance": 0.10, "count": 1}],
 		"desc": "황금 왕관을 쓴 네임드 슬라임. 서식지 3 안쪽 호숫가를 지킨다.",
 	},
 	# --- 돼지 서식지 (Lv.5~10) — 기본 → 진화 1 → 진화 2 → 네임드 ---
@@ -120,7 +133,7 @@ const SPECIES := {
 		"name": "황금 돼지", "sprite": "monster_pig_king", "tier": "네임드",
 		"level": 10, "max_hp": 620, "atk": 60, "def": 14, "exp": 430, "gold": 255,
 		"speed": 38.0, "scale": 1.55, "attack_interval": 1.9, "named": true,
-		"drops": [{"id": "golden_piggy", "chance": 1.00, "count": 1}, {"id": "pig_mud_plate", "chance": 1.00, "count": 2}, {"id": "potion_hp", "chance": 0.60, "count": 1}, {"id": "warrior_weapon_u5", "chance": 0.07, "count": 1}, {"id": "ranger_weapon_u5", "chance": 0.07, "count": 1}, {"id": "mage_weapon_u5", "chance": 0.07, "count": 1}, {"id": "warrior_offhand_u5", "chance": 0.07, "count": 1}, {"id": "ranger_offhand_u5", "chance": 0.07, "count": 1}, {"id": "mage_offhand_u5", "chance": 0.07, "count": 1}, {"id": "warrior_helmet_u5", "chance": 0.07, "count": 1}, {"id": "ranger_helmet_u5", "chance": 0.07, "count": 1}, {"id": "mage_helmet_u5", "chance": 0.07, "count": 1}, {"id": "warrior_armor_u5", "chance": 0.07, "count": 1}, {"id": "ranger_armor_u5", "chance": 0.07, "count": 1}, {"id": "mage_armor_u5", "chance": 0.07, "count": 1}, {"id": "warrior_gloves_u5", "chance": 0.07, "count": 1}, {"id": "ranger_gloves_u5", "chance": 0.07, "count": 1}, {"id": "mage_gloves_u5", "chance": 0.07, "count": 1}, {"id": "warrior_boots_u5", "chance": 0.07, "count": 1}, {"id": "ranger_boots_u5", "chance": 0.07, "count": 1}, {"id": "mage_boots_u5", "chance": 0.07, "count": 1}, {"id": "knight_longsword", "chance": 0.10, "count": 1}, {"id": "wind_composite_bow", "chance": 0.10, "count": 1}, {"id": "rune_staff", "chance": 0.10, "count": 1}, {"id": "iron_kite_shield", "chance": 0.10, "count": 1}, {"id": "feather_quiver", "chance": 0.10, "count": 1}, {"id": "mana_crystal_orb", "chance": 0.10, "count": 1}, {"id": "iron_helmet", "chance": 0.10, "count": 1}, {"id": "chain_armor", "chance": 0.10, "count": 1}, {"id": "steel_gauntlets", "chance": 0.10, "count": 1}, {"id": "light_battle_boots", "chance": 0.10, "count": 1}, {"id": "ranger_helmet_u10", "chance": 0.10, "count": 1}, {"id": "ranger_armor_u10", "chance": 0.10, "count": 1}, {"id": "ranger_gloves_u10", "chance": 0.10, "count": 1}, {"id": "ranger_boots_u10", "chance": 0.10, "count": 1}, {"id": "mage_helmet_u10", "chance": 0.10, "count": 1}, {"id": "mage_armor_u10", "chance": 0.10, "count": 1}, {"id": "mage_gloves_u10", "chance": 0.10, "count": 1}, {"id": "mage_boots_u10", "chance": 0.10, "count": 1}],
+		"drops": [{"id": "golden_piggy", "chance": 1.00, "count": 1}, {"id": "pig_mud_plate", "chance": 1.00, "count": 2}, {"id": "potion_hp", "chance": 0.60, "count": 1}, {"id": "warrior_weapon_u5", "chance": 0.07, "count": 1}, {"id": "ranger_weapon_u5", "chance": 0.07, "count": 1}, {"id": "mage_weapon_u5", "chance": 0.07, "count": 1}, {"id": "warrior_helmet_u5", "chance": 0.07, "count": 1}, {"id": "ranger_helmet_u5", "chance": 0.07, "count": 1}, {"id": "mage_helmet_u5", "chance": 0.07, "count": 1}, {"id": "warrior_armor_u5", "chance": 0.07, "count": 1}, {"id": "ranger_armor_u5", "chance": 0.07, "count": 1}, {"id": "mage_armor_u5", "chance": 0.07, "count": 1}, {"id": "warrior_gloves_u5", "chance": 0.07, "count": 1}, {"id": "ranger_gloves_u5", "chance": 0.07, "count": 1}, {"id": "mage_gloves_u5", "chance": 0.07, "count": 1}, {"id": "warrior_boots_u5", "chance": 0.07, "count": 1}, {"id": "ranger_boots_u5", "chance": 0.07, "count": 1}, {"id": "mage_boots_u5", "chance": 0.07, "count": 1}, {"id": "knight_longsword", "chance": 0.10, "count": 1}, {"id": "wind_composite_bow", "chance": 0.10, "count": 1}, {"id": "rune_staff", "chance": 0.10, "count": 1}, {"id": "iron_helmet", "chance": 0.10, "count": 1}, {"id": "chain_armor", "chance": 0.10, "count": 1}, {"id": "steel_gauntlets", "chance": 0.10, "count": 1}, {"id": "light_battle_boots", "chance": 0.10, "count": 1}, {"id": "ranger_helmet_u10", "chance": 0.10, "count": 1}, {"id": "ranger_armor_u10", "chance": 0.10, "count": 1}, {"id": "ranger_gloves_u10", "chance": 0.10, "count": 1}, {"id": "ranger_boots_u10", "chance": 0.10, "count": 1}, {"id": "mage_helmet_u10", "chance": 0.10, "count": 1}, {"id": "mage_armor_u10", "chance": 0.10, "count": 1}, {"id": "mage_gloves_u10", "chance": 0.10, "count": 1}, {"id": "mage_boots_u10", "chance": 0.10, "count": 1}],
 		"desc": "황금 왕관과 금화 오라를 두른 네임드 돼지. 서식지 3 북쪽 마당을 지킨다.",
 	},
 	# --- 멧돼지 서식지 (Lv.10~15) — 기본 → 진화 1 → 진화 2 → 네임드 ---
@@ -149,7 +162,7 @@ const SPECIES := {
 		"name": "대왕 멧돼지", "sprite": "monster_boar_king", "tier": "네임드",
 		"level": 15, "max_hp": 980, "atk": 105, "def": 26, "exp": 765, "gold": 370,
 		"speed": 40.0, "scale": 1.55, "attack_interval": 1.9, "named": true,
-		"drops": [{"id": "king_boar_tusk", "chance": 1.00, "count": 1}, {"id": "boar_red_mane", "chance": 1.00, "count": 2}, {"id": "potion_hp", "chance": 0.60, "count": 1}, {"id": "knight_longsword", "chance": 0.12, "count": 1}, {"id": "wind_composite_bow", "chance": 0.12, "count": 1}, {"id": "rune_staff", "chance": 0.12, "count": 1}, {"id": "iron_kite_shield", "chance": 0.12, "count": 1}, {"id": "feather_quiver", "chance": 0.12, "count": 1}, {"id": "mana_crystal_orb", "chance": 0.12, "count": 1}, {"id": "iron_helmet", "chance": 0.12, "count": 1}, {"id": "chain_armor", "chance": 0.12, "count": 1}, {"id": "steel_gauntlets", "chance": 0.12, "count": 1}, {"id": "light_battle_boots", "chance": 0.12, "count": 1}, {"id": "ranger_helmet_u10", "chance": 0.12, "count": 1}, {"id": "ranger_armor_u10", "chance": 0.12, "count": 1}, {"id": "ranger_gloves_u10", "chance": 0.12, "count": 1}, {"id": "ranger_boots_u10", "chance": 0.12, "count": 1}, {"id": "mage_helmet_u10", "chance": 0.12, "count": 1}, {"id": "mage_armor_u10", "chance": 0.12, "count": 1}, {"id": "mage_gloves_u10", "chance": 0.12, "count": 1}, {"id": "mage_boots_u10", "chance": 0.12, "count": 1}],
+		"drops": [{"id": "king_boar_tusk", "chance": 1.00, "count": 1}, {"id": "boar_red_mane", "chance": 1.00, "count": 2}, {"id": "potion_hp", "chance": 0.60, "count": 1}, {"id": "knight_longsword", "chance": 0.12, "count": 1}, {"id": "wind_composite_bow", "chance": 0.12, "count": 1}, {"id": "rune_staff", "chance": 0.12, "count": 1}, {"id": "iron_helmet", "chance": 0.12, "count": 1}, {"id": "chain_armor", "chance": 0.12, "count": 1}, {"id": "steel_gauntlets", "chance": 0.12, "count": 1}, {"id": "light_battle_boots", "chance": 0.12, "count": 1}, {"id": "ranger_helmet_u10", "chance": 0.12, "count": 1}, {"id": "ranger_armor_u10", "chance": 0.12, "count": 1}, {"id": "ranger_gloves_u10", "chance": 0.12, "count": 1}, {"id": "ranger_boots_u10", "chance": 0.12, "count": 1}, {"id": "mage_helmet_u10", "chance": 0.12, "count": 1}, {"id": "mage_armor_u10", "chance": 0.12, "count": 1}, {"id": "mage_gloves_u10", "chance": 0.12, "count": 1}, {"id": "mage_boots_u10", "chance": 0.12, "count": 1}],
 		"desc": "황금 엄니와 왕관, 붉은 갈기와 오라를 두른 네임드 멧돼지. 숲속 소굴 깊은 곳을 지킨다.",
 	},
 }
@@ -577,6 +590,16 @@ var _exp_bar: ProgressBar = null
 var _exp_label: Label = null
 var _stage_label: Label = null
 var _codex_kill_labels: Dictionary = {}
+var _crafter_tier: String = ""
+var _field_crafter_actor: TownActor = null
+var _field_crafter_modal: Control = null
+var _field_crafter_body: Label = null
+var _field_crafter_status: Label = null
+var _field_crafter_list: VBoxContainer = null
+var _field_crafter_scroll: ScrollContainer = null
+var _field_crafter_tier: String = "field_30"
+var _field_crafter_buttons: Dictionary = {}
+var _field_talk_button: Button = null
 
 
 func _ready() -> void:
@@ -584,6 +607,7 @@ func _ready() -> void:
 	_zone = clampi(GameSession.hunting_zone, 1, ZONE_COUNT)
 	GameSession.hunting_zone = _zone
 	_zone_cfg = zone_config(_zone)
+	_crafter_tier = _resolve_crafter_tier()
 	_hunt_seed = 20261224 + _zone * 101
 	_rng.seed = _hunt_seed
 	_rival_rng.seed = _hunt_seed + 777
@@ -623,6 +647,7 @@ func _ready() -> void:
 		_player.z_index = 10
 
 	_spawn_portals()
+	_spawn_field_crafter()
 	_spawn_monsters_initial()
 	_init_presence()
 
@@ -635,6 +660,7 @@ func _ready() -> void:
 	if _hud_root != null:
 		_build_hud()
 		_build_stage_label()
+		_build_field_crafter_modal()
 
 	_refresh_hud()
 	_update_camera()
@@ -658,6 +684,51 @@ static func zone_config(zone_id: int) -> Dictionary:
 
 func zone_id() -> int:
 	return _zone
+
+
+## 구역 레벨 → 제작상인 등급 — Lv.40 이상 "field_40" · Lv.30 이상 "field_30" · 그 외 "".
+static func crafter_tier_for_level(level: int) -> String:
+	if level >= 40:
+		return "field_40"
+	if level >= 30:
+		return "field_30"
+	return ""
+
+
+## 구역의 지역 레벨 — ZONE_REGION_LEVEL 매핑.
+static func zone_region_level(zone_number: int) -> int:
+	return int(ZONE_REGION_LEVEL.get(zone_number, 0))
+
+
+## 이 사냥터에 출현하는 제작상인 등급 — 테스트/미리보기용 GameSession.hunting_zone_level_override 가 우선.
+func _resolve_crafter_tier() -> String:
+	if GameSession.hunting_zone_level_override >= 0:
+		return GameSession.field_crafter_tier_for_region_level(GameSession.hunting_zone_level_override)
+	return crafter_tier_for_level(zone_region_level(_zone))
+
+
+func field_crafter_tier() -> String:
+	return _crafter_tier
+
+
+func field_crafter_actor() -> TownActor:
+	return _field_crafter_actor
+
+
+## 11~12구역(천공 신전 · 최종 결전장) 보스 전용 드랍 테이블 — Lv.48 장비 18종(각 12%). 그 외 구역은 빈 배열.
+func region_boss_drop_table(region_number: int) -> Array:
+	if not FIELD_48_REGION_NUMBERS.has(region_number):
+		return []
+	return GameSession.FIELD_48_BOSS_DROPS
+
+
+## 구역 보스 드랍 굴림 — region_boss_drop_table 확률표대로 Lv.48 장비를 뽑는다(테스트 · 전투 공용).
+func roll_region_boss_loot(region_number: int, rng: RandomNumberGenerator) -> Array:
+	var out: Array = []
+	for entry in region_boss_drop_table(region_number):
+		if rng.randf() <= float(entry.get("chance", 0.0)):
+			out.append({"id": str(entry["id"]), "count": int(entry.get("count", 1))})
+	return out
 
 
 func zone_cfg() -> Dictionary:
@@ -791,6 +862,32 @@ func _spawn_portals() -> void:
 		actor.set_meta("portal_def", def)
 		_monster_portals.append(actor)
 		_actor_list.append(actor)
+
+
+## 사냥터 제작상인 NPC — Lv.30 이상 구역(30제) · Lv.40 이상 구역(40제)에 1명 출현한다.
+## 대화하기 또는 터치로 FieldCrafterModal(그 등급의 제작 레시피)을 연다.
+func _spawn_field_crafter() -> void:
+	_field_crafter_actor = null
+	if _crafter_tier == "":
+		return
+	var actors_root: Node = get_node_or_null("Actors")
+	if actors_root == null:
+		return
+	var actor := TownActor.new()
+	actor.name = "Npc_field_crafter"
+	actors_root.add_child(actor)
+	var title: String = str(FIELD_CRAFTER_TITLES.get(_crafter_tier, "제작상인"))
+	actor.configure_as_npc("field_crafter", title, {"class": "warrior", "gender": "male", "hair_style": "super_perm", "hair_color": "black"})
+	var entry: Vector2 = _resolve_entry_spawn()
+	var spot: Vector2 = entry + Vector2(150.0, 0.0)
+	if not is_walkable(spot):
+		spot = _find_nearest_walkable(spot)
+	actor.position = spot.round()
+	actor.z_index = 5
+	actor.set_meta("crafter_tier", _crafter_tier)
+	_field_crafter_actor = actor
+	_npc_actors.append(actor)
+	_actor_list.append(actor)
 
 
 func _spawn_monsters_initial() -> void:
@@ -1770,6 +1867,18 @@ func handle_tap_world(world_pos: Vector2) -> void:
 	if portal != null:
 		_handle_portal_interaction(portal)
 		return
+	if _field_crafter_actor != null and is_instance_valid(_field_crafter_actor):
+		var crafter_dist: float = world_pos.distance_to(_field_crafter_actor.hit_center())
+		if crafter_dist <= _field_crafter_actor.hit_radius():
+			if _target_actor == _field_crafter_actor:
+				_interact_with_target(_field_crafter_actor)
+			else:
+				_set_target(_field_crafter_actor)
+				if _player.position.distance_to(_field_crafter_actor.position) <= INTERACT_RANGE:
+					_show_action_hint("%s 선택 — 다시 터치하면 대화합니다" % _field_crafter_actor.nameplate_text())
+				else:
+					_show_action_hint("%s 선택 — [대화]로 다가가세요" % _field_crafter_actor.nameplate_text())
+			return
 	if _target_actor != null:
 		_clear_target()
 
@@ -1846,7 +1955,8 @@ func _update_auto_approach(delta: float) -> void:
 		_cancel_auto_approach()
 		_apply_player_move(Vector2.ZERO, delta)
 		return
-	var stop_dist: float = INTERACT_RANGE * 0.82 if target.is_portal else player_attack_range() * APPROACH_STOP_RATIO
+	var is_talk_target: bool = target.is_portal or target.is_npc
+	var stop_dist: float = INTERACT_RANGE * 0.82 if is_talk_target else player_attack_range() * APPROACH_STOP_RATIO
 	var to_target: Vector2 = target.position - _player.position
 	var dist: float = to_target.length()
 	if dist <= stop_dist:
@@ -1854,6 +1964,8 @@ func _update_auto_approach(delta: float) -> void:
 		_apply_player_move(Vector2.ZERO, delta)
 		if target.is_portal:
 			_travel_through_portal(target)
+		elif target.is_npc:
+			_interact_with_target(target)
 		elif target.is_rival:
 			_attack_rival(target)
 		else:
@@ -2087,6 +2199,14 @@ func _build_action_pad() -> void:
 	_enable_touch_fallback(_target_button, _on_target_pressed)
 	_action_pad.add_child(_target_button)
 
+	_field_talk_button = _make_action_button("FieldTalkButton", "💬\n대화하기", Vector2(76.0, 84.0), 14)
+	_field_talk_button.position = Vector2(0.0, 104.0)
+	_field_talk_button.tooltip_text = "제작상인과 대화해 30제·40제 장비를 제작합니다"
+	_field_talk_button.pressed.connect(_on_talk_pressed)
+	_enable_touch_fallback(_field_talk_button, _on_talk_pressed)
+	_field_talk_button.visible = _crafter_tier != ""
+	_action_pad.add_child(_field_talk_button)
+
 	_auto_hunt_button = _make_action_button("AutoHuntButton", "🤖 자동사냥", Vector2(118.0, 44.0), 15)
 	_auto_hunt_button.position = Vector2(4.0, 6.0)
 	_auto_hunt_button.tooltip_text = "자동사냥 켜기/끄기 — 몬스터를 찾아가 자동으로 공격합니다"
@@ -2188,6 +2308,7 @@ func _build_codex_tab(parent: VBoxContainer) -> Control:
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation", 6)
 	scroll.add_child(list)
+	_setup_touch_scroll(scroll)
 
 	_codex_kill_labels.clear()
 	for group in CODEX_GROUPS:
@@ -2303,6 +2424,7 @@ func _build_settings_tab(parent: VBoxContainer) -> Control:
 	_guide_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_guide_body_label.add_theme_constant_override("line_spacing", 5)
 	scroll.add_child(_guide_body_label)
+	_setup_touch_scroll(scroll)
 
 	_logout_note_label = _make_label("게스트 모드 — 이 플레이는 저장되지 않습니다.", 15, C_TEXT_DIM)
 	_logout_note_label.name = "LogoutNoteLabel"
@@ -2325,6 +2447,190 @@ func _build_settings_tab(parent: VBoxContainer) -> Control:
 	content.add_child(_logout_button)
 	_refresh_settings_tab()
 	return page
+
+
+# ---------------------------------------------------------------------------
+# ⚒ 사냥터 제작상인 (30제 · 40제 장비 제작) — FieldCrafterModal
+# ---------------------------------------------------------------------------
+## [대화] 버튼 — 제작상인을 대상으로 잡고 사거리 안이면 바로 대화, 밖이면 자동으로 다가간다.
+func _on_talk_pressed() -> void:
+	if _is_modal_open() or _player == null or _player_dead or _transitioning:
+		return
+	if _field_crafter_actor == null or not is_instance_valid(_field_crafter_actor):
+		_show_action_hint("이 구역에는 제작상인이 없습니다")
+		return
+	_set_target(_field_crafter_actor)
+	if _is_in_interact_range(_field_crafter_actor):
+		_interact_with_target(_field_crafter_actor)
+	else:
+		_start_auto_approach(_field_crafter_actor)
+		_show_action_hint("%s에게 다가갑니다" % _field_crafter_actor.nameplate_text())
+
+
+## 제작상인 상호작용 — 타운의 NPC 대화 대신 FieldCrafterModal 을 연다.
+func _interact_with_target(actor: TownActor) -> void:
+	if actor != null and is_instance_valid(actor) and actor.is_npc and actor.npc_kind == "field_crafter":
+		if _player == null:
+			return
+		if not _is_in_interact_range(actor):
+			_show_action_hint("조금 더 가까이 가세요")
+			return
+		_cancel_auto_approach()
+		_hide_action_hint()
+		open_field_crafter_modal(str(actor.get_meta("crafter_tier", _crafter_tier)))
+		return
+	super._interact_with_target(actor)
+
+
+func _close_all_modals() -> void:
+	if _field_crafter_modal != null:
+		_field_crafter_modal.visible = false
+	super._close_all_modals()
+
+
+func _build_field_crafter_modal() -> void:
+	var built: Dictionary = _create_overlay("FieldCrafterModal", C_DARK_BG, C_DARK_BORDER, 660.0)
+	_field_crafter_modal = built["overlay"]
+	var content: VBoxContainer = built["content"]
+	var header: Dictionary = _make_header_row(content, "⚒ 사냥터 제작상인", C_GOLD, "FieldCrafterCloseButton")
+	var close_button: Button = header["close"]
+	close_button.pressed.connect(_close_all_modals)
+	_enable_touch_fallback(close_button, _close_all_modals)
+
+	_field_crafter_body = _make_label("", 17, C_TEXT)
+	_field_crafter_body.name = "FieldCrafterBody"
+	_field_crafter_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_field_crafter_body.add_theme_constant_override("line_spacing", 4)
+	content.add_child(_field_crafter_body)
+
+	var scroll := ScrollContainer.new()
+	scroll.name = "FieldCrafterScroll"
+	scroll.custom_minimum_size = Vector2(0.0, 300.0)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	content.add_child(scroll)
+	_field_crafter_scroll = scroll
+
+	_field_crafter_list = VBoxContainer.new()
+	_field_crafter_list.name = "FieldCrafterList"
+	_field_crafter_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_field_crafter_list.add_theme_constant_override("separation", 6)
+	scroll.add_child(_field_crafter_list)
+	_setup_touch_scroll(scroll)
+
+	_field_crafter_status = _make_label("", 17, Color(0.58, 0.92, 0.7, 1.0))
+	_field_crafter_status.name = "FieldCrafterStatus"
+	_field_crafter_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(_field_crafter_status)
+
+	var footer_close := _make_dark_button("FieldCrafterFooterCloseButton", "닫기", 22, Vector2(200.0, 56.0))
+	footer_close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	footer_close.pressed.connect(_close_all_modals)
+	_enable_touch_fallback(footer_close, _close_all_modals)
+	content.add_child(footer_close)
+
+
+func field_crafter_modal() -> Control:
+	return _field_crafter_modal
+
+
+func field_crafter_body_text() -> String:
+	return _field_crafter_body.text if _field_crafter_body != null else ""
+
+
+func field_crafter_status_text() -> String:
+	return _field_crafter_status.text if _field_crafter_status != null else ""
+
+
+func field_crafter_recipe_button(recipe_id: String) -> Button:
+	return _field_crafter_buttons.get(recipe_id, null)
+
+
+## 사냥터 제작상인 모달 열기 — tier("field_30" / "field_40")의 레시피만 보여 준다.
+func open_field_crafter_modal(tier: String = "") -> void:
+	if _field_crafter_modal == null:
+		return
+	if tier != "field_30" and tier != "field_40":
+		tier = _crafter_tier if _crafter_tier != "" else "field_30"
+	_field_crafter_tier = tier
+	if _field_crafter_status != null:
+		_field_crafter_status.text = ""
+	_refresh_field_crafter_list()
+	_show_overlay(_field_crafter_modal)
+
+
+func _refresh_field_crafter_list() -> void:
+	if _field_crafter_list == null:
+		return
+	_clear_container(_field_crafter_list)
+	_field_crafter_buttons.clear()
+	var tier: String = _field_crafter_tier
+	var level_label: String = str(FIELD_CRAFTER_LEVEL_LABELS.get(tier, "Lv.30"))
+	var tier_title: String = str(FIELD_CRAFTER_TITLES.get(tier, "제작상인"))
+	if _field_crafter_body != null:
+		_field_crafter_body.text = "%s — 사냥터에서 얻은 재료와 골드로 %s 장비(무기 · 보조 · 투구 · 갑옷 · 장갑 · 신발)를 만듭니다!\n· %s 장비는 이 사냥터 제작상인에게서만 제작할 수 있습니다.\n· Lv.48 장비는 11~12구역(천공 신전 · 최종 결전장) 보스 전용 드랍입니다." % [tier_title, level_label, level_label]
+	var character: Dictionary = GameSession.active_character()
+	var class_id: String = str(character.get("class", "warrior"))
+	var class_label_text: String = GameSession.class_label(class_id)
+	var gold_now: int = int(character.get("gold", 0))
+	var recipes: Array = GameSession.craft_recipes_for_tier(tier, class_id)
+	if recipes.is_empty():
+		var none_label := _make_label("%s 제작 레시피가 없습니다." % level_label, 16, C_TEXT_DIM)
+		_field_crafter_list.add_child(none_label)
+		return
+	var section := _make_label("── %s (%s 전용) ──" % [level_label, class_label_text], 15, Color(0.98, 0.82, 0.45, 1.0))
+	_field_crafter_list.add_child(section)
+	for recipe in recipes:
+		var recipe_id: String = str(recipe.get("id", ""))
+		var result_id: String = str(recipe.get("result", ""))
+		var mat_parts: Array = []
+		for mat in GameSession.craft_material_status(recipe_id):
+			var mark: String = "✓" if bool(mat["ok"]) else "✗"
+			mat_parts.append("%s %s %d/%d" % [mark, str(mat["name"]), int(mat["have"]), int(mat["need"])])
+		var gold_cost: int = int(recipe.get("gold", 0))
+		var gold_ok: bool = gold_now >= gold_cost
+		var label: String = "⚒ %s  —  %s  ·  %s G %s" % [GameSession.item_name(result_id), " · ".join(mat_parts), _format_gold(gold_cost), "✓" if gold_ok else "✗"]
+		var button := _make_dark_button("FieldCraftRecipeButton_" + recipe_id, label, 15, Vector2(0.0, 52.0))
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var can_make: bool = GameSession.can_craft(recipe_id, tier)
+		var grade_color: Color = GameSession.item_grade_color(result_id, true)
+		if can_make:
+			button.add_theme_color_override("font_color", grade_color)
+			button.add_theme_color_override("font_hover_color", grade_color)
+			button.add_theme_color_override("font_pressed_color", grade_color)
+		else:
+			button.add_theme_color_override("font_color", Color(0.72, 0.56, 0.52, 1.0))
+			button.add_theme_color_override("font_hover_color", Color(0.82, 0.64, 0.58, 1.0))
+			button.add_theme_color_override("font_pressed_color", Color(0.72, 0.56, 0.52, 1.0))
+		button.set_meta("recipe_id", recipe_id)
+		button.set_meta("craftable", can_make)
+		button.pressed.connect(_on_field_craft_recipe_pressed.bind(recipe_id))
+		_enable_touch_fallback(button, _on_field_craft_recipe_pressed.bind(recipe_id))
+		_field_crafter_list.add_child(button)
+		_field_crafter_buttons[recipe_id] = button
+	if _field_crafter_modal != null:
+		_apply_touch_scrolls(_field_crafter_modal)
+
+
+func _on_field_craft_recipe_pressed(recipe_id: String) -> void:
+	var result: Dictionary = GameSession.craft_item(recipe_id, _field_crafter_tier)
+	if not bool(result.get("ok", false)):
+		_field_crafter_status.text = str(result.get("error", "제작할 수 없습니다."))
+		_field_crafter_status.add_theme_color_override("font_color", Color(1.0, 0.55, 0.55, 1.0))
+	else:
+		var made_name: String = str(result.get("name", ""))
+		_append_chat("[제작상인] %s 제작 완성! (재료 소모 · %s G)" % [made_name, _format_gold(int(result.get("gold", 0)))])
+		_field_crafter_status.text = "⚒ 제작 완성! %s" % made_name
+		_field_crafter_status.add_theme_color_override("font_color", Color(0.58, 0.92, 0.7, 1.0))
+		_refresh_hud()
+	var keep_status: String = _field_crafter_status.text
+	var keep_color: Color = _field_crafter_status.get_theme_color("font_color")
+	_refresh_field_crafter_list()
+	_field_crafter_status.text = keep_status
+	_field_crafter_status.add_theme_color_override("font_color", keep_color)
 
 
 # ---------------------------------------------------------------------------

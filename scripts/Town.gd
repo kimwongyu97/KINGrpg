@@ -114,6 +114,15 @@ var _press_tracking := false
 ## (조이스틱을 한 손가락으로 잡은 채 다른 손가락으로 NPC·모험가를 터치할 때 index > 0 은
 ##  터치 에뮬레이션 마우스가 오지 않고 InputEventScreenTouch 로만 도착한다.)
 var _touch_press_positions: Dictionary = {}
+# --- Android 터치 스크롤 (모달 ScrollContainer 공용) ---
+## 터치 드래그로 ScrollContainer.scroll_vertical 을 직접 굴린다 — 자식 버튼이 STOP 이라도 _input 단계에서 가로채므로 항상 동작한다.
+const TOUCH_SCROLL_DRAG_THRESHOLD := 8.0
+var _scroll_touch_index: int = -1
+var _scroll_touch_start: Vector2 = Vector2.ZERO
+var _scroll_touch_target: ScrollContainer = null
+var _scroll_touch_dragging: bool = false
+var _scroll_touch_accum: float = 0.0
+var _scroll_touch_disabled_buttons: Array = []
 
 # --- 타겟팅 · 자동 접근 ---
 var _target_actor: TownActor = null
@@ -871,6 +880,187 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("ui_cancel") and _is_modal_open():
 		_close_all_modals()
 		get_viewport().set_input_as_handled()
+
+
+# ---------------------------------------------------------------------------
+# Android 터치 스크롤 — 모든 ScrollContainer 공용
+# ---------------------------------------------------------------------------
+## ScrollContainer 를 터치 드래그로 스크롤할 수 있게 설정한다.
+## · follow_focus=false(포커스 따라 튀는 스크롤 방지) · 가로 DISABLED · 세로 AUTO
+## · ScrollContainer 와 내부 컨테이너/버튼 mouse_filter = PASS (터치 이벤트가 위로 전달되도록)
+## · 실제 스크롤 이동은 _input 에서 InputEventScreenDrag 를 직접 받아 처리한다(자식 버튼 STOP 무시).
+func _setup_touch_scroll(scroll: ScrollContainer) -> void:
+	if scroll == null or not is_instance_valid(scroll):
+		return
+	scroll.follow_focus = false
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.mouse_filter = Control.MOUSE_FILTER_PASS
+	scroll.set_meta("touch_scroll_ready", true)
+	_set_scroll_children_pass(scroll)
+
+
+## ScrollContainer 내부의 컨테이너 · 버튼을 MOUSE_FILTER_PASS 로 내려 터치 드래그가 막히지 않게 한다.
+## (라벨 · 아이콘 등 비상호작용 컨트롤은 IGNORE 유지)
+func _set_scroll_children_pass(node: Node) -> void:
+	for child in node.get_children():
+		if child is Control:
+			var c: Control = child
+			if c is Label or c is TextureRect or c is BaseButton:
+				pass
+			elif c.mouse_filter != Control.MOUSE_FILTER_IGNORE:
+				c.mouse_filter = Control.MOUSE_FILTER_PASS
+		_set_scroll_children_pass(child)
+
+
+## 지정한 노드(모달 등) 아래의 모든 ScrollContainer 에 터치 스크롤 설정을 적용한다.
+func _apply_touch_scrolls(root_node: Node) -> void:
+	if root_node == null:
+		return
+	if root_node is ScrollContainer:
+		_setup_touch_scroll(root_node)
+	for child in root_node.get_children():
+		_apply_touch_scrolls(child)
+
+
+func _collect_scroll_containers(node: Node, out: Array) -> void:
+	if node is ScrollContainer and (node as Control).is_visible_in_tree():
+		out.append(node)
+	for child in node.get_children():
+		_collect_scroll_containers(child, out)
+
+
+func _control_depth(control: Control) -> int:
+	var depth: int = 0
+	var n: Node = control
+	while n != null:
+		depth += 1
+		n = n.get_parent()
+	return depth
+
+
+## 화면 좌표 아래에 있는 가장 안쪽 ScrollContainer — 현재 열린 모달 안에서만 찾는다.
+func _find_scroll_container_at(screen_pos: Vector2) -> ScrollContainer:
+	if _open_overlay == null or not _open_overlay.visible:
+		return null
+	var found: Array = []
+	_collect_scroll_containers(_open_overlay, found)
+	var best: ScrollContainer = null
+	var best_depth: int = -1
+	for item in found:
+		var sc: ScrollContainer = item
+		if not sc.get_global_rect().has_point(screen_pos):
+			continue
+		var depth: int = _control_depth(sc)
+		if depth > best_depth:
+			best_depth = depth
+			best = sc
+	return best
+
+
+func _input(event: InputEvent) -> void:
+	if not _is_modal_open():
+		if _scroll_touch_index != -1 or _scroll_touch_dragging:
+			_reset_scroll_touch()
+		return
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			if _scroll_touch_index == -1:
+				_begin_scroll_touch(event)
+		elif event.index == _scroll_touch_index:
+			if _scroll_touch_dragging:
+				# 드래그 뒤 손가락을 떼는 순간 — 버튼 클릭으로 오인되지 않게 소비한다.
+				get_viewport().set_input_as_handled()
+			_end_scroll_touch()
+		return
+	if event is InputEventScreenDrag:
+		if event.index == _scroll_touch_index and _scroll_touch_target != null and is_instance_valid(_scroll_touch_target):
+			_update_scroll_touch(event.position, event.relative)
+			if _scroll_touch_dragging:
+				get_viewport().set_input_as_handled()
+		return
+	if event is InputEventMouseButton:
+		# 터치에서 합성된 에뮬레이션 마우스 — 드래그 중이면 버튼 클릭을 막기 위해 소비한다.
+		if event.device == InputEvent.DEVICE_ID_EMULATION and _scroll_touch_dragging and event.button_index == MOUSE_BUTTON_LEFT:
+			get_viewport().set_input_as_handled()
+		return
+	if event is InputEventMouseMotion:
+		if event.device == InputEvent.DEVICE_ID_EMULATION and _scroll_touch_dragging:
+			get_viewport().set_input_as_handled()
+		return
+
+
+func _begin_scroll_touch(event: InputEventScreenTouch) -> void:
+	var target: ScrollContainer = _find_scroll_container_at(event.position)
+	if target == null:
+		return
+	_scroll_touch_index = event.index
+	_scroll_touch_start = event.position
+	_scroll_touch_target = target
+	_scroll_touch_dragging = false
+	_scroll_touch_accum = 0.0
+
+
+func _update_scroll_touch(pos: Vector2, relative: Vector2) -> void:
+	if _scroll_touch_target == null:
+		return
+	var total: Vector2 = pos - _scroll_touch_start
+	if not _scroll_touch_dragging:
+		if absf(total.y) < TOUCH_SCROLL_DRAG_THRESHOLD or absf(total.y) < absf(total.x):
+			return
+		_scroll_touch_dragging = true
+		_disable_scroll_buttons_for_drag()
+	_scroll_touch_accum += relative.y
+	var step: int = int(round(_scroll_touch_accum))
+	if step == 0:
+		return
+	_scroll_touch_accum -= float(step)
+	var bar: VScrollBar = _scroll_touch_target.get_v_scroll_bar()
+	var max_scroll: int = maxi(0, int(bar.max_value - bar.page))
+	_scroll_touch_target.scroll_vertical = clampi(_scroll_touch_target.scroll_vertical - step, 0, max_scroll)
+
+
+func _disable_scroll_buttons_for_drag() -> void:
+	_scroll_touch_disabled_buttons.clear()
+	if _scroll_touch_target == null:
+		return
+	var buttons: Array = []
+	_collect_buttons(_scroll_touch_target, buttons)
+	for b in buttons:
+		var button: Button = b
+		if not button.disabled:
+			button.disabled = true
+			_scroll_touch_disabled_buttons.append(button)
+
+
+func _collect_buttons(node: Node, out: Array) -> void:
+	if node is Button:
+		out.append(node)
+	for child in node.get_children():
+		_collect_buttons(child, out)
+
+
+func _restore_scroll_buttons() -> void:
+	for b in _scroll_touch_disabled_buttons:
+		if b != null and is_instance_valid(b):
+			b.disabled = false
+	_scroll_touch_disabled_buttons.clear()
+
+
+func _end_scroll_touch() -> void:
+	_restore_scroll_buttons()
+	_scroll_touch_index = -1
+	_scroll_touch_target = null
+	_scroll_touch_dragging = false
+	_scroll_touch_accum = 0.0
+
+
+func _reset_scroll_touch() -> void:
+	_restore_scroll_buttons()
+	_scroll_touch_index = -1
+	_scroll_touch_target = null
+	_scroll_touch_dragging = false
+	_scroll_touch_accum = 0.0
 
 
 func handle_tap_screen(screen_pos: Vector2) -> void:
@@ -1789,9 +1979,12 @@ func _show_overlay(overlay: Control) -> void:
 	_hide_action_hint()
 	_open_overlay = overlay
 	overlay.visible = true
+	_reset_scroll_touch()
+	_apply_touch_scrolls(overlay)
 
 
 func _close_all_modals() -> void:
+	_reset_scroll_touch()
 	for overlay in [_menu_modal, _npc_dialog, _player_menu, _player_info_modal, _trade_modal, _field_map_modal]:
 		if overlay != null:
 			overlay.visible = false
@@ -2079,6 +2272,7 @@ func _build_bag_tab(parent: VBoxContainer) -> Control:
 	_bag_items_grid.add_theme_constant_override("h_separation", 5)
 	_bag_items_grid.add_theme_constant_override("v_separation", 5)
 	scroll.add_child(_bag_items_grid)
+	_setup_touch_scroll(scroll)
 
 	_bag_expand_notice_label = _make_label("", 15, Color(0.45, 0.3, 0.08, 1.0))
 	_bag_expand_notice_label.name = "BagExpandNoticeLabel"
@@ -2450,6 +2644,8 @@ func _refresh_bag_modal() -> void:
 		_bag_portrait.set_character_data(character)
 	_sync_player_equipment_visual(character)
 	_refresh_bag_item_info_panel()
+	if _menu_modal != null:
+		_apply_touch_scrolls(_menu_modal)
 
 
 ## 정보 패널에 표시할 현재 선택 아이템을 찾는다 (가방 아이템 uid 또는 착용 칸).
@@ -2644,10 +2840,25 @@ func _build_stats_tab(parent: VBoxContainer) -> Control:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	content.add_child(title)
 
+	var scroll := ScrollContainer.new()
+	scroll.name = "StatsScroll"
+	scroll.custom_minimum_size = Vector2(0.0, 320.0)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	content.add_child(scroll)
+	_setup_touch_scroll(scroll)
+
+	var body := VBoxContainer.new()
+	body.name = "StatsBody"
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 8)
+	scroll.add_child(body)
+
 	_stats_header_label = _make_label("", 19, C_TEXT_DIM)
 	_stats_header_label.name = "StatsHeaderLabel"
 	_stats_header_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	content.add_child(_stats_header_label)
+	body.add_child(_stats_header_label)
 
 	var grid := GridContainer.new()
 	grid.name = "StatsGrid"
@@ -2655,7 +2866,7 @@ func _build_stats_tab(parent: VBoxContainer) -> Control:
 	grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	grid.add_theme_constant_override("h_separation", 26)
 	grid.add_theme_constant_override("v_separation", 10)
-	content.add_child(grid)
+	body.add_child(grid)
 
 	_stat_value_labels.clear()
 	for stat_key in GameSession.STAT_ORDER:
@@ -2691,7 +2902,8 @@ func _build_stats_tab(parent: VBoxContainer) -> Control:
 	note.name = "StatsNoteLabel"
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	content.add_child(note)
+	body.add_child(note)
+	_setup_touch_scroll(scroll)
 	return page
 
 
@@ -2724,23 +2936,38 @@ func _build_codex_tab(parent: VBoxContainer) -> Control:
 	var page: PanelContainer = made[0]
 	var body: VBoxContainer = made[1]
 	parent.add_child(page)
-	body.alignment = BoxContainer.ALIGNMENT_CENTER
 
 	var title := _make_label("📖 도감", 30, C_GOLD)
 	title.name = "CodexTitle"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	body.add_child(title)
 
+	var scroll := ScrollContainer.new()
+	scroll.name = "TownCodexScroll"
+	scroll.custom_minimum_size = Vector2(0.0, 280.0)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	body.add_child(scroll)
+
+	var list := VBoxContainer.new()
+	list.name = "TownCodexList"
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.alignment = BoxContainer.ALIGNMENT_CENTER
+	list.add_theme_constant_override("separation", 8)
+	scroll.add_child(list)
+
 	var placeholder := _make_label("몬스터 · 아이템 도감 — 사냥터 추가 시 오픈!", 20, C_TEXT)
 	placeholder.name = "CodexPlaceholder"
 	placeholder.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	placeholder.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.add_child(placeholder)
+	list.add_child(placeholder)
 
 	var sub := _make_label("몬스터를 처치하고 아이템을 모으면 도감에 기록됩니다. (준비 중)", 16, C_TEXT_DIM)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.add_child(sub)
+	list.add_child(sub)
+	_setup_touch_scroll(scroll)
 	return page
 
 
@@ -2784,6 +3011,7 @@ func _build_settings_tab(parent: VBoxContainer) -> Control:
 	_guide_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_guide_body_label.add_theme_constant_override("line_spacing", 6)
 	scroll.add_child(_guide_body_label)
+	_setup_touch_scroll(scroll)
 
 	_logout_note_label = _make_label("게스트 모드 — 이 플레이는 저장되지 않습니다.", 15, C_TEXT_DIM)
 	_logout_note_label.name = "LogoutNoteLabel"
@@ -2858,6 +3086,7 @@ func _build_npc_dialog() -> void:
 	_npc_dialog_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_npc_dialog_list.add_theme_constant_override("separation", 6)
 	scroll.add_child(_npc_dialog_list)
+	_setup_touch_scroll(scroll)
 
 	_smith_detail_label = _make_label("", 16, C_TEXT)
 	_smith_detail_label.name = "SmithDetailLabel"
@@ -2911,7 +3140,7 @@ func _open_npc_dialog(kind: String) -> void:
 			_npc_dialog_title.text = "🏪 잡화상인"
 			var class_id_shop: String = str(character.get("class", "warrior"))
 			var class_label_shop: String = GameSession.class_label(class_id_shop)
-			_npc_dialog_body.text = "%s 전용 normal 등급 장비(Lv.1·5·10·20·30·40·48)와 물약을 팝니다.\n모든 전투 장비(무기·보조·투구·갑옷·장갑·신발)는 직업 전용이라 다른 직업은 착용할 수 없어요!\n고급(uncommon) 장비는 보스 드랍, 반지·목걸이·벨트 장신구는 대장장이 [제작]에서만 얻을 수 있습니다." % class_label_shop
+			_npc_dialog_body.text = "%s 전용 normal 등급 장비(Lv.1·5·10·20 · 무기·투구·갑옷·장갑·신발)와 물약을 팝니다.\n모든 전투 장비는 직업 전용이라 다른 직업은 착용할 수 없어요!\n· 보조(방패·화살통·보주)는 대장장이 [제작]에서 만듭니다.\n· Lv.30·40 장비는 해당 사냥터의 제작상인, Lv.48 장비는 11~12구역 보스 전용 드랍입니다." % class_label_shop
 			var last_req: int = -1
 			var shop_gear: Array = []
 			for item_id in GameSession.SHOP_ITEM_IDS:
@@ -2995,9 +3224,27 @@ func _open_npc_dialog(kind: String) -> void:
 				scroll.custom_minimum_size = Vector2(0.0, 240.0)
 		"exchange":
 			_npc_dialog_title.text = "💰 거래소 관리인"
-			_npc_dialog_body.text = "유저 거래소입니다. 지금은 개장 준비 중이에요.\n[미리보기 매물]\n· 강철 검 — 900 G\n· 나무 방패 — 300 G\n· 가죽 화살통 — 300 G\n\n광장에서 다른 모험가를 터치하면 1:1 거래를 바로 할 수 있습니다!"
+			_npc_dialog_body.text = "유저 거래소입니다. 지금은 개장 준비 중이에요.\n광장에서 다른 모험가를 터치하면 1:1 거래를 바로 할 수 있습니다!\n\n[미리보기 매물]"
+			var preview_listings := [
+				"⚔ 강철 검 — 900 G  ·  워리어",
+				"🛡 나무 방패 — 300 G  ·  워리어",
+				"🏹 가죽 화살통 — 300 G  ·  레인저",
+				"🔮 유리 보주 — 300 G  ·  메이지",
+				"⚔ 기사단의 장검 — 3,000 G  ·  워리어",
+				"🛡 철제 카이트 실드 — 2,600 G  ·  워리어",
+				"🏹 바람의 컴포지트 보우 — 3,000 G  ·  레인저",
+				"🔮 룬 스태프 — 3,000 G  ·  메이지",
+				"💍 루비 반지 — 1,800 G  ·  장신구",
+				"📿 은빛 팬던트 — 2,000 G  ·  장신구",
+				"🎽 전투 벨트 — 1,900 G  ·  장신구",
+				"🥾 경량 전투화 — 1,800 G  ·  워리어",
+			]
+			for listing_text in preview_listings:
+				var listing_label := _make_label(str(listing_text), 16, C_TEXT)
+				listing_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				_npc_dialog_list.add_child(listing_label)
 			if scroll != null:
-				scroll.custom_minimum_size = Vector2(0.0, 0.0)
+				scroll.custom_minimum_size = Vector2(0.0, 300.0)
 		"portal":
 			# 사냥터 포탈은 _open_npc_dialog 첫머리에서 사냥터 지도 모달로 빠진다.
 			_npc_dialog_title.text = "🌀 사냥터 포탈"
@@ -3046,6 +3293,8 @@ func _build_smith_dialog() -> void:
 		_smith_enhance_button.visible = true
 		_smith_enhance_button.disabled = true
 		_smith_enhance_button.text = "강화하기"
+	if _npc_dialog != null:
+		_apply_touch_scrolls(_npc_dialog)
 
 
 ## 대장장이 탭 전환 — 강화 ↔ 제작.
@@ -3076,15 +3325,16 @@ func smith_active_tab() -> String:
 
 ## 장신구 제작 목록 — 반지 · 목걸이 · 벨트(normal/uncommon) 레시피와 필요 재료/보유량/골드를 보여 준다.
 func _build_smith_craft_list() -> void:
-	_npc_dialog_body.text = "장신구 제작 — 사냥터 몬스터 재료와 골드로 반지 · 목걸이 · 벨트를 만듭니다!\n· 반지 · 목걸이 · 벨트는 제작 전용(상점 미판매 · 드랍 없음)\n· 슬라임 젤리 · 뿔슬라임 파편 · 왕슬라임 핵 · 분홍 돼지 가죽 · 황금 돼지 송곳니 · 멧돼지 어금니 · 대왕 멧돼지 철갑 등을 모아 제작하세요!\n· 모든 장신구는 화염저항 + HP/MP/ATK/DEF 보너스를 가집니다."
+	_npc_dialog_body.text = "마을 제작 — 장신구(반지 · 목걸이 · 벨트)와 보조(방패 · 화살통 · 보주)를 사냥터 재료 + 골드로 만듭니다!\n· 장신구와 보조 Lv.1~20은 제작 전용(상점 미판매 · 드랍 없음)\n· 보조 고급(uncommon)은 보스 재료(왕슬라임 핵 · 황금 돼지 송곳니 등)로 제작합니다.\n· Lv.30·40 장비는 해당 사냥터의 제작상인, Lv.48 장비는 11~12구역 보스 전용 드랍입니다."
 	if _smith_detail_label != null:
 		_smith_detail_label.visible = false
 	if _smith_enhance_button != null:
 		_smith_enhance_button.visible = false
 		_smith_enhance_button.disabled = true
 	var character: Dictionary = GameSession.active_character()
+	var class_id: String = str(character.get("class", "warrior"))
 	var gold_now: int = int(character.get("gold", 0))
-	for recipe in GameSession.CRAFT_RECIPES:
+	for recipe in GameSession.craft_recipes_for_tier(GameSession.CRAFTER_TIER_TOWN, class_id):
 		var recipe_id: String = str(recipe.get("id", ""))
 		var result_id: String = str(recipe.get("result", ""))
 		var mats: Dictionary = recipe.get("materials", {})
@@ -3094,12 +3344,13 @@ func _build_smith_craft_list() -> void:
 			mat_parts.append("%s %s %d/%d" % [mark, str(mat["name"]), int(mat["have"]), int(mat["need"])])
 		var gold_cost: int = int(recipe.get("gold", 0))
 		var gold_ok: bool = gold_now >= gold_cost
-		var label: String = "💍 %s  —  %s  ·  %s G %s" % [GameSession.item_name(result_id), " · ".join(mat_parts), _format_gold(gold_cost), "✓" if gold_ok else "✗"]
+		var recipe_icon: String = "⚒" if str(recipe.get("slot", "")) == "offhand" else "💍"
+		var label: String = "%s %s  —  %s  ·  %s G %s" % [recipe_icon, GameSession.item_name(result_id), " · ".join(mat_parts), _format_gold(gold_cost), "✓" if gold_ok else "✗"]
 		var button := _make_dark_button("CraftRecipeButton_" + recipe_id, label, 15, Vector2(0.0, 52.0))
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		var can_make: bool = GameSession.can_craft(recipe_id)
+		var can_make: bool = GameSession.can_craft(recipe_id, GameSession.CRAFTER_TIER_TOWN)
 		var grade_color: Color = GameSession.item_grade_color(result_id, true)
 		if can_make:
 			button.add_theme_color_override("font_color", grade_color)
@@ -3114,11 +3365,12 @@ func _build_smith_craft_list() -> void:
 		button.pressed.connect(_on_craft_recipe_pressed.bind(recipe_id))
 		_enable_touch_fallback(button, _on_craft_recipe_pressed.bind(recipe_id))
 		_npc_dialog_list.add_child(button)
+	_apply_touch_scrolls(_npc_dialog)
 
 
-## 제작 버튼 — GameSession.craft_item(recipe_id) 로 재료·골드를 소모하고 장신구 1개를 만든다.
+## 제작 버튼 — GameSession.craft_item(recipe_id, "town") 로 재료·골드를 소모하고 장비 1개를 만든다.
 func _on_craft_recipe_pressed(recipe_id: String) -> void:
-	var result: Dictionary = GameSession.craft_item(recipe_id)
+	var result: Dictionary = GameSession.craft_item(recipe_id, GameSession.CRAFTER_TIER_TOWN)
 	if not bool(result.get("ok", false)):
 		_npc_dialog_status.text = str(result.get("error", "제작할 수 없습니다."))
 		_npc_dialog_status.add_theme_color_override("font_color", Color(1.0, 0.55, 0.55, 1.0))
@@ -3143,6 +3395,7 @@ func _build_smith_dialog_refresh_craft() -> void:
 	_clear_container(_npc_dialog_list)
 	_smith_tab = "craft"
 	_build_smith_dialog()
+	_apply_touch_scrolls(_npc_dialog)
 	if _npc_dialog_status != null:
 		_npc_dialog_status.text = keep_status
 		_npc_dialog_status.add_theme_color_override("font_color", keep_color)
@@ -3441,6 +3694,10 @@ func _make_field_region_card(region: Dictionary) -> Button:
 	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(status_label)
 
+	var loot_summary: String = GameSession.field_region_loot_summary(region_id)
+	if loot_summary != "":
+		card.tooltip_text = "%s — %s" % [str(region.get("name", "")), loot_summary]
+		card.set_meta("loot_summary", loot_summary)
 	card.pressed.connect(_on_field_region_pressed.bind(region_id))
 	_enable_touch_fallback(card, _on_field_region_pressed.bind(region_id))
 	return card
@@ -3473,7 +3730,7 @@ func open_field_map() -> void:
 	if _field_map_modal == null:
 		return
 	if _field_map_status_label != null:
-		_field_map_status_label.text = "🌿 슬라임 · 🐖 돼지 · 🐗 멧돼지 서식지 — 지도 위 핀을 누르면 바로 입장! (1·2·3 버튼으로 서브존 선택) · 나머지 9개 구역은 준비 중입니다."
+		_field_map_status_label.text = "🌿 슬라임 · 🐖 돼지 · 🐗 멧돼지 서식지 — 지도 위 핀을 누르면 바로 입장! · Lv.30·40 장비는 해당 구역 제작상인, Lv.48 장비는 11~12구역 보스 전용 드랍! (나머지 9개 구역은 준비 중)"
 	_show_overlay(_field_map_modal)
 
 
@@ -3504,9 +3761,13 @@ func _on_field_region_pressed(region_id: String) -> void:
 	if region.is_empty():
 		return
 	if str(region.get("status", "")) != "open":
+		var loot_note: String = GameSession.field_region_loot_summary(region_id)
+		var locked_text: String = "🔒 %s은(는) 준비 중입니다. 추후 오픈 예정!" % str(region["name"])
+		if loot_note != "":
+			locked_text += " · %s" % loot_note
 		if _field_map_status_label != null:
-			_field_map_status_label.text = "🔒 %s은(는) 준비 중입니다. 추후 오픈 예정!" % str(region["name"])
-		_append_chat("[사냥터 지도] %s — 준비 중입니다." % str(region["name"]))
+			_field_map_status_label.text = locked_text
+		_append_chat("[사냥터 지도] %s — 준비 중입니다.%s" % [str(region["name"]), (" " + loot_note) if loot_note != "" else ""])
 		return
 	_enter_field_region(region_id)
 
@@ -3832,10 +4093,19 @@ func _build_trade_modal() -> void:
 	_trade_picker_panel.add_child(picker_box)
 	var picker_title := _make_label("가방에서 올릴 아이템 선택 (누르면 추가/제거)", 16, C_TEXT_DIM)
 	picker_box.add_child(picker_title)
+	var picker_scroll := ScrollContainer.new()
+	picker_scroll.name = "TradePickerScroll"
+	picker_scroll.custom_minimum_size = Vector2(0.0, 320.0)
+	picker_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	picker_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	picker_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	picker_box.add_child(picker_scroll)
 	_trade_picker_list = VBoxContainer.new()
 	_trade_picker_list.name = "TradeOfferPickerList"
+	_trade_picker_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_trade_picker_list.add_theme_constant_override("separation", 6)
-	picker_box.add_child(_trade_picker_list)
+	picker_scroll.add_child(_trade_picker_list)
+	_setup_touch_scroll(picker_scroll)
 	_trade_picker_close_button = _make_dark_button("TradeOfferCloseButton", "선택 닫기", 19, Vector2(0.0, 46.0))
 	_trade_picker_close_button.pressed.connect(_on_trade_picker_close_pressed)
 	picker_box.add_child(_trade_picker_close_button)
@@ -3958,6 +4228,7 @@ func _refresh_trade_picker() -> void:
 		button.disabled = _trade_locked
 		button.pressed.connect(_on_trade_pick_item.bind(uid))
 		_trade_picker_list.add_child(button)
+	_apply_touch_scrolls(_trade_modal)
 
 
 func _on_trade_gold_pressed() -> void:
