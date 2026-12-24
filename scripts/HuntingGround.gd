@@ -3274,17 +3274,17 @@ func _build_stage_label() -> void:
 
 
 func _build_codex_tab(parent: VBoxContainer) -> Control:
-	var made: Array = _make_menu_page("CodexTab", true)
+	var made: Array = _make_menu_page("CodexTab", false)
 	var page: PanelContainer = made[0]
 	var body: VBoxContainer = made[1]
 	parent.add_child(page)
 
-	var title := _make_label("📖 몬스터 도감", 24, C_GOLD)
+	var title := _make_label("📖 몬스터 도감", 24, C_UI_NAVY)
 	title.name = "CodexTitle"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	body.add_child(title)
 
-	var sub := _make_label("모든 서식지에서 처치한 몬스터가 기록됩니다. (처치 수는 저장됩니다)", 14, C_TEXT_DIM)
+	var sub := _make_label("모든 서식지에서 처치한 몬스터가 기록됩니다. (처치 수는 저장됩니다)", 14, C_UI_TEXT_DIM)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(sub)
@@ -3305,7 +3305,7 @@ func _build_codex_tab(parent: VBoxContainer) -> Control:
 
 	_codex_kill_labels.clear()
 	for group in CODEX_GROUPS:
-		var group_label := _make_label(str(group["title"]), 18, Color(0.72, 0.9, 0.98, 1.0))
+		var group_label := _make_label(str(group["title"]), 18, Color(0.20, 0.36, 0.62, 1.0))
 		group_label.name = "CodexGroup_" + str(group["id"])
 		list.add_child(group_label)
 		for species_id in group["species"]:
@@ -3314,8 +3314,8 @@ func _build_codex_tab(parent: VBoxContainer) -> Control:
 			var card := PanelContainer.new()
 			card.name = "CodexCard_" + str(species_id)
 			card.add_theme_stylebox_override("panel", _stylebox(
-				Color(0.2, 0.16, 0.08, 0.95) if is_named else Color(0.14, 0.17, 0.3, 0.95),
-				Color(0.98, 0.78, 0.32, 0.9) if is_named else Color(0.5, 0.6, 0.85, 0.55), 2, 12, 10.0, 8.0))
+				Color(1.0, 0.96, 0.84, 1.0) if is_named else Color(0.97, 0.98, 1.0, 1.0),
+				Color(0.94, 0.72, 0.24, 1.0) if is_named else C_UI_CARD_BORDER, 2, 12, 10.0, 8.0))
 			list.add_child(card)
 			var row := HBoxContainer.new()
 			row.add_theme_constant_override("separation", 10)
@@ -3337,9 +3337,9 @@ func _build_codex_tab(parent: VBoxContainer) -> Control:
 			info.add_theme_constant_override("separation", 2)
 			row.add_child(info)
 			var name_text: String = "%s  ·  Lv.%d  ·  %s" % [str(species["name"]), int(species["level"]), str(species["tier"])]
-			var name_label := _make_label(name_text, 18, TownActor.NAMED_NAME_COLOR if is_named else C_TEXT)
+			var name_label := _make_label(name_text, 18, Color(0.62, 0.34, 0.02, 1.0) if is_named else C_UI_TEXT_DARK)
 			info.add_child(name_label)
-			var desc_label := _make_label(str(species.get("desc", "")), 14, C_TEXT_DIM)
+			var desc_label := _make_label(str(species.get("desc", "")), 14, C_UI_TEXT_DIM)
 			desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			info.add_child(desc_label)
 			var kill_label := _make_label("", 15, Color(0.58, 0.92, 0.7, 1.0))
@@ -3361,16 +3361,16 @@ func _refresh_codex_tab() -> void:
 			label.add_theme_color_override("font_color", Color(0.58, 0.92, 0.7, 1.0))
 		else:
 			label.text = "미발견 — 아직 처치하지 않았습니다"
-			label.add_theme_color_override("font_color", Color(0.55, 0.6, 0.72, 1.0))
+			label.add_theme_color_override("font_color", C_UI_TEXT_DIM)
 
 
 func _build_settings_tab(parent: VBoxContainer) -> Control:
-	var made: Array = _make_menu_page("SettingsTab", true)
+	var made: Array = _make_menu_page("SettingsTab", false)
 	var page: PanelContainer = made[0]
 	var content: VBoxContainer = made[1]
 	parent.add_child(page)
 
-	var guide_title := _make_label("🗺️ 사냥터 안내 — " + str(_zone_cfg["name"]), 21, C_GOLD)
+	var guide_title := _make_label("🗺️ 사냥터 안내 — " + str(_zone_cfg["name"]), 21, C_UI_NAVY)
 	content.add_child(guide_title)
 
 	var scroll := ScrollContainer.new()
@@ -3411,7 +3411,7 @@ func _build_settings_tab(parent: VBoxContainer) -> Control:
 		"",
 		"현재 구역: %s (%s)" % [str(_zone_cfg["name"]), str(_zone_cfg["subtitle"])],
 	]
-	_guide_body_label = _make_label("\n".join(body_lines), 17, C_TEXT)
+	_guide_body_label = _make_label("\n".join(body_lines), 17, C_UI_TEXT_DARK)
 	_guide_body_label.name = "GuideBody"
 	_guide_body_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_guide_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -3419,7 +3419,7 @@ func _build_settings_tab(parent: VBoxContainer) -> Control:
 	scroll.add_child(_guide_body_label)
 	_setup_touch_scroll(scroll)
 
-	_logout_note_label = _make_label("게스트 모드 — 이 플레이는 저장되지 않습니다.", 15, C_TEXT_DIM)
+	_logout_note_label = _make_label("게스트 모드 — 이 플레이는 저장되지 않습니다.", 15, C_UI_TEXT_DIM)
 	_logout_note_label.name = "LogoutNoteLabel"
 	content.add_child(_logout_note_label)
 

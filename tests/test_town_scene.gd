@@ -999,7 +999,7 @@ func _run() -> void:
 	check(bag_count_label != null and bag_count_label.text == "가방 5/32", "Bag capacity label shows 가방 5/32 (%s)" % (bag_count_label.text if bag_count_label != null else "<null>"))
 	var bag_items_grid: GridContainer = _find(town, "BagItemsGrid")
 	check(bag_items_grid != null, "Bag items grid exists")
-	check(bag_items_grid.columns == 8, "Bag grid uses 8 columns (8×4 inventory) (got %d)" % (bag_items_grid.columns if bag_items_grid != null else -1))
+	check(bag_items_grid.columns == 5, "v19: Bag grid uses 5 columns per row (got %d)" % (bag_items_grid.columns if bag_items_grid != null else -1))
 	var bag_scroll: ScrollContainer = _find(town, "BagScroll")
 	check(bag_scroll != null and bag_scroll.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED, "BagScroll disables horizontal scrolling")
 	# 32칸(사용 중 4 + 빈 칸 28) + 32칸 끝의 캐시 확장 자리 1 = 33
@@ -1020,8 +1020,8 @@ func _run() -> void:
 	check(grid_expand_slot != null and grid_expand_slot.visible, "Bag expansion slot sits right after slot 32 in the grid")
 	var first_slot: Control = bag_items_grid.get_child(0)
 	check(first_slot.size.x >= 64.0 and first_slot.size.x <= 76.0 and absf(first_slot.size.x - first_slot.size.y) <= 2.0, "Bag slot is a compact square (~70x70) (got %s)" % str(first_slot.size))
-	check(bag_items_grid.size.x + 16.0 <= bag_scroll.size.x, "8-column grid fits inside BagScroll width with room for a vertical scrollbar (%s vs %s)" % [str(bag_items_grid.size), str(bag_scroll.size)])
-	check(bag_items_grid.get_child(7).position.y == first_slot.position.y and bag_items_grid.get_child(8).position.y > first_slot.position.y, "Bag grid lays out 8 square slots per row")
+	check(bag_items_grid.size.x + 16.0 <= bag_scroll.size.x, "v19: 5-column grid fits inside BagScroll width with room for a vertical scrollbar (%s vs %s)" % [str(bag_items_grid.size), str(bag_scroll.size)])
+	check(bag_items_grid.get_child(4).position.y == first_slot.position.y and bag_items_grid.get_child(5).position.y > first_slot.position.y, "v19: Bag grid lays out 5 square slots per row")
 
 	# 아이콘 · 이름 · 수량 배지 — 소모품만 xN 배지, 장비는 배지 없음 (x1 금지)
 	var bag_joined: String = _bag_grid_texts(bag_items_grid)
@@ -2567,7 +2567,391 @@ func _run() -> void:
 	realtime_cloud.realtime_outbox.clear()
 	realtime_cloud.rpc_mock = Callable()
 
+	# =====================================================================
+	# 15) v19 — 〈아이모〉 스타일 스킬창 · 인벤토리창 UI 개편
+	#     공통 모달(밝은 하늘색 프레임 · 네이비 헤더 · 왼쪽 세로 아이콘 탭) ·
+	#     스킬창 2분할(부채꼴 퀵슬롯 아크 + 7스킬 단계 칸 + 상세 팝업 [장착]) ·
+	#     인벤토리 2분할(캐릭터+9칸 장비 + 3서브탭 + 5열 가방 그리드)
+	# =====================================================================
+	gs.reset_session(gs.MODE_GUEST)
+	var v19_stats := {"str": 12, "vit": 12, "int": 7, "dex": 7, "mp": 7, "luk": 7}
+	check(gs.create_character(0, "원규", "male", "warrior", "short_cut", "brown", v19_stats), "v19: fresh warrior character created")
+	gs.enter_game(0)
+	gs.active_character()["level"] = 30
+	gs.ensure_character_skills(gs.active_character())
+	check(bool(gs.learn_skill("slash", 1).get("ok", false)) and bool(gs.learn_skill("slash", 2).get("ok", false)), "v19: learn 슬래시 1단 → 2단")
+	check(bool(gs.learn_skill("dash", 1).get("ok", false)), "v19: learn 돌진 1단")
+	check(bool(gs.learn_skill("mp_eater", 1).get("ok", false)), "v19: learn passive MP 이터 1단")
+	check(str(gs.character_slot_skill(0).get("id", "")) == "slash" and int(gs.character_slot_skill(0).get("tier", 0)) == 2 and str(gs.character_slot_skill(1).get("id", "")) == "dash", "v19: 슬래시 2단 in slot 1 · 돌진 1단 in slot 2 (auto-placed)")
+	if current_scene != null:
+		current_scene.queue_free()
+		await _wait(2)
+	var v19_town: Node = load("res://scenes/Town.tscn").instantiate()
+	root.add_child(v19_town)
+	current_scene = v19_town
+	await _wait(4)
+	v19_town.set_process(false)
+	var v19_menu_button: Button = _find(v19_town, "MenuButton") as Button
+	await _tap_control(v19_menu_button)
+	await _wait(2)
+	var v19_modal: Control = _find(v19_town, "MenuModal") as Control
+	check(v19_modal != null and v19_modal.visible, "v19: ☰ 메뉴 opens the redesigned MenuModal")
+
+	# --- 공통 모달 스타일: 밝은 하늘색 프레임 + 진한 네이비 헤더 바 + 왼쪽 세로 아이콘 탭 ---
+	var v19_panel: Control = v19_modal.find_child("Panel", true, false) as Control
+	var v19_panel_style: StyleBoxFlat = v19_panel.get_theme_stylebox("panel") as StyleBoxFlat
+	check(v19_panel_style != null and v19_panel_style.bg_color.get_luminance() > 0.75, "v19: modal frame uses a light sky-blue/grey fill (%s)" % str(v19_panel_style.bg_color if v19_panel_style != null else Color.BLACK))
+	var v19_header_bar: PanelContainer = _find(v19_town, "MenuHeaderBar") as PanelContainer
+	var v19_header_style: StyleBoxFlat = v19_header_bar.get_theme_stylebox("panel") as StyleBoxFlat if v19_header_bar != null else null
+	check(v19_header_style != null and _v19_col_close(v19_header_style.bg_color, Color(0.24, 0.28, 0.40, 1.0)) and v19_header_style.bg_color.get_luminance() < 0.4, "v19: top header bar is dark navy (0.24, 0.28, 0.40) (%s)" % str(v19_header_style.bg_color if v19_header_style != null else Color.BLACK))
+	var v19_close: Button = _find(v19_town, "MenuCloseButton") as Button
+	check(v19_close != null and v19_header_bar != null and v19_header_bar.is_ancestor_of(v19_close), "v19: ✕ MenuCloseButton sits inside the navy header bar")
+	_check_tappable(v19_close, "v19 MenuCloseButton")
+	var v19_rail: Control = _find(v19_town, "MenuTabRail") as Control
+	check(v19_rail != null, "v19: vertical icon tab rail exists on the left")
+	var v19_tab_ids := ["stats", "bag", "skills", "codex", "settings"]
+	var v19_rail_ok: bool = true
+	var v19_prev_y: float = -1.0
+	var v19_rail_x: float = -1.0
+	for tid in v19_tab_ids:
+		var tb: Button = _find(v19_town, "MenuTab_" + str(tid)) as Button
+		if tb == null or v19_rail == null or tb.get_parent() != v19_rail:
+			v19_rail_ok = false
+			continue
+		var tr: Rect2 = tb.get_global_rect()
+		if v19_rail_x < 0.0:
+			v19_rail_x = tr.position.x
+		if absf(tr.position.x - v19_rail_x) > 1.0 or tr.position.y <= v19_prev_y:
+			v19_rail_ok = false
+		v19_prev_y = tr.position.y
+	check(v19_rail_ok, "v19: all 5 MenuTab_* buttons stack vertically in the left icon rail")
+	var v19_bag_tab_btn: Button = _find(v19_town, "MenuTab_bag") as Button
+	var v19_bag_tab_style: StyleBoxFlat = v19_bag_tab_btn.get_theme_stylebox("normal") as StyleBoxFlat
+	var v19_skills_tab_btn_style: StyleBoxFlat = (_find(v19_town, "MenuTab_skills") as Button).get_theme_stylebox("normal") as StyleBoxFlat
+	check(v19_bag_tab_style != null and _v19_col_close(v19_bag_tab_style.bg_color, Color(0.23, 0.55, 0.91, 1.0)), "v19: active rail tab (가방) is highlighted blue (%s)" % str(v19_bag_tab_style.bg_color if v19_bag_tab_style != null else Color.BLACK))
+	check(v19_skills_tab_btn_style != null and v19_skills_tab_btn_style.bg_color.get_luminance() > 0.6, "v19: inactive rail tabs are pale lavender/sky (%s)" % str(v19_skills_tab_btn_style.bg_color if v19_skills_tab_btn_style != null else Color.BLACK))
+	check((_find(v19_town, "MenuHeaderTitle") as Label).text == "인벤토리" and (_find(v19_town, "MenuHeaderCaption") as Label).text == "INVENTORY", "v19: bag tab header shows INVENTORY / 인벤토리")
+	check(v19_panel.get_global_rect().end.x <= 720.5 and v19_panel.get_global_rect().end.y <= 1280.5 and v19_panel.get_global_rect().position.x >= 0.0, "v19: modal frame fits inside the 720x1280 viewport (%s)" % str(v19_panel.get_global_rect()))
+
+	# --- 인벤토리창: 좌우 2분할 (왼쪽 장비·캐릭터·3서브탭 / 오른쪽 가방 그리드) ---
+	var v19_bag_tab: Control = _find(v19_town, "BagTab") as Control
+	var v19_bag_split: Control = _find(v19_town, "BagSplit") as Control
+	var v19_bag_left: Control = _find(v19_town, "BagLeftPanel") as Control
+	var v19_bag_right: Control = _find(v19_town, "BagRightPanel") as Control
+	check(v19_bag_split != null and v19_bag_left != null and v19_bag_right != null, "v19: inventory has BagSplit with BagLeftPanel + BagRightPanel")
+	check(v19_bag_left.get_global_rect().end.x <= v19_bag_right.get_global_rect().position.x + 0.5, "v19: inventory left panel sits left of the right bag panel")
+	check(v19_bag_tab.is_visible_in_tree() and v19_bag_tab.get_child_count() >= 1, "v19: BagTab is the visible page on open")
+	var v19_portrait_frame: Control = _find(v19_town, "BagPortraitFrame") as Control
+	var v19_portrait = _find(v19_town, "BagPortrait")
+	var v19_equip: Array = []
+	for i in range(9):
+		v19_equip.append(_find(v19_town, "EquipSlot%d" % i) as Button)
+	check(v19_portrait != null and v19_portrait.is_visible_in_tree() and v19_portrait.base_sprite_name() == "base_male_underwear" and v19_portrait.hair_sprite_name() == "hair_m_shortcut", "v19: center BagPortrait previews the player's standing SD character (body + hair)")
+	check(v19_portrait != null and not v19_portrait.equip_visual.is_empty() and int(v19_portrait.equip_visual.get("weapon", -1)) >= 0 and int(v19_portrait.equip_visual.get("armor", -1)) >= 0, "v19: BagPortrait reflects currently equipped gear overlays (%s)" % str(v19_portrait.equip_visual if v19_portrait != null else {}))
+	var v19_equip_all_in_left: bool = true
+	for i in range(9):
+		var eb: Button = v19_equip[i]
+		if eb == null or not eb.is_visible_in_tree() or not v19_bag_left.get_global_rect().encloses(eb.get_global_rect()):
+			v19_equip_all_in_left = false
+	check(v19_equip_all_in_left, "v19: all 9 equipment slots (EquipSlot0-8) sit inside BagLeftPanel around the character")
+	var v19_left_x: float = v19_equip[2].get_global_rect().position.x
+	check(absf(v19_equip[3].get_global_rect().position.x - v19_left_x) < 1.0 and absf(v19_equip[4].get_global_rect().position.x - v19_left_x) < 1.0, "v19: left column stacks helmet/armor/gloves (EquipSlot2,3,4)")
+	var v19_right_x: float = v19_equip[6].get_global_rect().position.x
+	check(absf(v19_equip[7].get_global_rect().position.x - v19_right_x) < 1.0 and absf(v19_equip[5].get_global_rect().position.x - v19_right_x) < 1.0 and v19_left_x < v19_right_x, "v19: right column stacks necklace/ring/boots (EquipSlot6,7,5)")
+	var v19_pf_rect: Rect2 = v19_portrait_frame.get_global_rect()
+	check(v19_equip[0].get_global_rect().end.y <= v19_pf_rect.position.y + 1.0 and v19_equip[1].get_global_rect().end.y <= v19_pf_rect.position.y + 1.0, "v19: weapon + offhand slots sit above the character preview")
+	check(v19_equip[8].get_global_rect().position.y >= v19_pf_rect.end.y - 1.0 and v19_equip[8].get_global_rect().size.x <= 60.0 and absf(v19_equip[8].get_global_rect().get_center().x - v19_pf_rect.get_center().x) <= 2.0, "v19: belt slot (EquipSlot8) is a square slot centered below the preview (%s)" % str(v19_equip[8].get_global_rect()))
+	# 착용 장비 강화 +N 배지
+	gs.active_character()["equipment"]["weapon"]["enhance"] = 3
+	v19_town._refresh_bag_modal()
+	await _wait(2)
+	var v19_enh: Label = v19_equip[0].get_node_or_null("EquipEnhance_weapon") as Label
+	check(v19_enh != null and v19_enh.visible and v19_enh.text == "+3", "v19: equipped weapon slot shows the +3 enhancement badge (%s)" % (v19_enh.text if v19_enh != null else "<null>"))
+	gs.active_character()["equipment"]["weapon"]["enhance"] = 0
+	v19_town._refresh_bag_modal()
+	await _wait(2)
+	check(v19_enh != null and not v19_enh.visible, "v19: +N badge hides for unenhanced gear")
+	# 오른쪽 정보 바 — 가방 칸 수 · 골드 · 젬
+	check((_find(v19_town, "BagCountLabel") as Label).text == "가방 5/32", "v19: BagCountLabel shows 가방 5/32")
+	check((_find(v19_town, "BagGoldLabel") as Label).text.contains("5,000"), "v19: BagGoldLabel shows gold 5,000")
+	check((_find(v19_town, "BagGemLabel") as Label).text == "💎 0", "v19: BagGemLabel shows 💎 0 (gem currency placeholder)")
+	check(_find(v19_town, "BagInfoBar").get_global_rect().position.y < _find(v19_town, "BagHeaderBar").get_global_rect().position.y and _find(v19_town, "BagHeaderBar").get_global_rect().position.y < _find(v19_town, "BagScroll").get_global_rect().position.y, "v19: right panel orders info bar → 가방 header → bag grid")
+	var v19_bag_grid: GridContainer = _find(v19_town, "BagItemsGrid") as GridContainer
+	var v19_bag_scroll: ScrollContainer = _find(v19_town, "BagScroll") as ScrollContainer
+	var v19_bag_slot0: Button = _find(v19_town, "BagItemButton_%d" % int(gs.active_inventory()[0].get("uid", 0))) as Button
+	check(v19_bag_grid.columns == 5 and v19_bag_grid.size.x + 16.0 <= v19_bag_scroll.size.x, "v19: square bag grid uses 5 columns and fits BagScroll width (%s vs %s)" % [str(v19_bag_grid.size), str(v19_bag_scroll.size)])
+	check(v19_bag_slot0 != null and v19_bag_slot0.size.x == 64.0 and is_equal_approx(v19_bag_slot0.size.x, v19_bag_slot0.size.y), "v19: each bag slot is a 64x64 square (%s)" % str(v19_bag_slot0.size if v19_bag_slot0 != null else Vector2.ZERO))
+	check(v19_bag_scroll.get_global_rect().position.x >= v19_bag_right.get_global_rect().position.x and v19_bag_right.get_global_rect().encloses(v19_bag_scroll.get_global_rect()), "v19: BagScroll sits inside the right BagRightPanel")
+	check(_find(v19_town, "BagScroll").get_global_rect().end.y <= v19_panel.get_global_rect().end.y, "v19: bag grid and expand button stay inside the modal frame")
+	# 하단 3서브탭
+	var v19_sub_quick: Button = _find(v19_town, "BagSubTab_quick") as Button
+	var v19_sub_stats: Button = _find(v19_town, "BagSubTab_stats") as Button
+	var v19_sub_auto: Button = _find(v19_town, "BagSubTab_auto") as Button
+	check(v19_sub_quick != null and v19_sub_stats != null and v19_sub_auto != null, "v19: 3 sub-tabs exist — 퀵슬롯 · 스탯정보 · 자동사용")
+	check(v19_sub_quick.text == "퀵슬롯" and v19_sub_stats.text == "스탯정보" and v19_sub_auto.text == "자동사용", "v19: sub-tab labels are 퀵슬롯 / 스탯정보 / 자동사용")
+	check((_find(v19_town, "BagSubPage_quick") as Control).is_visible_in_tree() and not (_find(v19_town, "BagSubPage_stats") as Control).is_visible_in_tree(), "v19: 퀵슬롯 sub-tab is open by default")
+	check(v19_bag_left.get_global_rect().encloses((_find(v19_town, "BagSubTabHost") as Control).get_global_rect()), "v19: 3 sub-tabs and their content sit inside the left panel")
+	# 퀵슬롯 서브탭 — 원형 4칸 + 페이지 1,2
+	check((_find(v19_town, "BagQuickSlot_0") as Control).is_visible_in_tree() and (_find(v19_town, "BagQuickSlot_3") as Control).is_visible_in_tree() and not (_find(v19_town, "BagQuickSlot_4") as Control).is_visible_in_tree(), "v19: 퀵슬롯 sub-tab shows 4 slots of page 1 and hides page 2")
+	check((_find(v19_town, "BagQuickPageButton_0") as Button).text == "1" and (_find(v19_town, "BagQuickPageButton_1") as Button).text == "2", "v19: 퀵슬롯 sub-tab has page buttons 1 and 2")
+	var v19_bq0: Button = _find(v19_town, "BagQuickSlot_0") as Button
+	check(v19_bq0.text == "⚔️" and (v19_bq0.get_node("QuickBadge") as Label).text == "LV2", "v19: 퀵슬롯 1 shows 슬래시 icon + LV2 badge (%s / %s)" % [v19_bq0.text, (v19_bq0.get_node("QuickBadge") as Label).text])
+	await _tap_control(_find(v19_town, "BagQuickPageButton_1") as Button)
+	await _wait(2)
+	check((_find(v19_town, "BagQuickSlot_4") as Control).is_visible_in_tree() and not (_find(v19_town, "BagQuickSlot_0") as Control).is_visible_in_tree(), "v19: 퀵슬롯 page 2 button shows slots 5–8")
+	var v19_bq4: Button = _find(v19_town, "BagQuickSlot_4") as Button
+	check(v19_bq4.text == "🔒" or v19_bq4.text == "", "v19: empty quick slot on page 2 shows a lock/empty circle (%s)" % v19_bq4.text)
+	await _tap_control(_find(v19_town, "BagQuickPageButton_0") as Button)
+	await _wait(2)
+	# 스탯정보 서브탭
+	await _tap_control(v19_sub_stats)
+	await _wait(2)
+	check((_find(v19_town, "BagSubPage_stats") as Control).is_visible_in_tree() and not (_find(v19_town, "BagSubPage_quick") as Control).is_visible_in_tree(), "v19: tapping 스탯정보 switches the sub-tab page")
+	var v19_s_lv: Label = _find(v19_town, "BagStatLine_Lv") as Label
+	var v19_s_hp: Label = _find(v19_town, "BagStatLine_HP") as Label
+	var v19_s_mp: Label = _find(v19_town, "BagStatLine_MP") as Label
+	var v19_s_atk: Label = _find(v19_town, "BagStatLine_ATK") as Label
+	var v19_s_def: Label = _find(v19_town, "BagStatLine_DEF") as Label
+	var v19_s_crit: Label = _find(v19_town, "BagStatLine_CRIT") as Label
+	var v19_s_fire: Label = _find(v19_town, "BagStatLine_FireRes") as Label
+	check(v19_s_lv.text.contains("Lv.30") and v19_s_lv.text.contains("워리어"), "v19: 스탯정보 shows 레벨 + 직업 (%s)" % v19_s_lv.text)
+	check(v19_s_hp.text.contains("/") and v19_s_mp.text.contains("/"), "v19: 스탯정보 shows HP · MP (%s · %s)" % [v19_s_hp.text, v19_s_mp.text])
+	check(v19_s_atk.text != "-" and v19_s_def.text != "-" and v19_s_crit.text.contains("%") and v19_s_fire.text == "0", "v19: 스탯정보 shows 공격력 · 방어력 · 크리티컬% · 화염저항 (%s · %s · %s · %s)" % [v19_s_atk.text, v19_s_def.text, v19_s_crit.text, v19_s_fire.text])
+	var v19_stats_summary: Label = _find(v19_town, "BagStatsLabel") as Label
+	var v19_stats_ok: bool = true
+	for token in ["STR 12", "VIT 12", "INT 7", "DEX 7", "MP 7", "LUK 7"]:
+		if not v19_stats_summary.text.contains(token):
+			v19_stats_ok = false
+	check(v19_stats_ok, "v19: 스탯정보 lists all 6 stats STR/VIT/INT/DEX/MP/LUK (%s)" % v19_stats_summary.text)
+	# 자동사용 서브탭
+	await _tap_control(v19_sub_auto)
+	await _wait(2)
+	check((_find(v19_town, "BagSubPage_auto") as Control).is_visible_in_tree(), "v19: tapping 자동사용 switches the sub-tab page")
+	var v19_auto_body: Label = _find(v19_town, "BagAutoUseBody") as Label
+	check(v19_auto_body != null and v19_auto_body.text.contains("자동 발동") and v19_auto_body.text.contains("물약") and v19_auto_body.text.contains("25%") and v19_auto_body.text.contains("준비 중"), "v19: 자동사용 explains auto-hunt skill casting, potion touching (auto potion 미구현) and the 25% HP stop")
+
+	# --- 인벤토리 퀵슬롯을 탭하면 스킬창으로 넘어가 그 슬롯을 선택한 채 연다 ---
+	await _tap_control(v19_sub_quick)
+	await _wait(2)
+	await _tap_control(v19_bq0)
+	await _wait(3)
+	check(v19_town.menu_active_tab() == "skills" and v19_town.skill_selected_slot() == 0 and v19_town.skill_quick_page() == 0, "v19: tapping a bag quick slot jumps to the 스킬 tab with that slot selected")
+	check((_find(v19_town, "MenuHeaderTitle") as Label).text == "스킬" and (_find(v19_town, "MenuHeaderCaption") as Label).text == "SKILL", "v19: skills tab header shows SKILL / 스킬")
+
+	# --- 스킬창: 좌우 2분할 — 왼쪽 부채꼴 퀵슬롯 아크 / 오른쪽 7스킬 목록 ---
+	var v19_skills_tab: Control = _find(v19_town, "SkillsTab") as Control
+	var v19_skills_split: Control = _find(v19_town, "SkillsSplit") as Control
+	var v19_quick_panel: Control = _find(v19_town, "SkillsQuickPanel") as Control
+	var v19_list_panel: Control = _find(v19_town, "SkillsListPanel") as Control
+	check(v19_skills_split != null and v19_quick_panel != null and v19_list_panel != null and v19_skills_tab.is_visible_in_tree(), "v19: SkillsTab has SkillsSplit with SkillsQuickPanel + SkillsListPanel")
+	check(v19_quick_panel.get_global_rect().end.x <= v19_list_panel.get_global_rect().position.x + 0.5, "v19: skills quick-slot preview panel sits left of the skill list panel")
+	var v19_arc: Control = v19_town.skill_quick_arc()
+	check(v19_arc != null and v19_arc.is_visible_in_tree() and v19_arc.has_method("set_weapon_kind") and str(v19_arc.get("weapon_kind")) == "sword", "v19: arc canvas exists and shows the warrior sword as default weapon (%s)" % str(v19_arc.get("weapon_kind") if v19_arc != null else "<null>"))
+	check((_find(v19_town, "SkillPageButton_0") as Button).text == "1" and (_find(v19_town, "SkillPageButton_1") as Button).text == "2", "v19: skill quick-slot page buttons 1 and 2 exist")
+	var v19_page0_btn: Button = _find(v19_town, "SkillPageButton_0") as Button
+	var v19_page0_style: StyleBoxFlat = v19_page0_btn.get_theme_stylebox("normal") as StyleBoxFlat
+	check(v19_page0_style != null and _v19_col_close(v19_page0_style.bg_color, Color(0.23, 0.55, 0.91, 1.0)), "v19: selected quick-slot page button is blue (%s)" % str(v19_page0_style.bg_color if v19_page0_style != null else Color.BLACK))
+	var v19_arc_origin: Vector2 = v19_arc.get_global_rect().position
+	var v19_arc_center := Vector2(145.0, 188.0)
+	var v19_arc_ok: bool = true
+	var v19_prev_angle: float = -999.0
+	for i in range(4):
+		var qs: Button = v19_town.skill_quick_slot_button(i)
+		if qs == null or not qs.is_visible_in_tree():
+			v19_arc_ok = false
+			continue
+		var local_center: Vector2 = qs.get_global_rect().get_center() - v19_arc_origin
+		var dist: float = local_center.distance_to(v19_arc_center)
+		if absf(dist - 98.0) > 3.0:
+			v19_arc_ok = false
+		var ang: float = fposmod(rad_to_deg(atan2(local_center.y - v19_arc_center.y, local_center.x - v19_arc_center.x)), 360.0)
+		if ang <= v19_prev_angle:
+			v19_arc_ok = false
+		v19_prev_angle = ang
+	check(v19_arc_ok, "v19: 4 circular quick slots sit on an arc (radius ~98px) around the weapon circle, bottom-left → upper-right")
+	var v19_sq0: Button = v19_town.skill_quick_slot_button(0)
+	var v19_sq3: Button = v19_town.skill_quick_slot_button(3)
+	var v19_c0: Vector2 = v19_sq0.get_global_rect().get_center() - v19_arc_origin
+	var v19_c3: Vector2 = v19_sq3.get_global_rect().get_center() - v19_arc_origin
+	check(v19_c0.y > v19_arc_center.y and v19_c3.x > v19_arc_center.x and v19_c0.x < v19_arc_center.x, "v19: slot 1 sits lower-left and slot 4 upper-right of the weapon circle (c0=%s c3=%s)" % [str(v19_c0), str(v19_c3)])
+	check(v19_sq0.text == "⚔️" and (v19_sq0.get_node("QuickBadge") as Label).text == "LV2", "v19: arc slot 1 shows 슬래시 icon + LV2 badge (%s / %s)" % [v19_sq0.text, (v19_sq0.get_node("QuickBadge") as Label).text])
+	var v19_sq1: Button = v19_town.skill_quick_slot_button(1)
+	check(v19_sq1.text == "💨" and (v19_sq1.get_node("QuickBadge") as Label).text == "LV1", "v19: arc slot 2 shows 돌진 icon + LV1 badge (%s / %s)" % [v19_sq1.text, (v19_sq1.get_node("QuickBadge") as Label).text])
+	var v19_sq2: Button = v19_town.skill_quick_slot_button(2)
+	check(v19_sq2.text == "🔒", "v19: empty arc slot shows a lock (%s)" % v19_sq2.text)
+	check(not v19_town.skill_quick_slot_button(4).is_visible_in_tree(), "v19: page 2 slots stay hidden until the 2nd page button is tapped")
+	# 오른쪽 — 진한 네이비 '스킬' 헤더 + 7스킬 원형 아이콘 + 단계 칸
+	var v19_list_header: Control = _find(v19_town, "SkillsListHeader") as Control
+	var v19_list_header_style: StyleBoxFlat = (v19_list_header as PanelContainer).get_theme_stylebox("panel") as StyleBoxFlat
+	check(v19_list_header != null and v19_list_header_style != null and _v19_col_close(v19_list_header_style.bg_color, Color(0.24, 0.28, 0.40, 1.0)), "v19: right skill list has its dark navy 스킬 header bar")
+	check((_find(v19_town, "SkillsListHeaderLabel") as Label).text == "스킬", "v19: right list header reads 스킬")
+	var v19_skill_ids := ["slash", "mp_eater", "dash", "iron_body", "multi_slash", "bloodthirst", "whirlwind"]
+	var v19_icons_ok: bool = true
+	for sid in v19_skill_ids:
+		var ib: Button = v19_town.skill_icon_button(str(sid))
+		if ib == null or not ib.is_visible_in_tree() or ib.text != str(gs.skill_def(str(sid)).get("icon", "")):
+			v19_icons_ok = false
+	check(v19_icons_ok, "v19: right panel shows all 7 warrior skill icons with their class icons")
+	var v19_grid: GridContainer = _find(v19_town, "SkillsGrid") as GridContainer
+	check(v19_grid.columns == 4 and v19_grid.get_child_count() == 7, "v19: 7 skill cells are laid out in a 4-column grid (%d cols · %d cells)" % [v19_grid.columns, v19_grid.get_child_count()])
+	check(v19_town.skill_pip_count("slash") == 4 and v19_town.skill_pip_count("mp_eater") == 4 and v19_town.skill_pip_count("dash") == 3 and v19_town.skill_pip_count("whirlwind") == 3, "v19: tier pips count equals max_tier — 4 for Lv1/Lv5 skills, 3 for the rest")
+	var v19_pip_style = func(node_name: String) -> StyleBoxFlat:
+		var p: PanelContainer = _find(v19_town, node_name) as PanelContainer
+		return p.get_theme_stylebox("panel") as StyleBoxFlat if p != null else null
+	var v19_pip_slash1: StyleBoxFlat = v19_pip_style.call("SkillPip_slash_1")
+	var v19_pip_slash2: StyleBoxFlat = v19_pip_style.call("SkillPip_slash_2")
+	var v19_pip_slash3: StyleBoxFlat = v19_pip_style.call("SkillPip_slash_3")
+	var v19_pip_eater1: StyleBoxFlat = v19_pip_style.call("SkillPip_mp_eater_1")
+	var v19_pip_eater2: StyleBoxFlat = v19_pip_style.call("SkillPip_mp_eater_2")
+	var v19_pip_dash1: StyleBoxFlat = v19_pip_style.call("SkillPip_dash_1")
+	var v19_pip_dash2: StyleBoxFlat = v19_pip_style.call("SkillPip_dash_2")
+	check(v19_town.skill_pip_filled("slash", 0) and v19_town.skill_pip_filled("slash", 1) and not v19_town.skill_pip_filled("slash", 2) and not v19_town.skill_pip_filled("slash", 3), "v19: 슬래시 2단 fills 2 of 4 pips and leaves the rest grey")
+	check(v19_pip_slash1 != null and _v19_col_close(v19_pip_slash1.bg_color, Color(0.97, 0.80, 0.26, 1.0)) and v19_pip_slash2 != null and _v19_col_close(v19_pip_slash2.bg_color, Color(0.97, 0.80, 0.26, 1.0)), "v19: learned active-skill pips are gold/yellow (%s)" % str(v19_pip_slash1.bg_color if v19_pip_slash1 != null else Color.BLACK))
+	check(v19_pip_slash3 != null and _v19_col_close(v19_pip_slash3.bg_color, Color(0.74, 0.79, 0.87, 1.0)), "v19: unlearned tier pips are grey (%s)" % str(v19_pip_slash3.bg_color if v19_pip_slash3 != null else Color.BLACK))
+	check(v19_pip_eater1 != null and _v19_col_close(v19_pip_eater1.bg_color, Color(0.34, 0.64, 0.96, 1.0)) and v19_pip_eater2 != null and _v19_col_close(v19_pip_eater2.bg_color, Color(0.74, 0.79, 0.87, 1.0)), "v19: learned passive-skill pip is blue and the next is grey (%s)" % str(v19_pip_eater1.bg_color if v19_pip_eater1 != null else Color.BLACK))
+	check(v19_town.skill_pip_filled("dash", 0) and not v19_town.skill_pip_filled("dash", 1) and not v19_town.skill_pip_filled("dash", 2) and v19_pip_dash1 != null and v19_pip_dash2 != null, "v19: 돌진 1단 fills 1 of 3 pips")
+	check(v19_town.skill_icon_button("slash").modulate.a >= 0.99 and v19_town.skill_icon_button("whirlwind").modulate.a < 0.99, "v19: unlearned skill icons are dimmed (modulate a=%.2f) while learned ones stay bright" % v19_town.skill_icon_button("whirlwind").modulate.a)
+	check(v19_town.skill_info_text("slash").contains("피해 260%") and v19_town.skill_info_head_label("slash").text.contains("습득 · 2단"), "v19: legacy skill info accessors still expose updated 슬래시 2단 data")
+
+	# --- 상세 툴팁 팝업 (어두운 반투명 카드) ---
+	await _tap_control(v19_town.skill_icon_button("dash"))
+	await _wait(2)
+	check(v19_town.skill_detail_visible(), "v19: tapping a skill icon opens the dark translucent detail popup")
+	var v19_layer: Control = v19_town.skill_detail_layer()
+	var v19_card: Control = _find(v19_town, "SkillDetailCard") as Control
+	var v19_card_style: StyleBoxFlat = (v19_card as PanelContainer).get_theme_stylebox("panel") as StyleBoxFlat
+	check(v19_card_style != null and v19_card_style.bg_color.r < 0.25 and v19_card_style.bg_color.a >= 0.85 and v19_card_style.bg_color.a < 1.0, "v19: detail popup card is dark and slightly translucent (%s)" % str(v19_card_style.bg_color if v19_card_style != null else Color.BLACK))
+	check(v19_town.skill_detail_title_label().text == "돌진 1/3", "v19: popup title shows 스킬명 현재단/최대단 — %s" % v19_town.skill_detail_title_label().text)
+	check((_find(v19_town, "SkillDetailReqLabel") as Label).text == "요구 레벨 10" and (_find(v19_town, "SkillDetailTypeLabel") as Label).text == "액티브", "v19: popup meta shows 요구 레벨 10 · 액티브")
+	check((_find(v19_town, "SkillDetailDesc") as Label).text.contains("달려가"), "v19: popup shows the one-line skill description")
+	check(v19_town.skill_detail_tier_visible(0) and v19_town.skill_detail_tier_visible(1) and v19_town.skill_detail_tier_visible(2) and not v19_town.skill_detail_tier_visible(3), "v19: 돌진 (max 3) shows I–III tiers and hides IV")
+	var v19_t1: Label = _find(v19_town, "SkillDetailTier_1") as Label
+	var v19_t2: Label = _find(v19_town, "SkillDetailTier_2") as Label
+	check(v19_t1.text.begins_with("I. ") and v19_t1.text.contains("피해 160%") and v19_t1.text.contains("1.2초 기절") and v19_t1.text.contains("Lv.10"), "v19: tier I line shows BALANCE numbers (%s)" % v19_t1.text)
+	check(v19_t2.text.begins_with("II. ") and v19_t2.text.contains("피해 210%"), "v19: tier II line shows next-tier BALANCE numbers (%s)" % v19_t2.text)
+	check(v19_t1.get_theme_color("font_color").g > v19_t1.get_theme_color("font_color").r and v19_t1.get_theme_color("font_color").g > 0.85, "v19: learned tier line is bright green (%s)" % str(v19_t1.get_theme_color("font_color")))
+	check(v19_t2.get_theme_color("font_color").g < 0.75 and v19_t2.get_theme_color("font_color").g < v19_t1.get_theme_color("font_color").g, "v19: unlearned tier line is grey/dim (%s)" % str(v19_t2.get_theme_color("font_color")))
+	var v19_equip_btn: Button = v19_town.skill_detail_equip_button()
+	check(v19_equip_btn.visible and v19_equip_btn.text == "장착", "v19: learned active skill shows the blue [장착] button")
+	_check_tappable(v19_equip_btn, "v19 SkillDetailEquipButton")
+	var v19_equip_style: StyleBoxFlat = v19_equip_btn.get_theme_stylebox("normal") as StyleBoxFlat
+	check(v19_equip_style != null and _v19_col_close(v19_equip_style.bg_color, Color(0.23, 0.55, 0.91, 1.0)), "v19: [장착] button is blue (%s)" % str(v19_equip_style.bg_color if v19_equip_style != null else Color.BLACK))
+	check(v19_town.skill_detail_note_label().visible and v19_town.skill_detail_note_label().text.contains("1번 슬롯에 장착"), "v19: popup [장착] targets the selected slot 1 (%s)" % v19_town.skill_detail_note_label().text)
+	# 닫기 ✕
+	await _tap_control(_find(v19_town, "SkillDetailCloseButton") as Button)
+	await _wait(2)
+	check(not v19_town.skill_detail_visible(), "v19: popup ✕ closes the detail card")
+
+	# --- 페이지 2로 이동해 슬롯 선택 → [장착] 으로 돌진을 5번 슬롯에 옮긴다 ---
+	await _tap_control(_find(v19_town, "SkillPageButton_1") as Button)
+	await _wait(2)
+	check(v19_town.skill_quick_page() == 1 and v19_town.skill_quick_slot_button(4).is_visible_in_tree() and not v19_town.skill_quick_slot_button(0).is_visible_in_tree(), "v19: page button 2 switches the arc to slots 5–8")
+	check(v19_town.skill_selected_slot() == -1, "v19: changing page clears the quick-slot selection")
+	var v19_p2_btn_style: StyleBoxFlat = (_find(v19_town, "SkillPageButton_1") as Button).get_theme_stylebox("normal") as StyleBoxFlat
+	check(v19_p2_btn_style != null and _v19_col_close(v19_p2_btn_style.bg_color, Color(0.23, 0.55, 0.91, 1.0)), "v19: page 2 button becomes the blue active button")
+	await _tap_control(v19_town.skill_quick_slot_button(4))
+	await _wait(2)
+	check(v19_town.skill_selected_slot() == 4 and (v19_town.skill_quick_slot_button(4).get_theme_stylebox("normal") as StyleBoxFlat).border_width_left == 4, "v19: tapping an arc slot selects it with a thick gold ring")
+	check((_find(v19_town, "SkillQuickStatusLabel") as Label).text.contains("5번 슬롯") and not (_find(v19_town, "SkillClearButton") as Button).visible, "v19: selected empty slot shows '5번 슬롯 · 비어 있음' and hides [해제]")
+	await _tap_control(v19_town.skill_icon_button("dash"))
+	await _wait(2)
+	check(v19_town.skill_detail_note_label().text.contains("5번 슬롯에 장착"), "v19: with slot 5 selected the popup targets 5번 슬롯 (%s)" % v19_town.skill_detail_note_label().text)
+	await _tap_control(v19_town.skill_detail_equip_button())
+	await _wait(3)
+	check(str(gs.character_slot_skill(4).get("id", "")) == "dash" and int(gs.character_slot_skill(4).get("tier", 0)) == 1 and gs.character_slot_skill(1).is_empty(), "v19: [장착] moved 돌진 from slot 2 to the chosen 5번 슬롯 and emptied slot 2")
+	check(not v19_town.skill_detail_visible(), "v19: detail popup closes after equipping")
+	check(v19_town.skill_selected_slot() == 4, "v19: the equipped slot stays selected")
+	check(" ".join(v19_town.chat_history()).contains("[시스템] 돌진 1단을 5번 퀵슬롯에 장착했습니다."), "v19: equip is logged in chat (%s)" % " | ".join(v19_town.chat_history().slice(-1)))
+	check(v19_town.skill_quick_slot_button(4).text == "💨" and (v19_town.skill_quick_slot_button(4).get_node("QuickBadge") as Label).text == "LV1", "v19: arc slot 5 now shows 돌진 + LV1 badge")
+	check((_find(v19_town, "SkillQuickStatusLabel") as Label).text.contains("돌진 1단") and (_find(v19_town, "SkillClearButton") as Button).visible, "v19: selected occupied slot shows its skill and reveals [해제]")
+	# 해제 — 슬롯은 비지만 배운 단계는 유지
+	await _tap_control(_find(v19_town, "SkillClearButton") as Button)
+	await _wait(3)
+	check(gs.character_slot_skill(4).is_empty() and gs.character_skill_tier("dash") == 1 and gs.character_has_skill("dash"), "v19: [해제] empties the slot while the learned 돌진 1단 stays in active_skills")
+	check(not (_find(v19_town, "SkillClearButton") as Button).visible and (_find(v19_town, "SkillQuickStatusLabel") as Label).text.contains("비어 있음"), "v19: [해제] hides again and the status reads 비어 있음 for the empty slot")
+	await _tap_control(v19_town.skill_icon_button("dash"))
+	await _wait(2)
+	check(v19_town.skill_detail_title_label().text == "돌진 1/3" and v19_town.skill_detail_equip_button().visible, "v19: after unequip the skill is still learned — popup shows 돌진 1/3 with [장착]")
+	await _tap_control(v19_town.skill_detail_equip_button())
+	await _wait(3)
+	check(str(gs.character_slot_skill(4).get("id", "")) == "dash", "v19: [장착] re-equips the learned, unequipped 돌진 into the selected slot")
+	# 패시브 팝업
+	await _tap_control(v19_town.skill_icon_button("mp_eater"))
+	await _wait(2)
+	check(v19_town.skill_detail_title_label().text == "MP 이터 1/4" and (_find(v19_town, "SkillDetailTypeLabel") as Label).text == "패시브", "v19: passive popup title MP 이터 1/4 · 패시브")
+	check(not v19_town.skill_detail_equip_button().visible and v19_town.skill_detail_passive_label().visible and v19_town.skill_detail_passive_label().text == "패시브 (자동 적용)", "v19: passive popup hides [장착] and shows '패시브 (자동 적용)'")
+	check(v19_town.skill_detail_tier_visible(3) and v19_town.skill_detail_tier_text(0).contains("100%") and v19_town.skill_detail_tier_text(1).contains("90%"), "v19: MP 이터 popup lists 4 tiers with BALANCE numbers (100% · 90%)")
+	# 미습득 액티브 팝업
+	await _tap(Vector2(20.0, 640.0))
+	await _wait(2)
+	check(not v19_town.skill_detail_visible(), "v19: tapping the dark scrim closes the popup")
+	await _tap_control(v19_town.skill_icon_button("whirlwind"))
+	await _wait(2)
+	check(v19_town.skill_detail_title_label().text == "회전 베기 0/3" and not v19_town.skill_detail_equip_button().visible and v19_town.skill_detail_note_label().visible and v19_town.skill_detail_note_label().text.contains("미습득"), "v19: unlearned skill popup shows 0/3, hides [장착] and says 미습득")
+	check(v19_town.skill_detail_tier_visible(2) and not v19_town.skill_detail_tier_visible(3) and (_find(v19_town, "SkillDetailTier_1") as Label).get_theme_color("font_color").g < 0.75, "v19: unlearned skill's tier lines are all grey")
+	await _tap_control(v19_town.skill_icon_button("whirlwind"))
+	await _wait(2)
+	await _tap_control(_find(v19_town, "SkillDetailCloseButton") as Button)
+	await _wait(2)
+	# 직업별 기본 무기 — 레인저 활 · 메이지 지팡이
+	gs.create_character(1, "하린", "female", "ranger", "bob", "black", v19_stats)
+	gs.create_character(2, "도니", "female", "mage", "wave", "white", v19_stats)
+	check(gs.set_active_slot(1), "v19: switch active character to ranger slot")
+	v19_town._refresh_skills_tab()
+	await _wait(2)
+	check(str(v19_arc.get("weapon_kind")) == "bow" and v19_town.skill_icon_button("double_shot") != null and v19_town.skill_icon_button("slash") == null, "v19: ranger skills tab draws a bow weapon circle and lists ranger skills")
+	check(gs.set_active_slot(2), "v19: switch active character to mage slot")
+	v19_town._refresh_skills_tab()
+	await _wait(2)
+	check(str(v19_arc.get("weapon_kind")) == "staff" and v19_town.skill_icon_button("fireball") != null and v19_town.skill_icon_button("double_shot") == null, "v19: mage skills tab draws a staff weapon circle and lists mage skills")
+	check(gs.set_active_slot(0), "v19: restore active character to the warrior slot")
+	v19_town._refresh_hud()
+	v19_town._refresh_skills_tab()
+	await _wait(2)
+	check(str(v19_arc.get("weapon_kind")) == "sword", "v19: restoring the warrior switches the weapon circle back to a sword")
+	# 터치 스크롤 — 새 2분할 UI 의 스크롤들도 v16 터치 스크롤 준비 완료
+	var v19_skills_scroll: ScrollContainer = _find(v19_town, "SkillsScroll") as ScrollContainer
+	check(v19_skills_scroll != null and bool(v19_skills_scroll.get_meta("touch_scroll_ready", false)) and _scroll_containers_pass(v19_skills_scroll), "v19: SkillsScroll is touch-scroll ready with PASS children")
+	await _tap_control(_find(v19_town, "MenuTab_bag") as Button)
+	await _wait(2)
+	var v19_bag_stats_scroll: ScrollContainer = _find(v19_town, "BagStatsScroll") as ScrollContainer
+	var v19_bag_auto_scroll: ScrollContainer = _find(v19_town, "BagAutoUseScroll") as ScrollContainer
+	check(v19_bag_stats_scroll != null and bool(v19_bag_stats_scroll.get_meta("touch_scroll_ready", false)) and _scroll_containers_pass(v19_bag_stats_scroll), "v19: BagStatsScroll (스탯정보) is touch-scroll ready")
+	check(v19_bag_auto_scroll != null and bool(v19_bag_auto_scroll.get_meta("touch_scroll_ready", false)) and _scroll_containers_pass(v19_bag_auto_scroll), "v19: BagAutoUseScroll (자동사용) is touch-scroll ready")
+	var v19_bag_scroll2: ScrollContainer = _find(v19_town, "BagScroll") as ScrollContainer
+	check(v19_bag_scroll2 != null and bool(v19_bag_scroll2.get_meta("touch_scroll_ready", false)) and _scroll_containers_pass(v19_bag_scroll2), "v19: 5-column BagScroll is touch-scroll ready")
+	var v19_scroll_before: int = v19_bag_scroll2.scroll_vertical
+	await _drag_scroll_up(v19_bag_scroll2, 8, 22.0)
+	check(v19_bag_scroll2.scroll_vertical > v19_scroll_before, "v19: dragging up on the 5-column bag grid scrolls it (%d → %d)" % [v19_scroll_before, v19_bag_scroll2.scroll_vertical])
+	v19_bag_scroll2.scroll_vertical = 0
+	await _wait(2)
+	# 아이템 정보 팝업(오버레이) — 가방 페이지 위에 뜨고 닫힌다
+	var v19_pot_uid: int = -1
+	for item in gs.active_inventory():
+		if str(item.get("id", "")) == "potion_hp":
+			v19_pot_uid = int(item.get("uid", -1))
+	check(v19_pot_uid > 0, "v19: starter bag has 체력 물약 for the overlay check")
+	await _tap_control(_find(v19_town, "BagItemButton_%d" % v19_pot_uid) as Button)
+	await _wait(2)
+	var v19_overlay: Control = _find(v19_town, "BagItemInfoOverlay") as Control
+	var v19_info_card: PanelContainer = _find(v19_town, "BagItemInfoPanel") as PanelContainer
+	check(v19_overlay != null and v19_overlay.visible and v19_info_card != null and v19_info_card.visible, "v19: tapping a bag item opens the BagItemInfoPanel overlay card")
+	check(v19_info_card.get_global_rect().position.x >= 0.0 and v19_info_card.get_global_rect().end.x <= 720.5 and v19_info_card.get_global_rect().position.y >= 0.0 and v19_info_card.get_global_rect().end.y <= 1280.5, "v19: item info card fits inside the 720x1280 viewport (%s)" % str(v19_info_card.get_global_rect()))
+	_check_tappable(_find(v19_town, "BagInfoActionButton") as Button, "v19 BagInfoActionButton")
+	await _tap(Vector2(85.0, 420.0))
+	await _wait(2)
+	check(not v19_overlay.visible and not v19_info_card.visible, "v19: tapping the dark info backdrop closes the item info card")
+	check(v19_modal.visible, "v19: closing the item info card keeps the inventory modal open")
+	# 닫기 · 다시 열기
+	await _tap_control(_find(v19_town, "MenuCloseButton") as Button)
+	await _wait(2)
+	check(not v19_modal.visible, "v19: ✕ closes the redesigned menu modal")
+
 	_finish()
+
+
+func _v19_col_close(a: Color, b: Color) -> bool:
+	return absf(a.r - b.r) < 0.002 and absf(a.g - b.g) < 0.002 and absf(a.b - b.b) < 0.002 and absf(a.a - b.a) < 0.01
 
 
 func _finish() -> void:

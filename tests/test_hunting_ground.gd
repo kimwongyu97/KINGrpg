@@ -4432,6 +4432,79 @@ func _run() -> void:
 	gs.account_id = saved_account
 
 
+	# =====================================================================
+	# v19 — 사냥터도 같은 메뉴 모달(상속) · 스킬창 2분할 · 상세 팝업 [장착] · active_skills 분리
+	# =====================================================================
+	var v19_h: Node = await _v17_start(gs, "warrior", 1)
+	v19_h.set_process(false)
+	check(bool(_v18_learn(gs, "slash", 1).get("ok", false)) and bool(_v18_learn(gs, "dash", 1).get("ok", false)), "v19: hunting warrior learns 슬래시 1단 · 돌진 1단 for the shared UI checks")
+	check(str(gs.character_slot_skill(0).get("id", "")) == "slash" and str(gs.character_slot_skill(1).get("id", "")) == "dash", "v19: 슬래시 · 돌진 auto-placed into slots 1 · 2")
+	v19_h._refresh_hud()
+	await _wait(2)
+	await _tap_control(_find(v19_h, "MenuButton") as Control)
+	await _wait(2)
+	check(_find(v19_h, "MenuModal") != null and (_find(v19_h, "MenuModal") as Control).visible and _find(v19_h, "MenuTabRail") != null, "v19: HuntingGround inherits the redesigned MenuModal with the vertical MenuTabRail")
+	await _tap_control(_find(v19_h, "MenuTab_skills") as Control)
+	await _wait(2)
+	check(_find(v19_h, "SkillsSplit") != null and _find(v19_h, "SkillsQuickPanel") != null and _find(v19_h, "SkillsListPanel") != null, "v19: hunting menu 스킬 tab has the same left/right 2-split skill window")
+	check((_find(v19_h, "MenuHeaderTitle") as Label).text == "스킬" and _find(v19_h, "MenuHeaderBar") != null, "v19: hunting modal header shows 스킬")
+	check(v19_h.skill_pip_count("slash") == 4 and v19_h.skill_pip_filled("slash", 0) and v19_h.skill_pip_count("dash") == 3, "v19: hunting skill list shows tier pip squares (slash 4 · dash 3)")
+	# 페이지 2의 5번 슬롯을 선택하고 돌진을 [장착]
+	await _tap_control(_find(v19_h, "SkillPageButton_1") as Control)
+	await _wait(2)
+	await _tap_control(v19_h.skill_quick_slot_button(4))
+	await _wait(2)
+	await _tap_control(v19_h.skill_icon_button("dash"))
+	await _wait(2)
+	check(v19_h.skill_detail_visible() and v19_h.skill_detail_title_label().text == "돌진 1/3", "v19: hunting skill icon opens the detail popup (돌진 1/3)")
+	await _tap_control(v19_h.skill_detail_equip_button())
+	await _wait(3)
+	check(str(gs.character_slot_skill(4).get("id", "")) == "dash" and gs.character_slot_skill(1).is_empty(), "v19: hunting [장착] moves 돌진 into the chosen 5번 슬롯 and empties slot 2")
+	v19_h.set_skill_page(1)
+	await _wait(2)
+	check(v19_h.skill_slot_button(4).text.contains("돌진"), "v19: hunting HUD skill bar slot 5 now shows 돌진 (%s)" % v19_h.skill_slot_button(4).text)
+	# 점유된 슬롯(1번 — 슬래시)에 돌진을 장착하면 두 스킬이 자리를 맞바꾼다
+	v19_h.set_skill_page(0)
+	await _tap_control(_find(v19_h, "SkillPageButton_0") as Control)
+	await _wait(2)
+	await _tap_control(v19_h.skill_quick_slot_button(0))
+	await _wait(2)
+	await _tap_control(v19_h.skill_icon_button("dash"))
+	await _wait(2)
+	await _tap_control(v19_h.skill_detail_equip_button())
+	await _wait(3)
+	check(str(gs.character_slot_skill(0).get("id", "")) == "dash" and str(gs.character_slot_skill(4).get("id", "")) == "slash" and int(gs.character_slot_skill(4).get("tier", 0)) == 1, "v19: equipping onto an occupied slot swaps the two skills (dash ↔ slash)")
+	check(gs.character_skill_tier("slash") == 1 and gs.character_skill_tier("dash") == 1, "v19: swapping keeps both skills learned")
+	# 슬롯 해제 — 배운 단계는 active_skills 로 남는다
+	check(bool(gs.clear_quick_slot(4).get("ok", false)), "v19: clear_quick_slot(5) empties the slot")
+	check(gs.character_slot_skill(4).is_empty() and gs.character_skill_tier("slash") == 1 and gs.character_has_skill("slash"), "v19: cleared active skill stays learned in active_skills")
+	# 슬롯에 있지 않은(미장착) 슬래시를 다시 6번 슬롯에 장착
+	var v19_equip_again: Dictionary = gs.assign_skill_to_slot(5, "slash")
+	check(bool(v19_equip_again.get("ok", false)) and str(gs.character_slot_skill(5).get("id", "")) == "slash" and gs.character_skill_tier("slash") == 1, "v19: assign_skill_to_slot re-equips an unequipped learned skill (%s)" % str(v19_equip_again))
+	check(bool(gs.assign_consumable_to_slot(5, "potion_hp").get("ok", false)) and gs.character_slot_item(5) == "potion_hp" and str(gs.character_slot_skill(5).get("id", "")) == "slash", "v19: consumable still attaches to a skill slot (potion priority preserved)")
+	# 저장 왕복 — 학습 표(active_skills) · 미장착 스킬 · 슬롯 소모품
+	gs.clear_quick_slot(4)
+	var v19_unequip_check: Dictionary = gs.clear_quick_slot(4)
+	check(not bool(v19_unequip_check.get("ok", true)), "v19: clearing an already-empty slot reports an error")
+	var v19_save = JSON.parse_string(JSON.stringify(gs.export_save_data()))
+	gs.reset_session(gs.MODE_GUEST)
+	check(gs.import_save_data(v19_save) and gs.set_active_slot(0), "v19: save with active_skills round-trips through JSON")
+	check(gs.character_skill_tier("slash") == 1 and gs.character_skill_tier("dash") == 1 and str(gs.character_slot_skill(0).get("id", "")) == "dash", "v19: learned active_skills survive reload")
+	check(gs.character_slot_item(5) == "potion_hp" and str(gs.character_slot_skill(5).get("id", "")) == "slash", "v19: slot 6 keeps both slash and its attached potion after reload")
+	check(gs.character_slot_skill(4).is_empty() and int(gs.active_character().get("active_skills", {}).get("slash", 0)) == 1, "v19: unequipped slash stays in active_skills after reload")
+	# 옛 세이브(active_skills 없음) — 슬롯의 스킬을 active_skills 로 마이그레이션하고 슬롯 내용은 유지
+	var v19_old_char: Dictionary = {"skills": [{"id": "slash", "tier": 2}, null, null, null, null, null, null, null]}
+	gs.ensure_character_skills(v19_old_char)
+	check(typeof(v19_old_char.get("active_skills", null)) == TYPE_DICTIONARY and int((v19_old_char["active_skills"] as Dictionary).get("slash", 0)) == 2 and v19_old_char["skills"][0] == {"id": "slash", "tier": 2} and v19_old_char["skills"][4] == null, "v19: old save without active_skills migrates slot skills into active_skills without altering slots")
+	# 미장착 상태에서도 스킬북으로 단계를 올릴 수 있다 — 슬롯 없이 active_skills만 2단으로
+	check(bool(gs.clear_quick_slot(5).get("ok", false)) and gs.character_slot_skill(5).is_empty() and gs.character_skill_tier("slash") == 1, "v19: clearing slot 6 unequips slash and its potion while keeping slash learned")
+	gs.active_character()["level"] = 40
+	var v19_up: Dictionary = gs.learn_skill("slash", 2)
+	check(bool(v19_up.get("ok", false)) and bool(v19_up.get("upgraded", false)) and int(v19_up.get("tier", 0)) == 2 and int(v19_up.get("slot", 0)) == -1, "v19: upgrading an unequipped learned skill succeeds with slot -1 — %s" % str(v19_up))
+	check(gs.character_skill_tier("slash") == 2 and gs.character_slot_skill(5).is_empty() and int(gs.active_character().get("active_skills", {}).get("slash", 0)) == 2, "v19: unequipped slash upgrades to 2단 in active_skills without occupying a slot")
+	var v19_place_up: Dictionary = gs.assign_skill_to_slot(1, "slash")
+	check(bool(v19_place_up.get("ok", false)) and str(gs.character_slot_skill(1).get("id", "")) == "slash" and int(gs.character_slot_skill(1).get("tier", 0)) == 2, "v19: [장착] places the upgraded unequipped slash 2단 into a slot (%s)" % str(v19_place_up))
+
 	_finish()
 
 

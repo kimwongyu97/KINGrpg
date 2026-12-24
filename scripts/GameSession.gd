@@ -1621,6 +1621,22 @@ func ensure_character_skills(character: Dictionary) -> void:
 			if SKILL_DEFS.has(pid) and not bool(skill_def(pid).get("active", true)):
 				passives[pid] = clampi(int(passives_source[raw_id]), 1, SkillDataScript.max_tier(pid))
 	character["passive_skills"] = passives
+	# v19 — 배운 액티브 스킬 표 {skill_id: tier}. 슬롯(장착)과 분리되어 슬롯에서 해제해도 습득 단계가 유지된다.
+	# 옛 세이브(슬롯에만 스킬이 기록됨)는 슬롯의 단계를 그대로 learned 로 옮겨 마이그레이션한다.
+	var learned_source = character.get("active_skills", null)
+	var learned: Dictionary = {}
+	if typeof(learned_source) == TYPE_DICTIONARY:
+		for raw_id in learned_source:
+			var lid: String = str(raw_id)
+			if SKILL_DEFS.has(lid) and bool(skill_def(lid).get("active", false)):
+				learned[lid] = clampi(int(learned_source[raw_id]), 1, SkillDataScript.max_tier(lid))
+	for entry in out:
+		if typeof(entry) == TYPE_DICTIONARY and str((entry as Dictionary).get("id", "")) != "":
+			var slot_id: String = str(entry["id"])
+			var slot_tier: int = clampi(int(entry.get("tier", 1)), 1, SkillDataScript.max_tier(slot_id))
+			learned[slot_id] = maxi(int(learned.get(slot_id, 0)), slot_tier)
+			entry["tier"] = learned[slot_id]
+	character["active_skills"] = learned
 
 
 func character_skill_slots(character = null) -> Array:
@@ -1671,14 +1687,18 @@ func character_has_passive(skill_id: String, character = null) -> bool:
 	return passive_skill_tier(skill_id, character) > 0
 
 
-## 배운 스킬의 현재 단계(액티브 슬롯 또는 패시브 표) — 미습득이면 0.
+## 배운 스킬의 현재 단계(액티브 learned 표 · 슬롯 · 패시브 표) — 미습득이면 0.
 func character_skill_tier(skill_id: String, character = null) -> int:
 	var ch: Dictionary = active_character() if character == null else character
 	if ch.is_empty():
 		return 0
+	ensure_character_skills(ch)
 	for entry in character_skill_slots(ch):
 		if typeof(entry) == TYPE_DICTIONARY and str(entry.get("id", "")) == skill_id:
-			return int(entry.get("tier", 1))
+			return maxi(int(entry.get("tier", 1)), int(ch.get("active_skills", {}).get(skill_id, 0)))
+	var active_tier: int = int(ch.get("active_skills", {}).get(skill_id, 0))
+	if active_tier > 0:
+		return active_tier
 	return passive_skill_tier(skill_id, ch)
 
 
@@ -1727,8 +1747,10 @@ func learn_skill(skill_id: String, tier: int) -> Dictionary:
 		if tier <= current_tier:
 			return {"ok": false, "already": true, "error": "이미 %s %d단을 배웠습니다." % [skill_label, current_tier]}
 		if is_active_skill:
+			character["active_skills"][skill_id] = tier
 			var slot_i: int = _find_skill_slot(skill_id, character)
-			(character["skills"][slot_i] as Dictionary)["tier"] = tier
+			if slot_i >= 0:
+				(character["skills"][slot_i] as Dictionary)["tier"] = tier
 			return {"ok": true, "learned": false, "upgraded": true, "passive": false, "skill_id": skill_id, "skill_name": skill_label, "name": skill_label, "tier": tier, "slot": slot_i}
 		character["passive_skills"][skill_id] = tier
 		recompute_effective_vitals(character, false)
@@ -1737,6 +1759,9 @@ func learn_skill(skill_id: String, tier: int) -> Dictionary:
 		character["passive_skills"][skill_id] = tier
 		recompute_effective_vitals(character, false)
 		return {"ok": true, "learned": true, "upgraded": false, "passive": true, "skill_id": skill_id, "skill_name": skill_label, "name": skill_label, "tier": tier, "slot": -1}
+	# v19 — 습득 자체는 active_skills 에 기록하고, 빈 퀵슬롯이 있으면 자동으로 장착한다.
+	# 슬롯 8칸이 모두 차 있어도 습득은 되고 slot = -1(미장착) 로 돌려준다 — 스킬창 [장착]으로 옮길 수 있다.
+	character["active_skills"][skill_id] = tier
 	var slots: Array = character["skills"]
 	var target_slot: int = -1
 	for i in range(slots.size()):
@@ -1748,13 +1773,87 @@ func learn_skill(skill_id: String, tier: int) -> Dictionary:
 			target_slot = i
 			break
 	if target_slot < 0:
-		return {"ok": false, "error": "스킬 슬롯이 가득 찼습니다."}
+		return {"ok": true, "learned": true, "upgraded": false, "passive": false, "unequipped": true, "skill_id": skill_id, "skill_name": skill_label, "name": skill_label, "tier": tier, "slot": -1}
 	if typeof(slots[target_slot]) == TYPE_DICTIONARY:
 		(slots[target_slot] as Dictionary)["id"] = skill_id
 		(slots[target_slot] as Dictionary)["tier"] = tier
 	else:
 		slots[target_slot] = {"id": skill_id, "tier": tier}
 	return {"ok": true, "learned": true, "upgraded": false, "passive": false, "skill_id": skill_id, "skill_name": skill_label, "name": skill_label, "tier": tier, "slot": target_slot}
+
+
+## v19 — 배운 액티브 스킬을 지정한 퀵슬롯(0~7)에 장착한다(스킬창 상세 팝업 [장착]).
+## · 그 슬롯에 다른 스킬이 있으면 자리만 바꾼다(밀려난 스킬은 learned 로 남아 다시 장착 가능)
+## · 슬롯에 끼워 둔 소모품은 그대로 둔다(사냥터에서 터치 시 소모품 우선)
+## · 슬롯 딕셔너리는 {"id", "tier"} (+ 있으면 "item") 형태를 유지한다.
+func assign_skill_to_slot(slot_index: int, skill_id: String) -> Dictionary:
+	var character: Dictionary = active_character()
+	if character.is_empty():
+		return {"ok": false, "error": "캐릭터 정보를 찾을 수 없습니다."}
+	if slot_index < 0 or slot_index >= SKILL_SLOT_COUNT:
+		return {"ok": false, "error": "없는 스킬 슬롯입니다."}
+	var def: Dictionary = skill_def(skill_id)
+	if def.is_empty():
+		return {"ok": false, "error": "알 수 없는 스킬입니다."}
+	if not bool(def.get("active", false)):
+		return {"ok": false, "passive": true, "error": "패시브 스킬은 슬롯 없이 자동 적용됩니다."}
+	var tier: int = character_skill_tier(skill_id, character)
+	if tier <= 0:
+		return {"ok": false, "unlearned": true, "error": "아직 배우지 않은 스킬입니다 — 스킬북으로 먼저 배우세요."}
+	var slots: Array = character_skill_slots(character)
+	var replaced_id: String = ""
+	var replaced_tier: int = 0
+	var target_entry = slots[slot_index]
+	var target_item: String = ""
+	if typeof(target_entry) == TYPE_DICTIONARY:
+		replaced_id = str((target_entry as Dictionary).get("id", ""))
+		replaced_tier = int((target_entry as Dictionary).get("tier", 1))
+		target_item = str((target_entry as Dictionary).get("item", ""))
+	# 주의 — character_skill_slots() 는 ensure_character_skills() 로 배열을 새로 만든다.
+	# 여기서 _find_skill_slot() 을 다시 부르면 배열이 갈아끼워져 위 slots 참조가 무효화되므로 직접 훑는다.
+	var old_slot: int = -1
+	for i in range(slots.size()):
+		var slot_entry = slots[i]
+		if typeof(slot_entry) == TYPE_DICTIONARY and str((slot_entry as Dictionary).get("id", "")) == skill_id:
+			old_slot = i
+			break
+	if old_slot == slot_index:
+		return {"ok": true, "slot": slot_index, "skill_id": skill_id, "skill_name": str(def.get("name", skill_id)), "tier": tier, "replaced": ""}
+	if old_slot >= 0:
+		# 옮기기: 원래 슬롯에는 (있으면) 그 슬롯에 있던 다른 스킬을 맞바꿔 넣고, 슬롯 소모품은 유지한다.
+		var old_entry = slots[old_slot]
+		var old_item: String = str((old_entry as Dictionary).get("item", "")) if typeof(old_entry) == TYPE_DICTIONARY else ""
+		if replaced_id != "":
+			var swapped: Dictionary = {"id": replaced_id, "tier": replaced_tier}
+			if old_item != "":
+				swapped["item"] = old_item
+			slots[old_slot] = swapped
+		elif old_item != "":
+			slots[old_slot] = {"item": old_item}
+		else:
+			slots[old_slot] = null
+	var placed: Dictionary = {"id": skill_id, "tier": tier}
+	if target_item != "":
+		placed["item"] = target_item
+	slots[slot_index] = placed
+	return {"ok": true, "slot": slot_index, "skill_id": skill_id, "skill_name": str(def.get("name", skill_id)), "tier": tier, "replaced": replaced_id}
+
+
+## v19 — 퀵슬롯 하나를 비운다(스킬 + 끼워 둔 소모품 모두 해제). 배운 스킬은 learned 로 남는다.
+func clear_quick_slot(slot_index: int) -> Dictionary:
+	var character: Dictionary = active_character()
+	if character.is_empty():
+		return {"ok": false, "error": "캐릭터 정보를 찾을 수 없습니다."}
+	if slot_index < 0 or slot_index >= SKILL_SLOT_COUNT:
+		return {"ok": false, "error": "없는 스킬 슬롯입니다."}
+	var slots: Array = character_skill_slots(character)
+	var entry = slots[slot_index]
+	if typeof(entry) != TYPE_DICTIONARY or (entry as Dictionary).is_empty():
+		return {"ok": false, "error": "이 슬롯은 이미 비어 있습니다."}
+	var removed_skill: String = str((entry as Dictionary).get("id", ""))
+	var removed_item: String = str((entry as Dictionary).get("item", ""))
+	slots[slot_index] = null
+	return {"ok": true, "slot": slot_index, "skill_id": removed_skill, "item_id": removed_item, "skill_name": skill_name(removed_skill) if removed_skill != "" else "", "item_name": item_name(removed_item) if removed_item != "" else ""}
 
 
 ## 슬롯에 소모품(물약 등)을 끼운다 — 스킬 칸이든 빈 칸이든 소모품을 붙일 수 있고, 터치 시 소모품이 우선이다.

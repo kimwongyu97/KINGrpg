@@ -92,6 +92,34 @@ const C_LIGHT_BORDER := Color(0.34, 0.45, 0.7, 1.0)
 const C_LIGHT_TEXT := Color(0.12, 0.18, 0.34, 1.0)
 const C_LIGHT_TEXT_DIM := Color(0.36, 0.44, 0.6, 1.0)
 
+# --- v19 〈아이모〉 스타일 메뉴 UI 색 ---
+const C_UI_FRAME := Color(0.86, 0.91, 0.98, 1.0)        # 밝은 하늘색/연회색 모달 프레임
+const C_UI_FRAME_BORDER := Color(0.98, 0.99, 1.0, 1.0)
+const C_UI_NAVY := Color(0.24, 0.28, 0.40, 1.0)       # 진한 네이비 헤더 바
+const C_UI_NAVY_DARK := Color(0.19, 0.23, 0.34, 1.0)
+const C_UI_PAGE := Color(0.93, 0.96, 0.995, 1.0)      # 밝은 하늘색 페이지 카드
+const C_UI_PAGE_BORDER := Color(0.74, 0.83, 0.95, 1.0)
+const C_UI_CARD := Color(0.97, 0.98, 1.0, 1.0)
+const C_UI_CARD_BORDER := Color(0.80, 0.87, 0.97, 1.0)
+const C_UI_BLUE := Color(0.23, 0.55, 0.91, 1.0)        # 선택된 탭/페이지 버튼 파랑
+const C_UI_BLUE_LIGHT := Color(0.80, 0.90, 1.0, 1.0)
+const C_UI_RAIL_IDLE := Color(0.73, 0.79, 0.93, 0.95)  # 왼쪽 세로 탭 (비활성)
+const C_UI_TEXT_DARK := Color(0.16, 0.22, 0.36, 1.0)
+const C_UI_TEXT_DIM := Color(0.38, 0.46, 0.62, 1.0)
+const C_UI_PIP_ACTIVE := Color(0.97, 0.80, 0.26, 1.0)  # 습득 단 칸 — 액티브(노랑)
+const C_UI_PIP_PASSIVE := Color(0.34, 0.64, 0.96, 1.0) # 습득 단 칸 — 패시브(파랑)
+const C_UI_PIP_OFF := Color(0.74, 0.79, 0.87, 1.0)     # 미습득 단 칸(회색)
+# v19 메뉴 모달 치수 — 좌측 아이콘 탭(52) + 간격(4) + 메인 패널(632) = 688, 화면 720 안에 좌우 16 여백
+const MENU_RAIL_WIDTH := 52.0
+const MENU_MAIN_PANEL_WIDTH := 632.0
+const BAG_SLOT_SIZE := 64.0
+const MENU_SPLIT_LEFT_W := 248.0
+const MENU_SPLIT_RIGHT_W := 362.0
+# 스킬창 왼쪽 퀵슬롯 아크 — 64px 원형 버튼 4개의 좌상단 좌표(아크 캔버스 232×258)
+const SKILL_ARC_SIZE := Vector2(232.0, 258.0)
+const SKILL_ARC_SLOT_SIZE := 64.0
+const SKILL_ARC_SLOT_TOP_LEFT := [Vector2(18.0, 181.0), Vector2(28.0, 107.0), Vector2(88.0, 61.0), Vector2(162.0, 71.0)]
+
 # --- 월드 ---
 var _player: TownActor = null
 var _camera: Camera2D = null
@@ -180,6 +208,46 @@ var _stats_tab: Control = null
 var _codex_tab: Control = null
 var _skills_tab: Control = null
 var _skills_list: VBoxContainer = null
+# --- v19 메뉴 UI 상태 ---
+var _menu_header_title_label: Label = null
+var _menu_header_caption_label: Label = null
+var _menu_header_bar: PanelContainer = null
+var _menu_tab_rail: VBoxContainer = null
+var _skill_quick_page: int = 0
+var _skill_selected_slot: int = -1
+var _skill_quick_slots: Array = []
+var _skill_quick_page_buttons: Array = []
+var _skill_quick_arc: Control = null
+var _skill_quick_status_label: Label = null
+var _skill_clear_button: Button = null
+var _skills_grid: GridContainer = null
+var _skill_icon_buttons: Dictionary = {}
+var _skill_pip_panels: Dictionary = {}
+var _skill_level_labels: Dictionary = {}
+var _skill_info_head_labels: Dictionary = {}
+var _skill_info_text_labels: Dictionary = {}
+var _skill_detail_layer: Control = null
+var _skill_detail_card: PanelContainer = null
+var _skill_detail_title: Label = null
+var _skill_detail_req_label: Label = null
+var _skill_detail_type_label: Label = null
+var _skill_detail_desc: Label = null
+var _skill_detail_tier_labels: Array = []
+var _skill_detail_equip_button: Button = null
+var _skill_detail_passive_label: Label = null
+var _skill_detail_note_label: Label = null
+var _skill_detail_selected_skill: String = ""
+var _bag_subtab: String = "quick"
+var _bag_subtab_buttons: Dictionary = {}
+var _bag_subtab_pages: Dictionary = {}
+var _bag_quick_page: int = 0
+var _bag_quick_slots: Array = []
+var _bag_quick_page_buttons: Array = []
+var _bag_stat_line_labels: Dictionary = {}
+var _bag_char_name_label: Label = null
+var _bag_gem_label: Label = null
+var _bag_info_overlay: Control = null
+var _bag_info_card_panel: PanelContainer = null
 var _settings_tab: Control = null
 var _back_to_select_button: Button = null
 var _logout_button: Button = null
@@ -1641,7 +1709,7 @@ func _build_menu_button() -> void:
 	_menu_button.offset_top = 100.0
 	_menu_button.offset_right = -12.0
 	_menu_button.offset_bottom = 156.0
-	_menu_button.tooltip_text = "가방 · 스탯 · 도감 · 안내·설정"
+	_menu_button.tooltip_text = "가방 · 스탯 · 스킬 · 도감 · 안내·설정"
 	_menu_button.z_index = 200
 	_menu_button.pressed.connect(_on_menu_pressed)
 	_enable_touch_fallback(_menu_button, _on_menu_pressed)
@@ -1999,6 +2067,9 @@ func _close_all_modals() -> void:
 	_bag_selected = {}
 	if _bag_item_info_panel != null:
 		_bag_item_info_panel.visible = false
+	if _bag_info_overlay != null:
+		_bag_info_overlay.visible = false
+	_hide_skill_detail()
 	if _bag_expand_notice_label != null:
 		_bag_expand_notice_label.visible = false
 	if _joystick != null:
@@ -2014,46 +2085,143 @@ func active_overlay() -> Control:
 # 통합 메뉴 모달(☰ 메뉴) — 탭: 🎒 가방 · 📊 스탯 · 📖 도감 · ⚙️ 안내·설정
 # ---------------------------------------------------------------------------
 const MENU_TABS := [
-	["bag", "🎒 가방"],
-	["stats", "📊 스탯"],
-	["skills", "⚔️ 스킬"],
-	["codex", "📖 도감"],
-	["settings", "⚙️ 안내·설정"],
+	{"id": "stats", "rail": "스탯", "icon": "📊", "caption": "STATS", "title": "스탯"},
+	{"id": "bag", "rail": "가방", "icon": "🎒", "caption": "INVENTORY", "title": "인벤토리"},
+	{"id": "skills", "rail": "스킬", "icon": "⚔️", "caption": "SKILL", "title": "스킬"},
+	{"id": "codex", "rail": "도감", "icon": "📖", "caption": "CODEX", "title": "도감"},
+	{"id": "settings", "rail": "설정", "icon": "⚙️", "caption": "GUIDE", "title": "안내 · 설정"},
 ]
 
 
+func _menu_tab_entry(tab_id: String) -> Dictionary:
+	for entry in MENU_TABS:
+		if str(entry["id"]) == tab_id:
+			return entry
+	return MENU_TABS[1]
+
+
 func _build_menu_modal() -> void:
-	var built: Dictionary = _create_overlay("MenuModal", C_DARK_BG, C_DARK_BORDER, 688.0)
-	_menu_modal = built["overlay"]
-	var content: VBoxContainer = built["content"]
+	var overlay := Control.new()
+	overlay.name = "MenuModal"
+	overlay.visible = false
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.z_index = 100
+	_hud_root.add_child(overlay)
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_menu_modal = overlay
 
-	var dim: ColorRect = _menu_modal.find_child("Dim", true, false) as ColorRect
-	if dim != null:
-		dim.gui_input.connect(_on_menu_dim_gui_input)
+	var dim := ColorRect.new()
+	dim.name = "Dim"
+	dim.color = Color(0.06, 0.09, 0.18, 0.62)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.add_child(dim)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.gui_input.connect(_on_menu_dim_gui_input)
 
-	var header: Dictionary = _make_header_row(content, "☰ 메뉴", C_GOLD, "MenuCloseButton")
-	_menu_close_button = header["close"]
-	_menu_close_button.pressed.connect(_close_all_modals)
-	_enable_touch_fallback(_menu_close_button, _close_all_modals)
+	var center := CenterContainer.new()
+	center.name = "Center"
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-	var tab_row := HBoxContainer.new()
-	tab_row.name = "MenuTabRow"
-	tab_row.add_theme_constant_override("separation", 6)
-	content.add_child(tab_row)
+	var frame := HBoxContainer.new()
+	frame.name = "MenuFrame"
+	frame.add_theme_constant_override("separation", 4)
+	frame.alignment = BoxContainer.ALIGNMENT_CENTER
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.add_child(frame)
 
+	# --- 왼쪽 바깥 세로 아이콘 탭 (스탯 · 가방 · 스킬 · 도감 · 설정) ---
+	_menu_tab_rail = VBoxContainer.new()
+	_menu_tab_rail.name = "MenuTabRail"
+	_menu_tab_rail.custom_minimum_size = Vector2(MENU_RAIL_WIDTH, 0.0)
+	_menu_tab_rail.add_theme_constant_override("separation", 6)
+	_menu_tab_rail.alignment = BoxContainer.ALIGNMENT_BEGIN
+	_menu_tab_rail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(_menu_tab_rail)
 	_menu_tab_buttons.clear()
 	for entry in MENU_TABS:
-		var tab_id: String = str(entry[0])
-		var tab_button: Button = _make_dark_button("MenuTab_" + tab_id, str(entry[1]), 18, Vector2(0.0, 46.0))
-		tab_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var tab_id: String = str(entry["id"])
+		var tab_button := Button.new()
+		tab_button.name = "MenuTab_" + tab_id
+		tab_button.text = "%s\n%s" % [str(entry["icon"]), str(entry["rail"])]
+		tab_button.custom_minimum_size = Vector2(MENU_RAIL_WIDTH, 70.0)
+		tab_button.focus_mode = Control.FOCUS_NONE
+		tab_button.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tab_button.add_theme_font_size_override("font_size", 11)
+		tab_button.tooltip_text = str(entry["title"])
 		tab_button.pressed.connect(_on_menu_tab_pressed.bind(tab_id))
 		_enable_touch_fallback(tab_button, _on_menu_tab_pressed.bind(tab_id))
-		tab_row.add_child(tab_button)
+		_menu_tab_rail.add_child(tab_button)
 		_menu_tab_buttons[tab_id] = tab_button
+
+	# --- 메인 패널 (밝은 하늘색/연회색 프레임 + 상단 진한 네이비 헤더 바) ---
+	var panel := PanelContainer.new()
+	panel.name = "Panel"
+	panel.custom_minimum_size = Vector2(MENU_MAIN_PANEL_WIDTH, 0.0)
+	panel.add_theme_stylebox_override("panel", _stylebox(C_UI_FRAME, C_UI_FRAME_BORDER, 3, 16, 6.0, 6.0))
+	frame.add_child(panel)
+
+	var content := VBoxContainer.new()
+	content.name = "Content"
+	content.add_theme_constant_override("separation", 0)
+	panel.add_child(content)
+
+	_menu_header_bar = PanelContainer.new()
+	_menu_header_bar.name = "MenuHeaderBar"
+	_menu_header_bar.custom_minimum_size = Vector2(0.0, 58.0)
+	var header_style: StyleBoxFlat = _stylebox(C_UI_NAVY, C_UI_NAVY_DARK, 2, 12, 10.0, 5.0)
+	header_style.corner_radius_bottom_left = 0
+	header_style.corner_radius_bottom_right = 0
+	_menu_header_bar.add_theme_stylebox_override("panel", header_style)
+	content.add_child(_menu_header_bar)
+
+	var header_row := HBoxContainer.new()
+	header_row.name = "MenuHeaderRow"
+	header_row.add_theme_constant_override("separation", 6)
+	_menu_header_bar.add_child(header_row)
+
+	var left_spacer := Control.new()
+	left_spacer.custom_minimum_size = Vector2(42.0, 1.0)
+	left_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header_row.add_child(left_spacer)
+
+	var title_col := VBoxContainer.new()
+	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	title_col.add_theme_constant_override("separation", -2)
+	title_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header_row.add_child(title_col)
+	_menu_header_caption_label = _make_label("INVENTORY", 10, Color(0.72, 0.80, 0.95, 0.9))
+	_menu_header_caption_label.name = "MenuHeaderCaption"
+	_menu_header_caption_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title_col.add_child(_menu_header_caption_label)
+	_menu_header_title_label = _make_label("인벤토리", 23, Color(1, 1, 1, 1))
+	_menu_header_title_label.name = "MenuHeaderTitle"
+	_menu_header_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title_col.add_child(_menu_header_title_label)
+
+	_menu_close_button = Button.new()
+	_menu_close_button.name = "MenuCloseButton"
+	_menu_close_button.text = "✕"
+	_menu_close_button.custom_minimum_size = Vector2(42.0, 42.0)
+	_menu_close_button.focus_mode = Control.FOCUS_NONE
+	_menu_close_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_menu_close_button.add_theme_font_size_override("font_size", 19)
+	_menu_close_button.add_theme_color_override("font_color", Color(0.20, 0.28, 0.46, 1.0))
+	_menu_close_button.add_theme_color_override("font_hover_color", Color(0.12, 0.18, 0.34, 1.0))
+	_menu_close_button.add_theme_color_override("font_pressed_color", Color(0.12, 0.18, 0.34, 1.0))
+	_menu_close_button.add_theme_stylebox_override("normal", _stylebox(Color(0.86, 0.93, 1.0, 1.0), Color(1, 1, 1, 0.95), 2, 21, 2.0, 2.0))
+	_menu_close_button.add_theme_stylebox_override("hover", _stylebox(Color(0.94, 0.97, 1.0, 1.0), Color(1.0, 0.86, 0.45, 1.0), 2, 21, 2.0, 2.0))
+	_menu_close_button.add_theme_stylebox_override("pressed", _stylebox(Color(0.74, 0.85, 0.99, 1.0), Color(1.0, 0.86, 0.45, 1.0), 3, 21, 2.0, 2.0))
+	_menu_close_button.pressed.connect(_close_all_modals)
+	_enable_touch_fallback(_menu_close_button, _close_all_modals)
+	header_row.add_child(_menu_close_button)
 
 	var tab_host := VBoxContainer.new()
 	tab_host.name = "MenuTabHost"
 	tab_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	tab_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tab_host.add_theme_constant_override("separation", 0)
 	content.add_child(tab_host)
 
@@ -2068,6 +2236,9 @@ func _build_menu_modal() -> void:
 	_menu_tab_pages["skills"] = _skills_tab
 	_settings_tab = _build_settings_tab(tab_host)
 	_menu_tab_pages["settings"] = _settings_tab
+
+	# 스킬 상세 툴팁 팝업 레이어 — 모달 프레임 위에 떠서 스킬 아이콘을 탭하면 반투명 카드로 뜬다.
+	_build_skill_detail_layer(overlay)
 
 	_select_menu_tab("bag")
 
@@ -2102,6 +2273,13 @@ func _select_menu_tab(tab_id: String) -> void:
 		var page: Control = _menu_tab_pages[key]
 		if page != null:
 			page.visible = str(key) == tab_id
+	var entry: Dictionary = _menu_tab_entry(tab_id)
+	if _menu_header_caption_label != null:
+		_menu_header_caption_label.text = str(entry["caption"])
+	if _menu_header_title_label != null:
+		_menu_header_title_label.text = str(entry["title"])
+	if tab_id != "skills":
+		_hide_skill_detail()
 	_style_menu_tabs()
 	match tab_id:
 		"bag":
@@ -2114,6 +2292,8 @@ func _select_menu_tab(tab_id: String) -> void:
 			_refresh_skills_tab()
 		"settings":
 			_refresh_settings_tab()
+	if _menu_modal != null:
+		_apply_touch_scrolls(_menu_modal)
 
 
 func _style_menu_tabs() -> void:
@@ -2121,21 +2301,22 @@ func _style_menu_tabs() -> void:
 		var button: Button = _menu_tab_buttons[key]
 		if button == null:
 			continue
-		if str(key) == _active_menu_tab:
-			_style_menu_tab_active(button)
-		else:
-			_style_dark_button(button, 18)
+		_style_menu_rail_button(button, str(key) == _active_menu_tab)
 
 
-func _style_menu_tab_active(button: Button) -> void:
-	var base := Color(0.96, 0.79, 0.34, 0.95)
-	var border := Color(1.0, 0.93, 0.66, 1.0)
-	button.add_theme_stylebox_override("normal", _stylebox(base, border, 2, 12, 8.0, 6.0))
-	button.add_theme_stylebox_override("hover", _stylebox(base.lightened(0.12), border, 2, 12, 8.0, 6.0))
-	button.add_theme_stylebox_override("pressed", _stylebox(base.darkened(0.08), border, 3, 12, 8.0, 6.0))
-	button.add_theme_color_override("font_color", Color(0.12, 0.15, 0.28, 1.0))
-	button.add_theme_color_override("font_hover_color", Color(0.08, 0.1, 0.2, 1.0))
-	button.add_theme_color_override("font_pressed_color", Color(0.08, 0.1, 0.2, 1.0))
+## 왼쪽 세로 아이콘 탭 버튼 — 활성 탭은 파랑 + 흰 테두리, 비활성은 연보라/하늘색.
+func _style_menu_rail_button(button: Button, active: bool) -> void:
+	var radius: int = 12
+	var base: Color = C_UI_BLUE if active else C_UI_RAIL_IDLE
+	var border: Color = Color(1.0, 1.0, 1.0, 0.98) if active else Color(0.90, 0.93, 0.99, 0.95)
+	var text_col: Color = Color(1, 1, 1, 1.0) if active else Color(0.27, 0.34, 0.52, 1.0)
+	button.add_theme_stylebox_override("normal", _stylebox(base, border, 3 if active else 2, radius, 2.0, 4.0))
+	button.add_theme_stylebox_override("hover", _stylebox(base.lightened(0.12), border, 3 if active else 2, radius, 2.0, 4.0))
+	button.add_theme_stylebox_override("pressed", _stylebox(base.darkened(0.10), border, 3, radius, 2.0, 4.0))
+	button.add_theme_color_override("font_color", text_col)
+	button.add_theme_color_override("font_hover_color", text_col)
+	button.add_theme_color_override("font_pressed_color", text_col)
+	button.add_theme_color_override("font_focus_color", text_col)
 
 
 func _on_menu_dim_gui_input(event: InputEvent) -> void:
@@ -2147,17 +2328,18 @@ func _on_menu_dim_gui_input(event: InputEvent) -> void:
 			_close_all_modals()
 
 
-func _make_menu_page(page_name: String, dark_card: bool = true) -> Array:
+## v19 메뉴 탭 공통 페이지 — 밝은 하늘색/연회색 카드 (기존 dark_card 인자는 호환용으로 무시).
+func _make_menu_page(page_name: String, _dark_card: bool = true) -> Array:
 	var page := PanelContainer.new()
 	page.name = page_name
 	page.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	if dark_card:
-		page.add_theme_stylebox_override("panel", _stylebox(Color(0.1, 0.13, 0.25, 0.92), Color(0.5, 0.6, 0.85, 0.55), 2, 14, 12.0, 10.0))
-	else:
-		page.add_theme_stylebox_override("panel", _stylebox(C_LIGHT_BG, C_LIGHT_BORDER, 2, 14, 12.0, 10.0))
+	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page.add_theme_stylebox_override("panel", _stylebox(C_UI_PAGE, C_UI_PAGE_BORDER, 2, 12, 6.0, 6.0))
 	var body := VBoxContainer.new()
 	body.name = page_name + "Content"
-	body.add_theme_constant_override("separation", 8)
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 6)
 	page.add_child(body)
 	return [page, body]
 
@@ -2165,147 +2347,622 @@ func _make_menu_page(page_name: String, dark_card: bool = true) -> Array:
 # ---------------------------------------------------------------------------
 # 🎒 가방 탭 (〈아이모〉 스타일 9칸 장비 + 8×4 가방 + 아이템 정보 패널)
 # ---------------------------------------------------------------------------
+func _make_ui_card_style(pad: float = 8.0) -> StyleBoxFlat:
+	return _stylebox(C_UI_CARD, C_UI_CARD_BORDER, 2, 12, pad, pad)
+
+
+func _make_round_stylebox(bg: Color, border: Color, border_w: int = 3, radius: int = 30, shadow: bool = true) -> StyleBoxFlat:
+	var box: StyleBoxFlat = _stylebox(bg, border, border_w, radius, 0.0, 0.0)
+	if shadow:
+		box.shadow_color = Color(0.25, 0.35, 0.55, 0.22)
+		box.shadow_size = 3
+		box.shadow_offset = Vector2(0.0, 2.0)
+	return box
+
+
 func _build_bag_tab(parent: VBoxContainer) -> Control:
 	var made: Array = _make_menu_page("BagTab", false)
 	var page: PanelContainer = made[0]
 	var content: VBoxContainer = made[1]
 	parent.add_child(page)
 
-	var gold_row := HBoxContainer.new()
-	gold_row.add_theme_constant_override("separation", 8)
-	content.add_child(gold_row)
-	_bag_gold_label = _make_label("🪙 5,000 G", 21, Color(0.25, 0.2, 0.05, 1.0))
-	_bag_gold_label.name = "BagGoldLabel"
-	_bag_gold_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	gold_row.add_child(_bag_gold_label)
-	_bag_count_label = _make_label("가방 0/32", 18, C_LIGHT_TEXT_DIM)
-	_bag_count_label.name = "BagCountLabel"
-	gold_row.add_child(_bag_count_label)
+	var split := HBoxContainer.new()
+	split.name = "BagSplit"
+	split.add_theme_constant_override("separation", 6)
+	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_child(split)
 
-	var equip_row := HBoxContainer.new()
-	equip_row.name = "EquipRow"
-	equip_row.add_theme_constant_override("separation", 12)
-	content.add_child(equip_row)
-
-	# 〈아이모〉 스타일 — 캐릭터 SD 초상화를 가운데 두고 좌우로 9칸 장비를 배치한다.
-	var equip_block := HBoxContainer.new()
-	equip_block.name = "EquipBlock"
-	equip_block.add_theme_constant_override("separation", 10)
-	equip_row.add_child(equip_block)
+	# ===================== 왼쪽 패널 — 장비 9칸 + 캐릭터 + 하단 3서브탭 =====================
+	var left_panel := PanelContainer.new()
+	left_panel.name = "BagLeftPanel"
+	left_panel.custom_minimum_size = Vector2(MENU_SPLIT_LEFT_W, 0.0)
+	left_panel.add_theme_stylebox_override("panel", _make_ui_card_style(6.0))
+	split.add_child(left_panel)
 
 	var left_col := VBoxContainer.new()
-	left_col.name = "EquipLeft"
+	left_col.name = "BagLeftContent"
 	left_col.add_theme_constant_override("separation", 6)
-	equip_block.add_child(left_col)
+	left_panel.add_child(left_col)
 
-	var center_col := VBoxContainer.new()
-	center_col.name = "EquipCenter"
-	center_col.alignment = BoxContainer.ALIGNMENT_CENTER
-	center_col.add_theme_constant_override("separation", 8)
-	equip_block.add_child(center_col)
+	var equip_block := HBoxContainer.new()
+	equip_block.name = "EquipBlock"
+	equip_block.alignment = BoxContainer.ALIGNMENT_CENTER
+	equip_block.add_theme_constant_override("separation", 3)
+	left_col.add_child(equip_block)
 
-	var right_col := VBoxContainer.new()
-	right_col.name = "EquipRight"
-	right_col.add_theme_constant_override("separation", 6)
-	equip_block.add_child(right_col)
+	var equip_left := VBoxContainer.new()
+	equip_left.name = "EquipLeft"
+	equip_left.alignment = BoxContainer.ALIGNMENT_CENTER
+	equip_left.add_theme_constant_override("separation", 4)
+	equip_block.add_child(equip_left)
 
+	var equip_center := VBoxContainer.new()
+	equip_center.name = "EquipCenter"
+	equip_center.alignment = BoxContainer.ALIGNMENT_CENTER
+	equip_center.add_theme_constant_override("separation", 3)
+	equip_block.add_child(equip_center)
+
+	var equip_right := VBoxContainer.new()
+	equip_right.name = "EquipRight"
+	equip_right.alignment = BoxContainer.ALIGNMENT_CENTER
+	equip_right.add_theme_constant_override("separation", 4)
+	equip_block.add_child(equip_right)
+
+	# 9칸 장비 — 왼쪽 3(투구·갑옷·장갑) · 오른쪽 3(목걸이·반지·신발) · 가운데 위 무기+보조·아래 벨트.
+	# 가운데에는 현재 착용 장비·헤어·피부가 그대로 반영된 캐릭터 도트가 서 있다.
+	var slot_size := Vector2(54.0, 56.0)
 	_equip_slot_buttons.clear()
 	_equip_slot_buttons.resize(GameSession.EQUIP_SLOTS.size())
-	for i in range(8):
-		var slot_button: Button = _make_equip_slot_button(i, Vector2(134.0, 76.0))
-		if i < 4:
-			left_col.add_child(slot_button)
-		else:
-			right_col.add_child(slot_button)
+	for i in [2, 3, 4]:
+		var slot_button: Button = _make_equip_slot_button(i, slot_size)
+		equip_left.add_child(slot_button)
+		_equip_slot_buttons[i] = slot_button
+	var center_top := HBoxContainer.new()
+	center_top.name = "EquipCenterTop"
+	center_top.alignment = BoxContainer.ALIGNMENT_CENTER
+	center_top.add_theme_constant_override("separation", 4)
+	equip_center.add_child(center_top)
+	for i in [0, 1]:
+		var slot_button: Button = _make_equip_slot_button(i, slot_size)
+		center_top.add_child(slot_button)
 		_equip_slot_buttons[i] = slot_button
 
 	var portrait_frame := PanelContainer.new()
-	portrait_frame.custom_minimum_size = Vector2(156.0, 156.0)
+	portrait_frame.name = "BagPortraitFrame"
+	portrait_frame.custom_minimum_size = Vector2(118.0, 118.0)
 	portrait_frame.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	portrait_frame.add_theme_stylebox_override("panel", _stylebox(C_LIGHT_CARD, Color(0.55, 0.65, 0.85, 1.0), 2, 14, 4.0, 4.0))
-	center_col.add_child(portrait_frame)
+	var portrait_style: StyleBoxFlat = _stylebox(Color(0.80, 0.88, 0.98, 1.0), Color(1, 1, 1, 0.98), 3, 14, 2.0, 2.0)
+	portrait_style.shadow_color = Color(0.3, 0.42, 0.65, 0.22)
+	portrait_style.shadow_size = 4
+	portrait_frame.add_theme_stylebox_override("panel", portrait_style)
+	equip_center.add_child(portrait_frame)
 
 	_bag_portrait = CharacterPortrait.new()
 	_bag_portrait.name = "BagPortrait"
-	_bag_portrait.custom_minimum_size = Vector2(146.0, 146.0)
+	_bag_portrait.custom_minimum_size = Vector2(108.0, 108.0)
 	_bag_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	portrait_frame.add_child(_bag_portrait)
 
-	var cape_button: Button = _make_equip_slot_button(8, Vector2(156.0, 76.0))
-	center_col.add_child(cape_button)
-	_equip_slot_buttons[8] = cape_button
+	_bag_char_name_label = _make_label("", 11, C_UI_TEXT_DARK)
+	_bag_char_name_label.name = "BagCharNameLabel"
+	_bag_char_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	equip_center.add_child(_bag_char_name_label)
 
-	var info_col := VBoxContainer.new()
-	info_col.name = "BagInfo"
-	info_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	info_col.add_theme_constant_override("separation", 6)
-	equip_row.add_child(info_col)
+	for i in [6, 7, 5]:
+		var slot_button: Button = _make_equip_slot_button(i, slot_size)
+		equip_right.add_child(slot_button)
+		_equip_slot_buttons[i] = slot_button
+	var belt_button: Button = _make_equip_slot_button(8, slot_size)
+	equip_center.add_child(belt_button)
+	_equip_slot_buttons[8] = belt_button
 
-	var stats_title := _make_label("능력치", 18, Color(0.14, 0.24, 0.48, 1.0))
-	info_col.add_child(stats_title)
+	# --- 하단 3단 서브탭 [퀵슬롯 | 스탯정보 | 자동사용] ---
+	var subtab_row := HBoxContainer.new()
+	subtab_row.name = "BagSubTabRow"
+	subtab_row.add_theme_constant_override("separation", 3)
+	left_col.add_child(subtab_row)
+	_bag_subtab_buttons.clear()
+	for entry in [["quick", "퀵슬롯"], ["stats", "스탯정보"], ["auto", "자동사용"]]:
+		var sub_id: String = str(entry[0])
+		var sub_button := Button.new()
+		sub_button.name = "BagSubTab_" + sub_id
+		sub_button.text = str(entry[1])
+		sub_button.custom_minimum_size = Vector2(0.0, 38.0)
+		sub_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sub_button.focus_mode = Control.FOCUS_NONE
+		sub_button.add_theme_font_size_override("font_size", 14)
+		sub_button.pressed.connect(_on_bag_subtab_pressed.bind(sub_id))
+		_enable_touch_fallback(sub_button, _on_bag_subtab_pressed.bind(sub_id))
+		subtab_row.add_child(sub_button)
+		_bag_subtab_buttons[sub_id] = sub_button
 
-	_bag_stats_label = _make_label("", 15, C_LIGHT_TEXT)
-	_bag_stats_label.name = "BagStatsLabel"
-	_bag_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	info_col.add_child(_bag_stats_label)
+	var subtab_host := PanelContainer.new()
+	subtab_host.name = "BagSubTabHost"
+	subtab_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	subtab_host.custom_minimum_size = Vector2(0.0, 188.0)
+	subtab_host.add_theme_stylebox_override("panel", _stylebox(Color(0.90, 0.94, 0.99, 1.0), C_UI_PAGE_BORDER, 2, 10, 6.0, 6.0))
+	left_col.add_child(subtab_host)
 
-	_bag_hint_label = _make_label("아이템을 누르면 정보가 표시됩니다.", 14, C_LIGHT_TEXT_DIM)
-	_bag_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	info_col.add_child(_bag_hint_label)
+	var subtab_pages_root := VBoxContainer.new()
+	subtab_pages_root.name = "BagSubTabPages"
+	subtab_pages_root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	subtab_pages_root.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	subtab_pages_root.add_theme_constant_override("separation", 0)
+	subtab_host.add_child(subtab_pages_root)
 
-	var bag_title_row := HBoxContainer.new()
-	bag_title_row.name = "BagTitleRow"
-	bag_title_row.add_theme_constant_override("separation", 8)
-	content.add_child(bag_title_row)
-	var bag_title := _make_label("🎒 가방 아이템", 20, Color(0.14, 0.24, 0.48, 1.0))
-	bag_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bag_title_row.add_child(bag_title)
-	# 탭하기 쉬운 캐시 가방 확장 버튼 — 격자 32칸 끝의 확장 자리(BagExpandSlot)와 같은 동작.
-	_bag_expand_button = _make_light_button("BagExpandButton", "🔒 +%d칸 확장 (최대 %d칸)" % [GameSession.BAG_EXPANSION_STEP, GameSession.MAX_BAG_CAPACITY], 14, Vector2(0.0, 36.0))
-	_bag_expand_button.add_theme_color_override("font_color", Color(0.32, 0.38, 0.55, 1.0))
-	_bag_expand_button.pressed.connect(_on_bag_expand_pressed)
-	bag_title_row.add_child(_bag_expand_button)
+	_bag_subtab_pages.clear()
+	_bag_subtab_pages["quick"] = _build_bag_subtab_quick(subtab_pages_root)
+	_bag_subtab_pages["stats"] = _build_bag_subtab_stats(subtab_pages_root)
+	_bag_subtab_pages["auto"] = _build_bag_subtab_auto(subtab_pages_root)
 
-	# 〈아이모〉 스타일 8×4 = 32칸 정사각형 아이콘 격자. 캐시 확장으로 최대 64칸(8×8)까지 늘어나면
-	# 세로로 스크롤된다.
+	# ===================== 오른쪽 패널 — 가방 정보 바 + 아이템 그리드 =====================
+	var right_panel := PanelContainer.new()
+	right_panel.name = "BagRightPanel"
+	right_panel.custom_minimum_size = Vector2(MENU_SPLIT_RIGHT_W, 0.0)
+	right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_panel.add_theme_stylebox_override("panel", _make_ui_card_style(8.0))
+	split.add_child(right_panel)
+
+	var right_col := VBoxContainer.new()
+	right_col.name = "BagRightContent"
+	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_col.add_theme_constant_override("separation", 5)
+	right_panel.add_child(right_col)
+
+	var info_bar := PanelContainer.new()
+	info_bar.name = "BagInfoBar"
+	info_bar.custom_minimum_size = Vector2(0.0, 34.0)
+	info_bar.add_theme_stylebox_override("panel", _stylebox(Color(0.90, 0.94, 0.99, 1.0), C_UI_PAGE_BORDER, 2, 9, 8.0, 2.0))
+	right_col.add_child(info_bar)
+	var info_row := HBoxContainer.new()
+	info_row.name = "BagInfoRow"
+	info_row.add_theme_constant_override("separation", 8)
+	info_bar.add_child(info_row)
+	_bag_count_label = _make_label("가방 0/32", 15, C_UI_TEXT_DARK)
+	_bag_count_label.name = "BagCountLabel"
+	_bag_count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info_row.add_child(_bag_count_label)
+	_bag_gold_label = _make_label("🪙 5,000 G", 15, Color(0.34, 0.26, 0.06, 1.0))
+	_bag_gold_label.name = "BagGoldLabel"
+	info_row.add_child(_bag_gold_label)
+	_bag_gem_label = _make_label("💎 0", 15, Color(0.24, 0.32, 0.58, 1.0))
+	_bag_gem_label.name = "BagGemLabel"
+	_bag_gem_label.tooltip_text = "젬(캐시) — 캐시 상점 준비 중"
+	info_row.add_child(_bag_gem_label)
+
+	var bag_header := PanelContainer.new()
+	bag_header.name = "BagHeaderBar"
+	bag_header.custom_minimum_size = Vector2(0.0, 30.0)
+	bag_header.add_theme_stylebox_override("panel", _stylebox(C_UI_NAVY, C_UI_NAVY_DARK, 2, 8, 8.0, 2.0))
+	right_col.add_child(bag_header)
+	var bag_header_label := _make_label("🎒 가방", 16, Color(1, 1, 1, 1))
+	bag_header_label.name = "BagHeaderLabel"
+	bag_header_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	bag_header.add_child(bag_header_label)
+
 	var scroll := ScrollContainer.new()
 	scroll.name = "BagScroll"
-	scroll.custom_minimum_size = Vector2(0.0, 300.0)
+	scroll.custom_minimum_size = Vector2(0.0, 430.0)
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	content.add_child(scroll)
+	right_col.add_child(scroll)
 
+	# 〈아이모〉 스타일 정사각형 아이콘 격자 — 한 줄 5칸 · 32칸(확장 시 최대 64칸)이면 세로 스크롤.
 	_bag_items_grid = GridContainer.new()
 	_bag_items_grid.name = "BagItemsGrid"
-	_bag_items_grid.columns = 8
+	_bag_items_grid.columns = 5
 	_bag_items_grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_bag_items_grid.add_theme_constant_override("h_separation", 5)
-	_bag_items_grid.add_theme_constant_override("v_separation", 5)
+	_bag_items_grid.add_theme_constant_override("h_separation", 2)
+	_bag_items_grid.add_theme_constant_override("v_separation", 4)
 	scroll.add_child(_bag_items_grid)
 	_setup_touch_scroll(scroll)
 
-	_bag_expand_notice_label = _make_label("", 15, Color(0.45, 0.3, 0.08, 1.0))
+	_bag_expand_button = _make_light_button("BagExpandButton", "🔒 +%d칸 확장 (최대 %d칸)" % [GameSession.BAG_EXPANSION_STEP, GameSession.MAX_BAG_CAPACITY], 13, Vector2(0.0, 30.0))
+	_bag_expand_button.add_theme_color_override("font_color", Color(0.30, 0.37, 0.55, 1.0))
+	_bag_expand_button.pressed.connect(_on_bag_expand_pressed)
+	right_col.add_child(_bag_expand_button)
+
+	_bag_expand_notice_label = _make_label("", 13, Color(0.55, 0.32, 0.06, 1.0))
 	_bag_expand_notice_label.name = "BagExpandNoticeLabel"
 	_bag_expand_notice_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_bag_expand_notice_label.visible = false
-	content.add_child(_bag_expand_notice_label)
+	right_col.add_child(_bag_expand_notice_label)
 
-	_build_bag_item_info_panel(content)
+	# 아이템 정보 팝업(어두운 딤 + 가운데 카드) — 가방 페이지 위에 뜬다.
+	_build_bag_item_info_panel(page)
 	return page
 
 
-func _build_bag_item_info_panel(parent: VBoxContainer) -> void:
-	_bag_item_info_panel = PanelContainer.new()
-	_bag_item_info_panel.name = "BagItemInfoPanel"
-	_bag_item_info_panel.visible = false
-	_bag_item_info_panel.add_theme_stylebox_override("panel", _stylebox(C_LIGHT_CARD, C_LIGHT_BORDER, 3, 14, 12.0, 10.0))
-	parent.add_child(_bag_item_info_panel)
+## v19 — 원형 퀵슬롯 버튼 하나(스킬창 아크 · 인벤토리 퀵슬롯 서브탭 공용).
+## 소모품 아이콘용 TextureRect("QuickIcon") + LV/수량 배지 Label("QuickBadge")를 품는다.
+func _make_quick_slot_button(node_name: String, diameter: float, badge_font: int = 11) -> Button:
+	var slot := Button.new()
+	slot.name = node_name
+	slot.text = ""
+	slot.custom_minimum_size = Vector2(diameter, diameter)
+	slot.size = Vector2(diameter, diameter)
+	slot.focus_mode = Control.FOCUS_NONE
+	slot.clip_contents = true
+	slot.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var radius: int = int(diameter * 0.5)
+	slot.add_theme_stylebox_override("normal", _make_round_stylebox(Color(0.95, 0.97, 1.0, 1.0), Color(1, 1, 1, 1.0), 3, radius))
+	slot.add_theme_stylebox_override("hover", _make_round_stylebox(Color(0.98, 0.98, 1.0, 1.0), Color(0.95, 0.78, 0.30, 1.0), 3, radius))
+	slot.add_theme_stylebox_override("pressed", _make_round_stylebox(Color(0.86, 0.91, 0.99, 1.0), Color(0.95, 0.72, 0.22, 1.0), 4, radius))
+	var focus: StyleBoxFlat = _stylebox(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, radius, 0.0, 0.0)
+	focus.draw_center = false
+	slot.add_theme_stylebox_override("focus", focus)
+	slot.add_theme_color_override("font_color", Color(0.20, 0.28, 0.45, 1.0))
+	slot.add_theme_color_override("font_hover_color", Color(0.20, 0.28, 0.45, 1.0))
+	slot.add_theme_color_override("font_pressed_color", Color(0.20, 0.28, 0.45, 1.0))
+
+	var icon := TextureRect.new()
+	icon.name = "QuickIcon"
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.visible = false
+	icon.anchor_left = 0.5
+	icon.anchor_right = 0.5
+	icon.anchor_top = 0.5
+	icon.anchor_bottom = 0.5
+	icon.offset_left = -diameter * 0.32
+	icon.offset_right = diameter * 0.32
+	icon.offset_top = -diameter * 0.37
+	icon.offset_bottom = diameter * 0.27
+	slot.add_child(icon)
+
+	var badge := _make_label("", badge_font, Color(1, 1, 1, 1))
+	badge.name = "QuickBadge"
+	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	badge.add_theme_color_override("font_outline_color", Color(0.14, 0.19, 0.32, 1.0))
+	badge.add_theme_constant_override("outline_size", 5)
+	badge.anchor_left = 0.0
+	badge.anchor_right = 1.0
+	badge.anchor_top = 1.0
+	badge.anchor_bottom = 1.0
+	badge.offset_top = -diameter * 0.42
+	badge.offset_bottom = -1.0
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	slot.add_child(badge)
+	return slot
+
+
+func _style_quick_slot_button(slot: Button, diameter: float, selected: bool, has_content: bool) -> void:
+	var radius: int = int(diameter * 0.5)
+	var base := Color(0.95, 0.97, 1.0, 1.0) if has_content else Color(0.86, 0.90, 0.97, 0.95)
+	var border := Color(1, 1, 1, 1.0) if has_content else Color(0.74, 0.81, 0.94, 0.95)
+	var border_w: int = 3
+	if selected:
+		base = Color(1.0, 0.97, 0.86, 1.0)
+		border = Color(0.98, 0.72, 0.18, 1.0)
+		border_w = 4
+	slot.add_theme_stylebox_override("normal", _make_round_stylebox(base, border, border_w, radius))
+	slot.add_theme_stylebox_override("hover", _make_round_stylebox(base.lightened(0.06), Color(0.98, 0.72, 0.18, 1.0), 4, radius))
+	slot.add_theme_stylebox_override("pressed", _make_round_stylebox(base.darkened(0.06), Color(0.95, 0.66, 0.14, 1.0), 4, radius))
+	slot.add_theme_stylebox_override("focus", _stylebox(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, radius, 0.0, 0.0))
+
+
+## 퀵슬롯 버튼에 슬롯 내용(스킬/소모품/빈 칸)을 그린다 — 소모품이 있으면 소모품 우선 표시.
+func _style_quick_slot_for_entry(slot: Button, entry, selected: bool, diameter: float) -> void:
+	var item_id: String = ""
+	var skill_id: String = ""
+	var tier: int = 1
+	if typeof(entry) == TYPE_DICTIONARY:
+		item_id = str((entry as Dictionary).get("item", ""))
+		skill_id = str((entry as Dictionary).get("id", ""))
+		tier = int((entry as Dictionary).get("tier", 1))
+	var icon: TextureRect = slot.get_node_or_null("QuickIcon") as TextureRect
+	var badge: Label = slot.get_node_or_null("QuickBadge") as Label
+	var has_id: bool = skill_id != ""
+	var has_item: bool = item_id != ""
+	slot.set_meta("skill_id", skill_id)
+	slot.set_meta("item_id", item_id)
+	slot.set_meta("tier", tier)
+	if has_item:
+		var count: int = GameSession.inventory_item_count(item_id)
+		if icon != null:
+			icon.texture = ItemIcon.texture_for(item_id, 36)
+			icon.visible = true
+		slot.text = ""
+		slot.add_theme_font_size_override("font_size", int(diameter * 0.36))
+		if badge != null:
+			badge.text = "x%d" % count
+		var desc: String = "%s x%d — 터치하면 바로 사용" % [GameSession.item_name(item_id), count]
+		if has_id:
+			desc += " (스킬 %s %d단)" % [GameSession.skill_name(skill_id), tier]
+		slot.tooltip_text = desc
+	elif has_id:
+		var def: Dictionary = GameSession.skill_def(skill_id)
+		if icon != null:
+			icon.texture = null
+			icon.visible = false
+		slot.text = str(def.get("icon", "✨"))
+		slot.add_theme_font_size_override("font_size", int(diameter * 0.36))
+		if badge != null:
+			badge.text = "LV%d" % clampi(tier, 1, 4)
+		slot.tooltip_text = "%s %d단 — %s" % [GameSession.skill_name(skill_id), tier, GameSession.skill_description(skill_id, tier)]
+	else:
+		if icon != null:
+			icon.texture = null
+			icon.visible = false
+		slot.text = "🔒"
+		slot.add_theme_font_size_override("font_size", int(diameter * 0.28))
+		if badge != null:
+			badge.text = ""
+		slot.tooltip_text = "빈 퀵슬롯 — 오른쪽에서 스킬을 골라 [장착]"
+	_style_quick_slot_button(slot, diameter, selected, has_id or has_item)
+
+
+func _build_bag_subtab_quick(parent: VBoxContainer) -> Control:
+	var page := VBoxContainer.new()
+	page.name = "BagSubPage_quick"
+	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	page.add_theme_constant_override("separation", 4)
+	parent.add_child(page)
+	var slots_row := HBoxContainer.new()
+	slots_row.name = "BagQuickSlotRow"
+	slots_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	slots_row.add_theme_constant_override("separation", 4)
+	page.add_child(slots_row)
+	_bag_quick_slots.clear()
+	for i in range(GameSession.SKILL_SLOT_COUNT):
+		var slot: Button = _make_quick_slot_button("BagQuickSlot_%d" % i, 52.0, 10)
+		slot.pressed.connect(_on_bag_quick_slot_pressed.bind(i))
+		_enable_touch_fallback(slot, _on_bag_quick_slot_pressed.bind(i))
+		slots_row.add_child(slot)
+		_bag_quick_slots.append(slot)
+	var page_row := HBoxContainer.new()
+	page_row.name = "BagQuickPageRow"
+	page_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	page_row.add_theme_constant_override("separation", 5)
+	page.add_child(page_row)
+	_bag_quick_page_buttons.clear()
+	for p in range(GameSession.SKILL_PAGE_COUNT):
+		var page_button := Button.new()
+		page_button.name = "BagQuickPageButton_%d" % p
+		page_button.text = str(p + 1)
+		page_button.custom_minimum_size = Vector2(52.0, 28.0)
+		page_button.focus_mode = Control.FOCUS_NONE
+		page_button.add_theme_font_size_override("font_size", 14)
+		page_button.pressed.connect(_on_bag_quick_page_pressed.bind(p))
+		_enable_touch_fallback(page_button, _on_bag_quick_page_pressed.bind(p))
+		page_row.add_child(page_button)
+		_bag_quick_page_buttons.append(page_button)
+	return page
+
+
+## 인벤토리 왼쪽 아래 [스탯정보] 서브탭 — 레벨 · HP/MP · 공격력 · 방어력 · 크리티컬 · 화염저항 · 6대 스탯.
+func _build_bag_subtab_stats(parent: VBoxContainer) -> Control:
+	var page := VBoxContainer.new()
+	page.name = "BagSubPage_stats"
+	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	page.add_theme_constant_override("separation", 2)
+	parent.add_child(page)
+	var scroll := ScrollContainer.new()
+	scroll.name = "BagStatsScroll"
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	page.add_child(scroll)
+	var grid := GridContainer.new()
+	grid.name = "BagStatsGrid"
+	grid.columns = 2
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 1)
+	scroll.add_child(grid)
+	_bag_stat_line_labels.clear()
+	var rows := [
+		["Lv", "레벨", Color(0.20, 0.30, 0.55, 1.0)],
+		["HP", "HP", Color(0.72, 0.20, 0.26, 1.0)],
+		["MP", "MP", Color(0.20, 0.38, 0.78, 1.0)],
+		["ATK", "공격력", Color(0.20, 0.30, 0.55, 1.0)],
+		["DEF", "방어력", Color(0.20, 0.30, 0.55, 1.0)],
+		["CRIT", "크리티컬", Color(0.62, 0.36, 0.06, 1.0)],
+		["FireRes", "🔥 화염저항", Color(0.75, 0.36, 0.16, 1.0)],
+	]
+	for row_def in rows:
+		var head := _make_label(str(row_def[1]), 12, Color(0.42, 0.50, 0.66, 1.0))
+		head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_child(head)
+		var value_label := _make_label("-", 12, row_def[2])
+		value_label.name = "BagStatLine_" + str(row_def[0])
+		value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		grid.add_child(value_label)
+		_bag_stat_line_labels[str(row_def[0])] = value_label
+	_bag_stats_label = _make_label("", 11, C_UI_TEXT_DARK)
+	_bag_stats_label.name = "BagStatsLabel"
+	_bag_stats_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_bag_stats_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page.add_child(_bag_stats_label)
+	_setup_touch_scroll(scroll)
+	return page
+
+
+## 인벤토리 왼쪽 아래 [자동사용] 서브탭 — 자동사냥의 스킬·물약 사용 규칙 안내.
+func _build_bag_subtab_auto(parent: VBoxContainer) -> Control:
+	var page := VBoxContainer.new()
+	page.name = "BagSubPage_auto"
+	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	parent.add_child(page)
+	var scroll := ScrollContainer.new()
+	scroll.name = "BagAutoUseScroll"
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	page.add_child(scroll)
+	var lines := [
+		"🤖 자동사냥이 하는 것",
+		"· 배워 둔 액티브 스킬을 각자 쿨타임마다 자동 발동",
+		"· 패시브 스킬은 배우는 즉시 항상 자동 적용",
+		"· 가장 가까운 몬스터를 찾아가 자동 공격 (라이벌은 공격하지 않음)",
+		"",
+		"🍷 물약(소모품)",
+		"· 퀵슬롯에 끼운 물약은 터치할 때 바로 사용 (자동 사용 아님)",
+		"· 자동사냥 중 자동으로 물약을 마시지는 않습니다 — 준비 중",
+		"· 물약이 떨어지면 슬롯에서 자동으로 해제됩니다",
+		"· 한 슬롯에 스킬과 물약이 같이 있으면 물약이 먼저 사용됩니다",
+		"",
+		"⚠️ HP가 25% 이하가 되면 자동사냥이 자동으로 멈춥니다.",
+	]
+	var body := _make_label("\n".join(lines), 11, C_UI_TEXT_DARK)
+	body.name = "BagAutoUseBody"
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("line_spacing", 1)
+	scroll.add_child(body)
+	_setup_touch_scroll(scroll)
+	return page
+
+
+func _on_bag_subtab_pressed(sub_id: String) -> void:
+	_bag_subtab = sub_id
+	_refresh_bag_subtabs()
+
+
+func _on_bag_quick_page_pressed(page: int) -> void:
+	_bag_quick_page = clampi(page, 0, GameSession.SKILL_PAGE_COUNT - 1)
+	_refresh_bag_subtabs()
+
+
+## 인벤토리 퀵슬롯을 탭하면 스킬창으로 넘어가 그 슬롯을 선택한 채 연다.
+func _on_bag_quick_slot_pressed(slot_index: int) -> void:
+	_skill_quick_page = clampi(slot_index / GameSession.SKILL_PAGE_SIZE, 0, GameSession.SKILL_PAGE_COUNT - 1)
+	_skill_selected_slot = slot_index
+	_select_menu_tab("skills")
+
+
+func _style_bag_subtab_button(button: Button, active: bool) -> void:
+	if button == null:
+		return
+	var base: Color = C_UI_NAVY if active else Color(0.97, 0.98, 1.0, 1.0)
+	var border: Color = C_UI_NAVY_DARK if active else C_UI_PAGE_BORDER
+	button.add_theme_stylebox_override("normal", _stylebox(base, border, 2, 9, 4.0, 4.0))
+	button.add_theme_stylebox_override("hover", _stylebox(base.lightened(0.08), border, 2, 9, 4.0, 4.0))
+	button.add_theme_stylebox_override("pressed", _stylebox(base.darkened(0.06), border, 2, 9, 4.0, 4.0))
+	var col: Color = Color(1, 1, 1, 1.0) if active else Color(0.24, 0.32, 0.50, 1.0)
+	button.add_theme_color_override("font_color", col)
+	button.add_theme_color_override("font_hover_color", col)
+	button.add_theme_color_override("font_pressed_color", col)
+
+
+func _style_page_button(button: Button, active: bool, min_size: Vector2 = Vector2(48.0, 32.0)) -> void:
+	if button == null:
+		return
+	button.custom_minimum_size = min_size
+	var base: Color = C_UI_BLUE if active else Color(0.97, 0.98, 1.0, 1.0)
+	var border: Color = Color(1, 1, 1, 1.0) if active else C_UI_PAGE_BORDER
+	button.add_theme_stylebox_override("normal", _stylebox(base, border, 2, 9, 4.0, 2.0))
+	button.add_theme_stylebox_override("hover", _stylebox(base.lightened(0.08), border, 2, 9, 4.0, 2.0))
+	button.add_theme_stylebox_override("pressed", _stylebox(base.darkened(0.08), border, 2, 9, 4.0, 2.0))
+	var col: Color = Color(1, 1, 1, 1.0) if active else Color(0.25, 0.33, 0.52, 1.0)
+	button.add_theme_color_override("font_color", col)
+	button.add_theme_color_override("font_hover_color", col)
+	button.add_theme_color_override("font_pressed_color", col)
+
+
+func _refresh_bag_subtabs() -> void:
+	var character: Dictionary = GameSession.active_character()
+	if character.is_empty():
+		return
+	for key in _bag_subtab_buttons:
+		_style_bag_subtab_button(_bag_subtab_buttons[key], str(key) == _bag_subtab)
+	for key in _bag_subtab_pages:
+		var sub_page: Control = _bag_subtab_pages[key]
+		if sub_page != null:
+			sub_page.visible = str(key) == _bag_subtab
+	var slots: Array = GameSession.character_skill_slots(character)
+	for i in range(_bag_quick_slots.size()):
+		var slot: Button = _bag_quick_slots[i]
+		if slot == null:
+			continue
+		var on_page: bool = (i / GameSession.SKILL_PAGE_SIZE) == _bag_quick_page
+		slot.visible = on_page
+		if on_page:
+			var entry = slots[i] if i < slots.size() else null
+			_style_quick_slot_for_entry(slot, entry, false, 52.0)
+	for p in range(_bag_quick_page_buttons.size()):
+		_style_page_button(_bag_quick_page_buttons[p], p == _bag_quick_page, Vector2(52.0, 28.0))
+	var class_id: String = str(character.get("class", "warrior"))
+	var class_name_text: String = str(GameSession.CLASS_INFO.get(class_id, {}).get("name", ""))
+	var max_hp: int = int(character.get("max_hp", 100))
+	var hp: int = int(character.get("hp", max_hp))
+	var max_mp: int = int(character.get("max_mana", 50))
+	var mp: int = int(character.get("mana", max_mp))
+	_set_bag_stat_line("Lv", "Lv.%d %s" % [int(character.get("level", 1)), class_name_text])
+	_set_bag_stat_line("HP", "%d / %d" % [hp, max_hp])
+	_set_bag_stat_line("MP", "%d / %d" % [mp, max_mp])
+	_set_bag_stat_line("ATK", "%.1f" % GameSession.character_attack_power(character))
+	_set_bag_stat_line("DEF", "%.1f" % GameSession.character_defense(character))
+	_set_bag_stat_line("CRIT", "%.1f%%" % (_character_crit_chance(character) * 100.0))
+	_set_bag_stat_line("FireRes", "%d" % GameSession.character_fire_resistance(character))
+	if _bag_stats_label != null:
+		_bag_stats_label.text = GameSession.stats_summary(character.get("stats", {}))
+
+
+func _set_bag_stat_line(key: String, value: String) -> void:
+	if _bag_stat_line_labels.has(key):
+		var label: Label = _bag_stat_line_labels[key]
+		if label != null:
+			label.text = value
+
+
+## v19 크리티컬 확률 — HuntingGround 와 같은 공식(기본 5% + LUK×0.4% + 급소 간파 보너스).
+func _character_crit_chance(character: Dictionary) -> float:
+	var stats: Dictionary = character.get("stats", {})
+	var luk: int = int(stats.get("luk", GameSession.BASE_STAT_VALUE))
+	var chance: float = 0.05 + float(luk) * 0.004
+	var weak_tier: int = GameSession.passive_skill_tier("weak_point", character)
+	if weak_tier > 0:
+		chance += SkillDataScript.value("weak_point", weak_tier, "crit_bonus_pct") / 100.0
+	return clampf(chance, 0.0, 0.75)
+
+
+func _build_bag_item_info_panel(page: Control) -> void:
+	_bag_info_overlay = Control.new()
+	_bag_info_overlay.name = "BagItemInfoOverlay"
+	_bag_info_overlay.visible = false
+	_bag_info_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_bag_info_overlay.z_index = 20
+	page.add_child(_bag_info_overlay)
+	_bag_info_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var dim := ColorRect.new()
+	dim.name = "BagInfoDim"
+	dim.color = Color(0.05, 0.08, 0.16, 0.45)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_bag_info_overlay.add_child(dim)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.gui_input.connect(_on_bag_info_dim_gui_input)
+
+	var center := CenterContainer.new()
+	center.name = "BagInfoCenter"
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bag_info_overlay.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	_bag_info_card_panel = PanelContainer.new()
+	_bag_info_card_panel.name = "BagItemInfoPanel"
+	_bag_item_info_panel = _bag_info_card_panel
+	_bag_info_card_panel.visible = false
+	_bag_info_card_panel.custom_minimum_size = Vector2(470.0, 0.0)
+	_bag_info_card_panel.add_theme_stylebox_override("panel", _stylebox(C_UI_CARD, C_UI_PAGE_BORDER, 3, 14, 12.0, 10.0))
+	center.add_child(_bag_info_card_panel)
 
 	var info_box := VBoxContainer.new()
 	info_box.name = "BagItemInfoContent"
 	info_box.add_theme_constant_override("separation", 6)
-	_bag_item_info_panel.add_child(info_box)
+	_bag_info_card_panel.add_child(info_box)
 
 	var top_row := HBoxContainer.new()
 	top_row.add_theme_constant_override("separation", 12)
@@ -2404,13 +3061,22 @@ func _build_bag_item_info_panel(parent: VBoxContainer) -> void:
 		_bag_slot_picker.add_child(pick_button)
 
 
+func _on_bag_info_dim_gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			_close_bag_item_info()
+	elif event is InputEventScreenTouch:
+		if event.pressed:
+			_close_bag_item_info()
+
+
 func _equip_slot_stylebox(bg: Color, border: Color, border_w: int = 2) -> StyleBoxFlat:
-	# 왼쪽에 아이콘 자리(36px)를 비워 두고 글자를 오른쪽에 배치한다.
-	var box: StyleBoxFlat = _stylebox(bg, border, border_w, 10, 4.0, 4.0)
-	box.content_margin_left = 36.0
-	box.content_margin_right = 4.0
-	box.content_margin_top = 3.0
-	box.content_margin_bottom = 3.0
+	# 위쪽에 아이콘 자리(28px)를 비워 두고, 슬롯 이름 · 장비 이름 글자는 아래 두 줄로 그린다.
+	var box: StyleBoxFlat = _stylebox(bg, border, border_w, 10, 3.0, 2.0)
+	box.content_margin_left = 3.0
+	box.content_margin_right = 3.0
+	box.content_margin_top = 27.0
+	box.content_margin_bottom = 2.0
 	return box
 
 
@@ -2418,33 +3084,61 @@ func _make_equip_slot_button(index: int, min_size: Vector2) -> Button:
 	var slot_key: String = str(GameSession.EQUIP_SLOTS[index])
 	var class_id: String = str(GameSession.active_character().get("class", "warrior"))
 	var slot_label: String = GameSession.equip_slot_label(slot_key, class_id)
-	var slot_button: Button = _make_light_button("EquipSlot" + str(index), "%s\n—" % slot_label, 13, min_size)
-	slot_button.set_meta("slot_key", slot_key)
+	var slot_button := Button.new()
+	slot_button.name = "EquipSlot" + str(index)
+	slot_button.text = "%s\n—" % slot_label
+	slot_button.custom_minimum_size = min_size
+	slot_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	slot_button.focus_mode = Control.FOCUS_NONE
 	slot_button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	slot_button.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	slot_button.add_theme_stylebox_override("normal", _equip_slot_stylebox(C_LIGHT_CARD, Color(0.6, 0.68, 0.84, 1.0), 2))
-	slot_button.add_theme_stylebox_override("hover", _equip_slot_stylebox(Color(1.0, 0.97, 0.86, 1.0), Color(0.9, 0.7, 0.25, 1.0), 2))
-	slot_button.add_theme_stylebox_override("pressed", _equip_slot_stylebox(Color(1.0, 0.93, 0.72, 1.0), Color(0.9, 0.66, 0.2, 1.0), 3))
+	slot_button.clip_contents = true
+	slot_button.set_meta("slot_key", slot_key)
+	slot_button.add_theme_font_size_override("font_size", 10)
+	slot_button.add_theme_color_override("font_color", C_UI_TEXT_DARK)
+	slot_button.add_theme_color_override("font_hover_color", C_UI_TEXT_DARK)
+	slot_button.add_theme_color_override("font_pressed_color", C_UI_TEXT_DARK)
+	slot_button.add_theme_stylebox_override("normal", _equip_slot_stylebox(Color(0.93, 0.96, 1.0, 1.0), Color(0.70, 0.79, 0.93, 1.0), 2))
+	slot_button.add_theme_stylebox_override("hover", _equip_slot_stylebox(Color(1.0, 0.98, 0.90, 1.0), Color(0.94, 0.72, 0.24, 1.0), 2))
+	slot_button.add_theme_stylebox_override("pressed", _equip_slot_stylebox(Color(1.0, 0.94, 0.76, 1.0), Color(0.92, 0.66, 0.18, 1.0), 3))
 	slot_button.add_theme_stylebox_override("disabled", _equip_slot_stylebox(Color(0.86, 0.89, 0.94, 1.0), Color(0.74, 0.78, 0.86, 1.0), 2))
-	slot_button.add_theme_stylebox_override("focus", _equip_slot_stylebox(Color(0, 0, 0, 0), Color(0.9, 0.66, 0.2, 1.0), 3))
+	slot_button.add_theme_stylebox_override("focus", _equip_slot_stylebox(Color(0, 0, 0, 0), Color(0.92, 0.66, 0.18, 1.0), 3))
 
 	var icon := TextureRect.new()
 	icon.name = "EquipIcon_" + slot_key
-	icon.anchor_left = 0.0
-	icon.anchor_right = 0.0
-	icon.anchor_top = 0.5
-	icon.anchor_bottom = 0.5
-	icon.offset_left = 5.0
-	icon.offset_right = 35.0
-	icon.offset_top = -15.0
-	icon.offset_bottom = 15.0
+	icon.anchor_left = 0.5
+	icon.anchor_right = 0.5
+	icon.anchor_top = 0.0
+	icon.anchor_bottom = 0.0
+	icon.offset_left = -15.0
+	icon.offset_right = 15.0
+	icon.offset_top = 3.0
+	icon.offset_bottom = 33.0
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	icon.visible = false
 	slot_button.add_child(icon)
+
+	var enhance_label := _make_label("", 10, Color(0.82, 0.26, 0.12, 1.0))
+	enhance_label.name = "EquipEnhance_" + slot_key
+	enhance_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	enhance_label.add_theme_color_override("font_outline_color", Color(1, 1, 1, 0.95))
+	enhance_label.add_theme_constant_override("outline_size", 4)
+	enhance_label.anchor_left = 1.0
+	enhance_label.anchor_right = 1.0
+	enhance_label.anchor_top = 0.0
+	enhance_label.anchor_bottom = 0.0
+	enhance_label.offset_left = -30.0
+	enhance_label.offset_right = -2.0
+	enhance_label.offset_top = 0.0
+	enhance_label.offset_bottom = 15.0
+	enhance_label.visible = false
+	slot_button.add_child(enhance_label)
+
 	slot_button.pressed.connect(_on_equip_slot_pressed.bind(slot_key))
+	_enable_touch_fallback(slot_button, _on_equip_slot_pressed.bind(slot_key))
 	return slot_button
 
 
@@ -2489,7 +3183,7 @@ func _make_bag_slot_button(item: Dictionary) -> Button:
 	var slot := Button.new()
 	slot.name = "BagItemButton_%d" % uid
 	slot.text = ""
-	slot.custom_minimum_size = Vector2(70.0, 70.0)
+	slot.custom_minimum_size = Vector2(BAG_SLOT_SIZE, BAG_SLOT_SIZE)
 	slot.focus_mode = Control.FOCUS_NONE
 	slot.clip_contents = true
 	slot.set_meta("uid", uid)
@@ -2516,11 +3210,11 @@ func _make_bag_slot_button(item: Dictionary) -> Button:
 	icon.anchor_bottom = 0.0
 	icon.offset_left = -21.0
 	icon.offset_right = 21.0
-	icon.offset_top = 3.0
-	icon.offset_bottom = 45.0
+	icon.offset_top = 1.0
+	icon.offset_bottom = 43.0
 	content.add_child(icon)
 
-	var name_label := _make_label(GameSession.item_short_name(item), 11, C_LIGHT_TEXT)
+	var name_label := _make_label(GameSession.item_short_name(item), 10, C_LIGHT_TEXT)
 	if not stackable:
 		name_label.add_theme_color_override("font_color", GameSession.item_grade_color(item_id, false))
 	name_label.name = "BagItemName_%d" % uid
@@ -2532,15 +3226,15 @@ func _make_bag_slot_button(item: Dictionary) -> Button:
 	name_label.anchor_right = 1.0
 	name_label.anchor_top = 1.0
 	name_label.anchor_bottom = 1.0
-	name_label.offset_left = 3.0
-	name_label.offset_right = -3.0
-	name_label.offset_top = -21.0
-	name_label.offset_bottom = -2.0
+	name_label.offset_left = 2.0
+	name_label.offset_right = -2.0
+	name_label.offset_top = -16.0
+	name_label.offset_bottom = -1.0
 	content.add_child(name_label)
 
 	if stackable:
 		# 소모품·스택형만 수량 배지(x5)를 표시한다. 장비는 낱개 보관이라 수량 배지를 붙이지 않는다.
-		var count_label := _make_label("x%d" % count, 14, Color(1.0, 0.96, 0.8, 1.0))
+		var count_label := _make_label("x%d" % count, 12, Color(1.0, 0.96, 0.8, 1.0))
 		count_label.name = "BagItemCount_%d" % uid
 		count_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		count_label.add_theme_color_override("font_outline_color", Color(0.1, 0.12, 0.22, 1.0))
@@ -2549,14 +3243,14 @@ func _make_bag_slot_button(item: Dictionary) -> Button:
 		count_label.anchor_right = 1.0
 		count_label.anchor_top = 0.0
 		count_label.anchor_bottom = 0.0
-		count_label.offset_left = -40.0
-		count_label.offset_right = -3.0
-		count_label.offset_top = 1.0
-		count_label.offset_bottom = 20.0
+		count_label.offset_left = -34.0
+		count_label.offset_right = -2.0
+		count_label.offset_top = 0.0
+		count_label.offset_bottom = 17.0
 		content.add_child(count_label)
 	elif enhancement > 0:
 		# 강화 장비는 수량 대신 "+N" 강화 표시만 (x1 같은 수량 표시 없음).
-		var enhance_label := _make_label("+%d" % enhancement, 13, Color(0.72, 0.42, 0.05, 1.0))
+		var enhance_label := _make_label("+%d" % enhancement, 11, Color(0.72, 0.42, 0.05, 1.0))
 		enhance_label.name = "BagItemEnhance_%d" % uid
 		enhance_label.add_theme_color_override("font_outline_color", Color(1.0, 0.98, 0.9, 0.95))
 		enhance_label.add_theme_constant_override("outline_size", 5)
@@ -2564,17 +3258,17 @@ func _make_bag_slot_button(item: Dictionary) -> Button:
 		enhance_label.anchor_right = 0.0
 		enhance_label.anchor_top = 0.0
 		enhance_label.anchor_bottom = 0.0
-		enhance_label.offset_left = 3.0
-		enhance_label.offset_right = 31.0
-		enhance_label.offset_top = 1.0
-		enhance_label.offset_bottom = 19.0
+		enhance_label.offset_left = 2.0
+		enhance_label.offset_right = 28.0
+		enhance_label.offset_top = 0.0
+		enhance_label.offset_bottom = 17.0
 		content.add_child(enhance_label)
 	return slot
 
 
 func _make_bag_empty_slot() -> PanelContainer:
 	var slot := PanelContainer.new()
-	slot.custom_minimum_size = Vector2(70.0, 70.0)
+	slot.custom_minimum_size = Vector2(BAG_SLOT_SIZE, BAG_SLOT_SIZE)
 	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	slot.add_theme_stylebox_override("panel", _stylebox(Color(0.88, 0.92, 0.97, 0.9), Color(0.68, 0.75, 0.87, 0.9), 2, 8, 0.0, 0.0))
 	return slot
@@ -2582,7 +3276,7 @@ func _make_bag_empty_slot() -> PanelContainer:
 
 ## 현재 해금된 마지막 칸 다음에 놓이는 캐시 가방 확장 자리 (+8칸 · 최대 64칸).
 func _make_bag_expand_slot(_unlocked_capacity: int) -> Button:
-	var button: Button = _make_light_button("BagExpandSlot", "🔒\n+%d칸 확장" % GameSession.BAG_EXPANSION_STEP, 11, Vector2(70.0, 70.0))
+	var button: Button = _make_light_button("BagExpandSlot", "🔒\n+%d칸 확장" % GameSession.BAG_EXPANSION_STEP, 10, Vector2(BAG_SLOT_SIZE, BAG_SLOT_SIZE))
 	button.focus_mode = Control.FOCUS_NONE
 	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	button.add_theme_color_override("font_color", Color(0.35, 0.4, 0.55, 1.0))
@@ -2609,41 +3303,55 @@ func _refresh_bag_modal() -> void:
 	if character.is_empty():
 		return
 	var class_id: String = str(character.get("class", "warrior"))
+	var class_name_text: String = str(GameSession.CLASS_INFO.get(class_id, {}).get("name", ""))
 	var equipment: Dictionary = GameSession.active_equipment()
 	var selected_source: String = str(_bag_selected.get("source", ""))
 	var selected_slot: String = str(_bag_selected.get("slot", ""))
 	for i in range(_equip_slot_buttons.size()):
 		var button: Button = _equip_slot_buttons[i]
+		if button == null:
+			continue
 		var slot_key: String = str(button.get_meta("slot_key"))
 		var slot_label: String = GameSession.equip_slot_label(slot_key, class_id)
 		var item = equipment.get(slot_key)
 		var equipped: bool = typeof(item) == TYPE_DICTIONARY and not item.is_empty()
 		button.text = "%s\n%s" % [slot_label, GameSession.item_short_name(item) if equipped else "—"]
 		var equip_icon: TextureRect = button.get_node_or_null("EquipIcon_" + slot_key) as TextureRect
+		var enhance_label: Label = button.get_node_or_null("EquipEnhance_" + slot_key) as Label
 		if equipped:
 			var item_id: String = str(item.get("id", ""))
 			var info: Dictionary = GameSession.item_info(item_id)
+			var tier_style: Dictionary = ItemIcon.tier_style(str(info.get("tier", "일반")))
+			var bg_color: Color = tier_style.get("bg", Color(0.93, 0.96, 1.0, 1.0))
+			var border_color: Color = tier_style.get("border", Color(0.70, 0.79, 0.93, 1.0))
 			var name_color: Color = GameSession.item_grade_color(item_id, false)
 			button.add_theme_color_override("font_color", name_color)
 			button.add_theme_color_override("font_hover_color", name_color)
 			button.add_theme_color_override("font_pressed_color", name_color)
 			if selected_source == "equip" and selected_slot == slot_key:
-				button.add_theme_stylebox_override("normal", _equip_slot_stylebox(Color(1.0, 0.93, 0.7, 1.0), Color(0.92, 0.62, 0.12, 1.0), 3))
+				button.add_theme_stylebox_override("normal", _equip_slot_stylebox(bg_color.lightened(0.22), Color(0.95, 0.68, 0.16, 1.0), 3))
 			else:
-				button.add_theme_stylebox_override("normal", _equip_slot_stylebox(Color(1.0, 0.96, 0.84, 1.0), Color(0.9, 0.68, 0.22, 1.0), 2))
+				button.add_theme_stylebox_override("normal", _equip_slot_stylebox(bg_color, border_color, 2))
 			button.tooltip_text = "%s · %s · %s · 요구 레벨 Lv.%d" % [GameSession.item_short_name(item), GameSession.item_grade_label(item_id), str(info.get("desc", "")), GameSession.item_required_level(item)]
 			if equip_icon != null:
 				equip_icon.texture = ItemIcon.texture_for(item_id, 30)
 				equip_icon.visible = true
+			var enhance: int = GameSession.item_enhance_level(item)
+			if enhance_label != null:
+				enhance_label.text = "+%d" % enhance if enhance > 0 else ""
+				enhance_label.visible = enhance > 0
 		else:
-			button.add_theme_color_override("font_color", C_LIGHT_TEXT_DIM)
-			button.add_theme_color_override("font_hover_color", C_LIGHT_TEXT_DIM)
-			button.add_theme_color_override("font_pressed_color", C_LIGHT_TEXT_DIM)
-			button.add_theme_stylebox_override("normal", _equip_slot_stylebox(C_LIGHT_CARD, Color(0.6, 0.68, 0.84, 1.0), 2))
+			button.add_theme_color_override("font_color", C_UI_TEXT_DIM)
+			button.add_theme_color_override("font_hover_color", C_UI_TEXT_DIM)
+			button.add_theme_color_override("font_pressed_color", C_UI_TEXT_DIM)
+			button.add_theme_stylebox_override("normal", _equip_slot_stylebox(Color(0.93, 0.96, 1.0, 1.0), Color(0.70, 0.79, 0.93, 1.0), 2))
 			button.tooltip_text = ""
 			if equip_icon != null:
 				equip_icon.texture = null
 				equip_icon.visible = false
+			if enhance_label != null:
+				enhance_label.text = ""
+				enhance_label.visible = false
 
 	var inventory: Array = GameSession.active_inventory()
 	var capacity: int = GameSession.active_bag_capacity()
@@ -2668,11 +3376,14 @@ func _refresh_bag_modal() -> void:
 
 	_bag_gold_label.text = "🪙 %s G" % _format_gold(GameSession.active_gold())
 	_bag_count_label.text = "가방 %d/%d" % [inventory.size(), capacity]
-	var stats: Dictionary = character.get("stats", {})
-	_bag_stats_label.text = GameSession.stats_summary(stats)
+	if _bag_gem_label != null:
+		_bag_gem_label.text = "💎 0"
+	if _bag_char_name_label != null:
+		_bag_char_name_label.text = "%s · %s Lv.%d" % [GameSession.character_name(character), class_name_text, int(character.get("level", 1))]
 	if _bag_portrait != null:
 		_bag_portrait.set_character_data(character)
 	_sync_player_equipment_visual(character)
+	_refresh_bag_subtabs()
 	_refresh_bag_item_info_panel()
 	if _menu_modal != null:
 		_apply_touch_scrolls(_menu_modal)
@@ -2709,6 +3420,8 @@ func _refresh_bag_item_info_panel() -> void:
 	if selected.is_empty():
 		_bag_selected = {}
 		_bag_item_info_panel.visible = false
+		if _bag_info_overlay != null:
+			_bag_info_overlay.visible = false
 		return
 	var item: Dictionary = selected["item"]
 	var info: Dictionary = selected["info"]
@@ -2803,6 +3516,8 @@ func _refresh_bag_item_info_panel() -> void:
 	if _bag_info_slot_button != null:
 		_bag_info_slot_button.visible = is_consumable and source == "bag"
 	_bag_item_info_panel.visible = true
+	if _bag_info_overlay != null:
+		_bag_info_overlay.visible = true
 
 
 ## v18 — 가방 정보창 [슬롯 장착] 토글: 1~8번 스킬 슬롯 중 어디에 끼울지 고른다(소모품 우선 사용).
@@ -2857,6 +3572,8 @@ func _close_bag_item_info() -> void:
 	_bag_selected = {}
 	if _bag_item_info_panel != null:
 		_bag_item_info_panel.visible = false
+	if _bag_info_overlay != null:
+		_bag_info_overlay.visible = false
 	_refresh_bag_modal()
 
 
@@ -2953,7 +3670,7 @@ func _build_stats_tab(parent: VBoxContainer) -> Control:
 	var content: VBoxContainer = made[1]
 	parent.add_child(page)
 
-	var title := _make_label("📊 캐릭터 스탯", 22, C_GOLD)
+	var title := _make_label("📊 캐릭터 스탯", 22, C_UI_NAVY)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	content.add_child(title)
 
@@ -2972,7 +3689,7 @@ func _build_stats_tab(parent: VBoxContainer) -> Control:
 	body.add_theme_constant_override("separation", 8)
 	scroll.add_child(body)
 
-	_stats_header_label = _make_label("", 19, C_TEXT_DIM)
+	_stats_header_label = _make_label("", 19, C_UI_TEXT_DARK)
 	_stats_header_label.name = "StatsHeaderLabel"
 	_stats_header_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	body.add_child(_stats_header_label)
@@ -2992,10 +3709,10 @@ func _build_stats_tab(parent: VBoxContainer) -> Control:
 		cell.add_theme_constant_override("separation", 10)
 		cell.custom_minimum_size = Vector2(250.0, 44.0)
 		grid.add_child(cell)
-		var label := _make_label("%s (%s)" % [str(stat_info["label"]), str(stat_info["short"])], 21, C_TEXT)
+		var label := _make_label("%s (%s)" % [str(stat_info["label"]), str(stat_info["short"])], 21, C_UI_TEXT_DARK)
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		cell.add_child(label)
-		var value_label := _make_label("0", 25, C_GOLD)
+		var value_label := _make_label("0", 25, C_UI_BLUE)
 		value_label.name = "StatValue_" + stat_key
 		value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		cell.add_child(value_label)
@@ -3007,15 +3724,16 @@ func _build_stats_tab(parent: VBoxContainer) -> Control:
 	fire_cell.add_theme_constant_override("separation", 10)
 	fire_cell.custom_minimum_size = Vector2(250.0, 44.0)
 	grid.add_child(fire_cell)
-	var fire_label := _make_label("🔥 화염저항 (법사 PK 감소)", 21, Color(1.0, 0.62, 0.36, 1.0))
+	var fire_label := _make_label("🔥 화염저항 (법사 PK 감소)", 21, Color(0.78, 0.38, 0.14, 1.0))
 	fire_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	fire_cell.add_child(fire_label)
-	_fire_res_value_label = _make_label("0", 25, C_GOLD)
+	_fire_res_value_label = _make_label("0", 25, C_UI_BLUE)
 	_fire_res_value_label.name = "StatValue_fire_res"
 	_fire_res_value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	fire_cell.add_child(_fire_res_value_label)
 
 	var note := _make_label("기본 7/7/7/7/7/7 + 초기 보너스 10pt\n레벨업 시 최대 HP·MP가 해당 스탯 × 직업 배율을 중심값으로 ±1 (25%/50%/25%) 상승 · 소수점 누적 (스탯 · 공격력은 오르지 않음)\nHP 배율: 전사·노비스 1.3× · 궁수 1.0× · 법사 0.7× / MP 배율: 전사·노비스 0.7× · 궁수 1.0× · 법사 1.3× (예: 스탯 7 → 전사 HP 8.1/9.1/10.1 · 법사 MP 8.1/9.1/10.1)\n화염저항: 장신구(반지·목걸이·벨트)의 화염저항 합 — 법사 PK 피해를 화염저항%만큼 감소(최대 75%, 방어력 대신)\nLv.50 이후 누적 레벨 성장 시 스탯 포인트 획득 (준비 중)", 15, C_TEXT_DIM)
+	note.add_theme_color_override("font_color", C_UI_TEXT_DIM)
 	note.name = "StatsNoteLabel"
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -3046,95 +3764,673 @@ func _refresh_stats_modal() -> void:
 
 
 # ---------------------------------------------------------------------------
-# ⚔️ 스킬 탭 (v18) — 직업 7스킬 · 습득 단계 · 임시 수치가 보이는 스킬 설명란
+# ⚔️ 스킬 탭 (v19 〈아이모〉 스타일) — 왼쪽 퀵슬롯 아크 · 오른쪽 스킬 목록(단계 칸) · 상세 팝업
 # ---------------------------------------------------------------------------
 func _build_skills_tab(parent: VBoxContainer) -> Control:
-	var made: Array = _make_menu_page("SkillsTab", true)
+	var made: Array = _make_menu_page("SkillsTab", false)
 	var page: PanelContainer = made[0]
 	var body: VBoxContainer = made[1]
 	parent.add_child(page)
 
-	var title := _make_label("⚔️ 스킬", 30, C_GOLD)
-	title.name = "SkillsTitle"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	body.add_child(title)
+	var split := HBoxContainer.new()
+	split.name = "SkillsSplit"
+	split.add_theme_constant_override("separation", 6)
+	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(split)
 
-	var hint := _make_label("스킬은 가방의 스킬북을 사용해 배웁니다 · 패시브는 슬롯 없이 자동 적용\n수치는 임시값(확정 시 변경)", 14, C_TEXT_DIM)
-	hint.name = "SkillsHintLabel"
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.add_child(hint)
+	# ===================== 왼쪽 패널 — 페이지 버튼 + 부채꼴 퀵슬롯 아크 =====================
+	var left_panel := PanelContainer.new()
+	left_panel.name = "SkillsQuickPanel"
+	left_panel.custom_minimum_size = Vector2(MENU_SPLIT_LEFT_W, 0.0)
+	left_panel.add_theme_stylebox_override("panel", _make_ui_card_style(6.0))
+	split.add_child(left_panel)
+
+	var left_col := VBoxContainer.new()
+	left_col.name = "SkillsQuickContent"
+	left_col.add_theme_constant_override("separation", 5)
+	left_panel.add_child(left_col)
+
+	var page_row := HBoxContainer.new()
+	page_row.name = "SkillPageRow"
+	page_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	page_row.add_theme_constant_override("separation", 5)
+	left_col.add_child(page_row)
+	_skill_quick_page_buttons.clear()
+	for p in range(GameSession.SKILL_PAGE_COUNT):
+		var page_button := Button.new()
+		page_button.name = "SkillPageButton_%d" % p
+		page_button.text = str(p + 1)
+		page_button.custom_minimum_size = Vector2(54.0, 36.0)
+		page_button.focus_mode = Control.FOCUS_NONE
+		page_button.add_theme_font_size_override("font_size", 15)
+		page_button.pressed.connect(_on_skill_page_pressed.bind(p))
+		_enable_touch_fallback(page_button, _on_skill_page_pressed.bind(p))
+		page_row.add_child(page_button)
+		_skill_quick_page_buttons.append(page_button)
+
+	var arc_script: Script = load("res://scripts/SkillArcView.gd")
+	_skill_quick_arc = Control.new()
+	if arc_script != null:
+		_skill_quick_arc.set_script(arc_script)
+	_skill_quick_arc.name = "SkillQuickArc"
+	_skill_quick_arc.custom_minimum_size = SKILL_ARC_SIZE
+	_skill_quick_arc.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_skill_quick_arc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	left_col.add_child(_skill_quick_arc)
+
+	_skill_quick_slots.clear()
+	for i in range(GameSession.SKILL_SLOT_COUNT):
+		var slot: Button = _make_quick_slot_button("SkillQuickSlot_%d" % i, SKILL_ARC_SLOT_SIZE, 11)
+		slot.position = SKILL_ARC_SLOT_TOP_LEFT[i % GameSession.SKILL_PAGE_SIZE]
+		slot.pressed.connect(_on_skill_quick_slot_pressed.bind(i))
+		_enable_touch_fallback(slot, _on_skill_quick_slot_pressed.bind(i))
+		_skill_quick_arc.add_child(slot)
+		_skill_quick_slots.append(slot)
+
+	var status_row := HBoxContainer.new()
+	status_row.name = "SkillQuickStatusRow"
+	status_row.add_theme_constant_override("separation", 5)
+	left_col.add_child(status_row)
+	_skill_quick_status_label = _make_label("슬롯을 탭해 선택", 12, C_UI_TEXT_DARK)
+	_skill_quick_status_label.name = "SkillQuickStatusLabel"
+	_skill_quick_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_skill_quick_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	status_row.add_child(_skill_quick_status_label)
+	_skill_clear_button = _make_light_button("SkillClearButton", "해제", 12, Vector2(48.0, 32.0))
+	_skill_clear_button.visible = false
+	_skill_clear_button.pressed.connect(_on_skill_clear_slot_pressed)
+	_enable_touch_fallback(_skill_clear_button, _on_skill_clear_slot_pressed)
+	status_row.add_child(_skill_clear_button)
+
+	# ===================== 오른쪽 패널 — 진한 네이비 '스킬' 헤더 + 7스킬 원형 아이콘·단계 칸 =====================
+	var right_panel := PanelContainer.new()
+	right_panel.name = "SkillsListPanel"
+	right_panel.custom_minimum_size = Vector2(MENU_SPLIT_RIGHT_W, 0.0)
+	right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_panel.add_theme_stylebox_override("panel", _stylebox(C_UI_CARD, C_UI_CARD_BORDER, 2, 12, 0.0, 0.0))
+	split.add_child(right_panel)
+
+	var right_col := VBoxContainer.new()
+	right_col.name = "SkillsListContent"
+	right_col.add_theme_constant_override("separation", 0)
+	right_panel.add_child(right_col)
+
+	var list_header := PanelContainer.new()
+	list_header.name = "SkillsListHeader"
+	list_header.custom_minimum_size = Vector2(0.0, 42.0)
+	var list_header_style: StyleBoxFlat = _stylebox(C_UI_NAVY, C_UI_NAVY_DARK, 2, 10, 8.0, 4.0)
+	list_header_style.corner_radius_bottom_left = 0
+	list_header_style.corner_radius_bottom_right = 0
+	list_header.add_theme_stylebox_override("panel", list_header_style)
+	right_col.add_child(list_header)
+	var list_header_label := _make_label("스킬", 19, Color(1, 1, 1, 1))
+	list_header_label.name = "SkillsListHeaderLabel"
+	list_header_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	list_header_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	list_header.add_child(list_header_label)
+
+	var list_margin := MarginContainer.new()
+	list_margin.name = "SkillsListMargin"
+	list_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	list_margin.add_theme_constant_override("margin_left", 6)
+	list_margin.add_theme_constant_override("margin_right", 6)
+	list_margin.add_theme_constant_override("margin_top", 6)
+	list_margin.add_theme_constant_override("margin_bottom", 6)
+	right_col.add_child(list_margin)
+
+	var list_col := VBoxContainer.new()
+	list_col.name = "SkillsListInner"
+	list_col.add_theme_constant_override("separation", 4)
+	list_margin.add_child(list_col)
 
 	var scroll := ScrollContainer.new()
 	scroll.name = "SkillsScroll"
-	scroll.custom_minimum_size = Vector2(0.0, 280.0)
+	scroll.custom_minimum_size = Vector2(0.0, 258.0)
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	body.add_child(scroll)
+	list_col.add_child(scroll)
 
-	_skills_list = VBoxContainer.new()
-	_skills_list.name = "SkillsList"
-	_skills_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_skills_list.add_theme_constant_override("separation", 8)
-	scroll.add_child(_skills_list)
+	_skills_grid = GridContainer.new()
+	_skills_grid.name = "SkillsGrid"
+	_skills_grid.columns = 4
+	_skills_grid.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_skills_grid.add_theme_constant_override("h_separation", 2)
+	_skills_grid.add_theme_constant_override("v_separation", 8)
+	scroll.add_child(_skills_grid)
 	_setup_touch_scroll(scroll)
+
+	var hint := _make_label("스킬북으로 습득 · 패시브는 슬롯 없이 자동 적용 · 수치는 임시값", 10, C_UI_TEXT_DIM)
+	hint.name = "SkillsHintLabel"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	list_col.add_child(hint)
 	return page
 
 
+## v19 — 스킬 상세 툴팁 팝업 레이어(어두운 반투명 카드). 모달 프레임 위(overlay 직속)에 뜬다.
+func _build_skill_detail_layer(overlay: Control) -> void:
+	_skill_detail_layer = Control.new()
+	_skill_detail_layer.name = "SkillDetailLayer"
+	_skill_detail_layer.visible = false
+	_skill_detail_layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	_skill_detail_layer.z_index = 30
+	overlay.add_child(_skill_detail_layer)
+	_skill_detail_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var scrim := ColorRect.new()
+	scrim.name = "SkillDetailScrim"
+	scrim.color = Color(0.03, 0.05, 0.12, 0.42)
+	scrim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_skill_detail_layer.add_child(scrim)
+	scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	scrim.gui_input.connect(_on_skill_detail_scrim_gui_input)
+
+	# 카드 위치 — 레퍼런스처럼 오른쪽 스킬 목록 쪽에 붙여 띄워 왼쪽 퀵슬롯 아크가 가리지 않게 한다.
+	var anchor_margin := MarginContainer.new()
+	anchor_margin.name = "SkillDetailAnchor"
+	anchor_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_skill_detail_layer.add_child(anchor_margin)
+	anchor_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	anchor_margin.add_theme_constant_override("margin_left", 16)
+	anchor_margin.add_theme_constant_override("margin_right", 18)
+	var anchor_col := VBoxContainer.new()
+	anchor_col.name = "SkillDetailAnchorCol"
+	anchor_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	anchor_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	anchor_margin.add_child(anchor_col)
+
+	_skill_detail_card = PanelContainer.new()
+	_skill_detail_card.name = "SkillDetailCard"
+	_skill_detail_card.custom_minimum_size = Vector2(338.0, 0.0)
+	_skill_detail_card.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_skill_detail_card.mouse_filter = Control.MOUSE_FILTER_STOP
+	var card_style: StyleBoxFlat = _stylebox(Color(0.13, 0.18, 0.31, 0.94), Color(0.58, 0.68, 0.88, 0.90), 2, 14, 14.0, 12.0)
+	card_style.shadow_color = Color(0.0, 0.02, 0.08, 0.45)
+	card_style.shadow_size = 10
+	_skill_detail_card.add_theme_stylebox_override("panel", card_style)
+	anchor_col.add_child(_skill_detail_card)
+
+	var box := VBoxContainer.new()
+	box.name = "SkillDetailBox"
+	box.add_theme_constant_override("separation", 4)
+	_skill_detail_card.add_child(box)
+
+	var title_row := HBoxContainer.new()
+	title_row.add_theme_constant_override("separation", 6)
+	box.add_child(title_row)
+	_skill_detail_title = _make_label("스킬 0/4", 21, Color(1, 1, 1, 1))
+	_skill_detail_title.name = "SkillDetailTitle"
+	_skill_detail_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_row.add_child(_skill_detail_title)
+	var close_button := Button.new()
+	close_button.name = "SkillDetailCloseButton"
+	close_button.text = "✕"
+	close_button.custom_minimum_size = Vector2(32.0, 32.0)
+	close_button.focus_mode = Control.FOCUS_NONE
+	close_button.add_theme_font_size_override("font_size", 14)
+	close_button.add_theme_color_override("font_color", Color(0.86, 0.9, 1.0, 1.0))
+	close_button.add_theme_stylebox_override("normal", _stylebox(Color(1, 1, 1, 0.12), Color(1, 1, 1, 0.35), 1, 16, 0.0, 0.0))
+	close_button.add_theme_stylebox_override("hover", _stylebox(Color(1, 1, 1, 0.22), Color(1, 1, 1, 0.55), 1, 16, 0.0, 0.0))
+	close_button.add_theme_stylebox_override("pressed", _stylebox(Color(1, 1, 1, 0.30), Color(1, 1, 1, 0.65), 2, 16, 0.0, 0.0))
+	close_button.pressed.connect(_hide_skill_detail)
+	_enable_touch_fallback(close_button, _hide_skill_detail)
+	title_row.add_child(close_button)
+
+	var meta_row := HBoxContainer.new()
+	meta_row.add_theme_constant_override("separation", 10)
+	box.add_child(meta_row)
+	_skill_detail_req_label = _make_label("요구 레벨 1", 14, Color(0.98, 0.84, 0.42, 1.0))
+	_skill_detail_req_label.name = "SkillDetailReqLabel"
+	meta_row.add_child(_skill_detail_req_label)
+	_skill_detail_type_label = _make_label("액티브", 14, Color(0.48, 0.74, 1.0, 1.0))
+	_skill_detail_type_label.name = "SkillDetailTypeLabel"
+	meta_row.add_child(_skill_detail_type_label)
+
+	_skill_detail_desc = _make_label("", 14, Color(0.94, 0.96, 1.0, 1.0))
+	_skill_detail_desc.name = "SkillDetailDesc"
+	_skill_detail_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_skill_detail_desc)
+
+	var sep := ColorRect.new()
+	sep.color = Color(1, 1, 1, 0.18)
+	sep.custom_minimum_size = Vector2(0.0, 1.0)
+	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(sep)
+
+	_skill_detail_tier_labels.clear()
+	for t in range(4):
+		var tier_label := _make_label("", 13, Color(0.60, 0.66, 0.80, 1.0))
+		tier_label.name = "SkillDetailTier_%d" % (t + 1)
+		tier_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		box.add_child(tier_label)
+		_skill_detail_tier_labels.append(tier_label)
+
+	_skill_detail_equip_button = Button.new()
+	_skill_detail_equip_button.name = "SkillDetailEquipButton"
+	_skill_detail_equip_button.text = "장착"
+	_skill_detail_equip_button.custom_minimum_size = Vector2(0.0, 44.0)
+	_skill_detail_equip_button.focus_mode = Control.FOCUS_NONE
+	_skill_detail_equip_button.add_theme_font_size_override("font_size", 19)
+	_skill_detail_equip_button.add_theme_color_override("font_color", Color(1, 1, 1, 1))
+	_skill_detail_equip_button.add_theme_color_override("font_hover_color", Color(1, 1, 1, 1))
+	_skill_detail_equip_button.add_theme_color_override("font_pressed_color", Color(0.95, 0.98, 1.0, 1))
+	_skill_detail_equip_button.add_theme_stylebox_override("normal", _stylebox(C_UI_BLUE, Color(0.55, 0.78, 1.0, 0.95), 2, 10, 8.0, 6.0))
+	_skill_detail_equip_button.add_theme_stylebox_override("hover", _stylebox(Color(0.32, 0.63, 0.96, 1.0), Color(0.75, 0.88, 1.0, 1.0), 2, 10, 8.0, 6.0))
+	_skill_detail_equip_button.add_theme_stylebox_override("pressed", _stylebox(Color(0.18, 0.46, 0.80, 1.0), Color(0.85, 0.93, 1.0, 1.0), 3, 10, 8.0, 6.0))
+	_skill_detail_equip_button.pressed.connect(_on_skill_detail_equip_pressed)
+	_enable_touch_fallback(_skill_detail_equip_button, _on_skill_detail_equip_pressed)
+	box.add_child(_skill_detail_equip_button)
+
+	_skill_detail_passive_label = _make_label("패시브 (자동 적용)", 14, Color(0.55, 0.80, 1.0, 1.0))
+	_skill_detail_passive_label.name = "SkillDetailPassiveLabel"
+	_skill_detail_passive_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_skill_detail_passive_label)
+
+	_skill_detail_note_label = _make_label("", 13, Color(0.68, 0.74, 0.86, 1.0))
+	_skill_detail_note_label.name = "SkillDetailNoteLabel"
+	_skill_detail_note_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_skill_detail_note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_skill_detail_note_label)
+
+
+func _on_skill_detail_scrim_gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			_hide_skill_detail()
+	elif event is InputEventScreenTouch:
+		if event.pressed:
+			_hide_skill_detail()
+
+
+func _hide_skill_detail() -> void:
+	_skill_detail_selected_skill = ""
+	if _skill_detail_layer != null:
+		_skill_detail_layer.visible = false
+
+
+func _style_skill_icon_button(button: Button, learned: bool, active_skill: bool, popup_selected: bool) -> void:
+	var radius: int = 41
+	var bg := Color(0.98, 0.99, 1.0, 1.0) if learned else Color(0.84, 0.87, 0.93, 1.0)
+	var border := Color(1, 1, 1, 1.0) if learned else Color(0.70, 0.75, 0.85, 1.0)
+	if learned:
+		border = C_UI_PIP_ACTIVE if active_skill else C_UI_PIP_PASSIVE
+	var border_w: int = 4 if popup_selected else 3
+	button.add_theme_stylebox_override("normal", _make_round_stylebox(bg, border, border_w, radius))
+	button.add_theme_stylebox_override("hover", _make_round_stylebox(bg.lightened(0.05), Color(0.98, 0.78, 0.3, 1.0), 4, radius))
+	button.add_theme_stylebox_override("pressed", _make_round_stylebox(bg.darkened(0.05), Color(0.94, 0.68, 0.2, 1.0), 4, radius))
+	var focus: StyleBoxFlat = _stylebox(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, radius, 0.0, 0.0)
+	focus.draw_center = false
+	button.add_theme_stylebox_override("focus", focus)
+	button.modulate = Color(1, 1, 1, 1.0) if learned else Color(0.64, 0.68, 0.80, 0.92)
+
+
 func _refresh_skills_tab() -> void:
-	if _skills_list == null:
+	if _skills_grid == null:
 		return
 	var character: Dictionary = GameSession.active_character()
 	if character.is_empty():
 		return
 	var class_id: String = str(character.get("class", "warrior"))
-	_clear_container(_skills_list)
+	if _skill_quick_arc != null and _skill_quick_arc.has_method("set_weapon_kind"):
+		var weapon_kind: String = "sword"
+		if class_id == "ranger":
+			weapon_kind = "bow"
+		elif class_id == "mage":
+			weapon_kind = "staff"
+		_skill_quick_arc.set_weapon_kind(weapon_kind)
+	for p in range(_skill_quick_page_buttons.size()):
+		_style_page_button(_skill_quick_page_buttons[p], p == _skill_quick_page, Vector2(54.0, 36.0))
+	if _skill_selected_slot >= 0 and (_skill_selected_slot / GameSession.SKILL_PAGE_SIZE) != _skill_quick_page:
+		_skill_selected_slot = -1
+	var slots: Array = GameSession.character_skill_slots(character)
+	for i in range(_skill_quick_slots.size()):
+		var slot: Button = _skill_quick_slots[i]
+		if slot == null:
+			continue
+		var on_page: bool = (i / GameSession.SKILL_PAGE_SIZE) == _skill_quick_page
+		slot.visible = on_page
+		if on_page:
+			slot.position = SKILL_ARC_SLOT_TOP_LEFT[i % GameSession.SKILL_PAGE_SIZE]
+			var entry = slots[i] if i < slots.size() else null
+			_style_quick_slot_for_entry(slot, entry, i == _skill_selected_slot, SKILL_ARC_SLOT_SIZE)
+	# 선택한 슬롯 상태 표시
+	if _skill_selected_slot >= 0 and _skill_selected_slot < slots.size():
+		var selected_entry = slots[_skill_selected_slot]
+		var parts: Array = []
+		var has_entry: bool = typeof(selected_entry) == TYPE_DICTIONARY and not (selected_entry as Dictionary).is_empty()
+		if has_entry:
+			var sel_item: String = str((selected_entry as Dictionary).get("item", ""))
+			var sel_skill: String = str((selected_entry as Dictionary).get("id", ""))
+			if sel_item != "":
+				parts.append("%s x%d" % [GameSession.item_name(sel_item), GameSession.inventory_item_count(sel_item)])
+			if sel_skill != "":
+				parts.append("%s %d단" % [GameSession.skill_name(sel_skill), int((selected_entry as Dictionary).get("tier", 1))])
+		var desc_text: String = " · ".join(parts) if not parts.is_empty() else "비어 있음"
+		_skill_quick_status_label.text = "%d번 슬롯 · %s" % [_skill_selected_slot + 1, desc_text]
+		_skill_quick_status_label.add_theme_color_override("font_color", C_UI_TEXT_DARK if has_entry else C_UI_TEXT_DIM)
+		if _skill_clear_button != null:
+			_skill_clear_button.visible = has_entry
+	else:
+		_skill_quick_status_label.text = "슬롯을 탭해 선택 · 오른쪽 스킬을 눌러 장착"
+		_skill_quick_status_label.add_theme_color_override("font_color", C_UI_TEXT_DIM)
+		if _skill_clear_button != null:
+			_skill_clear_button.visible = false
+	# 오른쪽 — 직업 7스킬 원형 아이콘 + 단계 칸
+	_clear_container(_skills_grid)
+	_skill_icon_buttons.clear()
+	_skill_pip_panels.clear()
+	_skill_level_labels.clear()
+	_skill_info_head_labels.clear()
+	_skill_info_text_labels.clear()
 	for skill_id in GameSession.skills_for_class(class_id):
 		var def: Dictionary = GameSession.skill_def(skill_id)
 		var learned_tier: int = GameSession.character_skill_tier(skill_id, character)
+		var active_skill: bool = bool(def.get("active", false))
+		var max_tier_value: int = SkillDataScript.max_tier(skill_id)
 		var show_tier: int = learned_tier if learned_tier > 0 else 1
-		var card := PanelContainer.new()
-		card.name = "SkillInfo_" + skill_id
-		card.add_theme_stylebox_override("panel", _stylebox(Color(0.13, 0.17, 0.32, 0.94), Color(0.45, 0.55, 0.82, 0.6), 2, 10, 10.0, 8.0))
-		_skills_list.add_child(card)
-		var col := VBoxContainer.new()
-		col.add_theme_constant_override("separation", 2)
-		card.add_child(col)
+		var cell := VBoxContainer.new()
+		cell.name = "SkillCell_" + skill_id
+		cell.alignment = BoxContainer.ALIGNMENT_BEGIN
+		cell.add_theme_constant_override("separation", 2)
+		_skills_grid.add_child(cell)
+
+		var icon_button := Button.new()
+		icon_button.name = "SkillIcon_" + skill_id
+		icon_button.text = str(def.get("icon", "✨"))
+		icon_button.custom_minimum_size = Vector2(82.0, 82.0)
+		icon_button.focus_mode = Control.FOCUS_NONE
+		icon_button.clip_contents = true
+		icon_button.add_theme_font_size_override("font_size", 34)
+		icon_button.add_theme_color_override("font_color", Color(0.20, 0.28, 0.45, 1.0))
+		icon_button.add_theme_color_override("font_hover_color", Color(0.20, 0.28, 0.45, 1.0))
+		icon_button.add_theme_color_override("font_pressed_color", Color(0.20, 0.28, 0.45, 1.0))
+		icon_button.tooltip_text = "Lv.%d %s — %s" % [int(def.get("level", 1)), str(def.get("name", skill_id)), SkillDataScript.type_label(skill_id)]
+		_style_skill_icon_button(icon_button, learned_tier > 0, active_skill, _skill_detail_selected_skill == skill_id and _skill_detail_layer != null and _skill_detail_layer.visible)
+		icon_button.pressed.connect(_on_skill_icon_pressed.bind(skill_id))
+		_enable_touch_fallback(icon_button, _on_skill_icon_pressed.bind(skill_id))
+		cell.add_child(icon_button)
+		_skill_icon_buttons[skill_id] = icon_button
+
+		var pips_row := HBoxContainer.new()
+		pips_row.name = "SkillPips_" + skill_id
+		pips_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		pips_row.add_theme_constant_override("separation", 3)
+		cell.add_child(pips_row)
+		var pips: Array = []
+		for t in range(max_tier_value):
+			var pip := PanelContainer.new()
+			pip.name = "SkillPip_%s_%d" % [skill_id, t + 1]
+			pip.custom_minimum_size = Vector2(11.0, 11.0)
+			pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var filled: bool = (t < learned_tier)
+			var pip_bg: Color = C_UI_PIP_OFF
+			var pip_border: Color = Color(0.62, 0.67, 0.77, 1.0)
+			if filled:
+				pip_bg = C_UI_PIP_ACTIVE if active_skill else C_UI_PIP_PASSIVE
+				pip_border = pip_bg.darkened(0.22)
+			pip.add_theme_stylebox_override("panel", _stylebox(pip_bg, pip_border, 1, 2, 0.0, 0.0))
+			pip.set_meta("filled", filled)
+			pips_row.add_child(pip)
+			pips.append(pip)
+		_skill_pip_panels[skill_id] = pips
+
+		var level_label := _make_label("Lv.%d" % int(def.get("level", 1)), 10, C_UI_TEXT_DIM)
+		level_label.name = "SkillLevel_" + skill_id
+		level_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cell.add_child(level_label)
+		_skill_level_labels[skill_id] = level_label
+
+		# v18 호환 — 예전 스킬 카드의 머리글/설명 라벨 이름을 그대로 유지(숨김 메타 라벨).
 		var state_text: String = ("습득 · %d단" % learned_tier) if learned_tier > 0 else "미습득"
-		var head := _make_label("Lv.%d %s %s · %s · %s" % [int(def.get("level", 1)), str(def.get("icon", "")), str(def.get("name", skill_id)), SkillDataScript.type_label(skill_id), state_text], 18, C_GOLD if learned_tier > 0 else C_TEXT)
-		head.name = "SkillInfoHead_" + skill_id
-		head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		col.add_child(head)
-		var desc := _make_label(GameSession.skill_description(skill_id, show_tier), 15, C_TEXT)
-		desc.name = "SkillInfoText_" + skill_id
-		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		col.add_child(desc)
-		var next_tier: int = learned_tier + 1 if learned_tier > 0 else 1
-		var next_text: String = ""
-		if next_tier <= SkillDataScript.max_tier(skill_id):
-			next_text = "다음: %d단 스킬북 (Lv.%d)" % [next_tier, SkillDataScript.required_level(skill_id, next_tier)]
+		var head_label := _make_label("Lv.%d %s %s · %s · %s" % [int(def.get("level", 1)), str(def.get("icon", "")), str(def.get("name", skill_id)), SkillDataScript.type_label(skill_id), state_text], 10, C_UI_TEXT_DARK)
+		head_label.name = "SkillInfoHead_" + skill_id
+		head_label.visible = false
+		cell.add_child(head_label)
+		_skill_info_head_labels[skill_id] = head_label
+		var desc_label := _make_label(GameSession.skill_description(skill_id, show_tier), 10, C_UI_TEXT_DARK)
+		desc_label.name = "SkillInfoText_" + skill_id
+		desc_label.visible = false
+		cell.add_child(desc_label)
+		_skill_info_text_labels[skill_id] = desc_label
+	_hide_skill_detail()
+	if _menu_modal != null:
+		_apply_touch_scrolls(_menu_modal)
+
+
+func _on_skill_page_pressed(page: int) -> void:
+	var next_page: int = clampi(page, 0, GameSession.SKILL_PAGE_COUNT - 1)
+	if next_page != _skill_quick_page:
+		_skill_quick_page = next_page
+		_skill_selected_slot = -1
+	_refresh_skills_tab()
+
+
+func _on_skill_quick_slot_pressed(slot_index: int) -> void:
+	if slot_index < 0 or slot_index >= GameSession.SKILL_SLOT_COUNT:
+		return
+	_skill_quick_page = clampi(slot_index / GameSession.SKILL_PAGE_SIZE, 0, GameSession.SKILL_PAGE_COUNT - 1)
+	_skill_selected_slot = slot_index
+	_refresh_skills_tab()
+
+
+func _on_skill_clear_slot_pressed() -> void:
+	if _skill_selected_slot < 0:
+		return
+	var result: Dictionary = GameSession.clear_quick_slot(_skill_selected_slot)
+	if bool(result.get("ok", false)):
+		var parts: Array = []
+		if str(result.get("skill_name", "")) != "":
+			parts.append(str(result["skill_name"]))
+		if str(result.get("item_name", "")) != "":
+			parts.append(str(result["item_name"]))
+		var removed_text: String = " · ".join(parts) if not parts.is_empty() else "내용"
+		_append_chat("[시스템] %d번 퀵슬롯에서 %s을(를) 해제했습니다. (배운 스킬은 유지됩니다)" % [_skill_selected_slot + 1, removed_text])
+		_refresh_hud()
+		_refresh_skills_tab()
+	else:
+		_skill_quick_status_label.text = str(result.get("error", "해제할 수 없습니다."))
+
+
+## 상세 팝업 [장착]이 넣을 슬롯 — 선택한 슬롯이 있으면 그곳, 없으면 현재 페이지의 첫 빈 슬롯.
+func _skill_equip_target_slot(skill_id: String) -> int:
+	if _skill_selected_slot >= 0:
+		return _skill_selected_slot
+	var page_start: int = _skill_quick_page * GameSession.SKILL_PAGE_SIZE
+	# 이미 이 페이지의 슬롯에 장착된 스킬이면 그 슬롯을 그대로 유지한다.
+	for i in range(page_start, page_start + GameSession.SKILL_PAGE_SIZE):
+		var own_skill: Dictionary = GameSession.character_slot_skill(i)
+		if str(own_skill.get("id", "")) == skill_id:
+			return i
+	var potion_only: int = -1
+	for i in range(page_start, page_start + GameSession.SKILL_PAGE_SIZE):
+		var skill: Dictionary = GameSession.character_slot_skill(i)
+		var item_id: String = GameSession.character_slot_item(i)
+		if skill.is_empty() and item_id == "":
+			return i
+		if skill.is_empty() and potion_only < 0:
+			potion_only = i
+	return potion_only
+
+
+func _on_skill_icon_pressed(skill_id: String) -> void:
+	var character: Dictionary = GameSession.active_character()
+	if character.is_empty():
+		return
+	var def: Dictionary = GameSession.skill_def(skill_id)
+	if def.is_empty():
+		return
+	_skill_detail_selected_skill = skill_id
+	var learned_tier: int = GameSession.character_skill_tier(skill_id, character)
+	var max_tier_value: int = SkillDataScript.max_tier(skill_id)
+	var is_active: bool = bool(def.get("active", false))
+	_skill_detail_title.text = "%s %d/%d" % [str(def.get("name", skill_id)), learned_tier, max_tier_value]
+	_skill_detail_req_label.text = "요구 레벨 %d" % int(def.get("level", 1))
+	_skill_detail_type_label.text = "액티브" if is_active else "패시브"
+	_skill_detail_type_label.add_theme_color_override("font_color", Color(0.48, 0.74, 1.0, 1.0) if is_active else Color(0.58, 0.86, 0.64, 1.0))
+	_skill_detail_desc.text = str(def.get("desc", ""))
+	var romans := ["I", "II", "III", "IV"]
+	for i in range(_skill_detail_tier_labels.size()):
+		var tier_label: Label = _skill_detail_tier_labels[i]
+		if i >= max_tier_value:
+			tier_label.visible = false
+			continue
+		tier_label.visible = true
+		var tier_no: int = i + 1
+		var req_lv: int = SkillDataScript.required_level(skill_id, tier_no)
+		tier_label.text = "%s. %s  (Lv.%d)" % [romans[i], SkillDataScript.description(skill_id, tier_no), req_lv]
+		if learned_tier >= tier_no:
+			tier_label.add_theme_color_override("font_color", Color(0.52, 0.92, 0.58, 1.0))
 		else:
-			next_text = "최고 단계까지 습득"
-		var next_label := _make_label(next_text, 13, C_TEXT_DIM)
-		next_label.name = "SkillInfoNext_" + skill_id
-		col.add_child(next_label)
+			tier_label.add_theme_color_override("font_color", Color(0.58, 0.64, 0.78, 1.0))
+	if not is_active:
+		_skill_detail_equip_button.visible = false
+		_skill_detail_passive_label.visible = true
+		_skill_detail_note_label.visible = false
+	elif learned_tier <= 0:
+		_skill_detail_equip_button.visible = false
+		_skill_detail_passive_label.visible = false
+		_skill_detail_note_label.visible = true
+		_skill_detail_note_label.text = "미습득 — 스킬북으로 배우면 장착할 수 있습니다"
+	else:
+		_skill_detail_equip_button.visible = true
+		_skill_detail_passive_label.visible = false
+		_skill_detail_note_label.visible = true
+		var target_slot: int = _skill_equip_target_slot(skill_id)
+		if target_slot >= 0:
+			var in_place: bool = str(GameSession.character_slot_skill(target_slot).get("id", "")) == skill_id
+			if in_place:
+				_skill_detail_note_label.text = "이미 %d번 슬롯에 장착되어 있습니다" % (target_slot + 1)
+			else:
+				var slot_note: String = "%d번 슬롯에 장착" % (target_slot + 1)
+				if _skill_selected_slot < 0:
+					slot_note += " (현재 %d페이지 빈 슬롯)" % (_skill_quick_page + 1)
+				_skill_detail_note_label.text = slot_note
+		else:
+			_skill_detail_note_label.text = "%d페이지에 빈 슬롯이 없습니다 — 왼쪽에서 슬롯을 탭해 고르세요" % (_skill_quick_page + 1)
+	# 팝업을 띄운 스킬 아이콘에 두꺼운 테두리로 표시
+	for sid_key in _skill_icon_buttons:
+		var button: Button = _skill_icon_buttons[sid_key]
+		var sdef: Dictionary = GameSession.skill_def(str(sid_key))
+		_style_skill_icon_button(button, GameSession.character_skill_tier(str(sid_key), character) > 0, bool(sdef.get("active", false)), str(sid_key) == skill_id)
+	if _skill_detail_layer != null:
+		_skill_detail_layer.visible = true
+
+
+func _on_skill_detail_equip_pressed() -> void:
+	if _skill_detail_selected_skill == "":
+		return
+	var skill_id: String = _skill_detail_selected_skill
+	var target_slot: int = _skill_equip_target_slot(skill_id)
+	if target_slot < 0:
+		if _skill_detail_note_label != null:
+			_skill_detail_note_label.text = "%d페이지에 빈 슬롯이 없습니다 — 왼쪽에서 슬롯을 탭해 고르세요" % (_skill_quick_page + 1)
+		return
+	if str(GameSession.character_slot_skill(target_slot).get("id", "")) == skill_id:
+		if _skill_detail_note_label != null:
+			_skill_detail_note_label.text = "이미 %d번 슬롯에 장착되어 있습니다" % (target_slot + 1)
+		return
+	var result: Dictionary = GameSession.assign_skill_to_slot(target_slot, skill_id)
+	if not bool(result.get("ok", false)):
+		if _skill_detail_note_label != null:
+			_skill_detail_note_label.text = str(result.get("error", "장착할 수 없습니다."))
+		return
+	var tier: int = int(result.get("tier", 1))
+	var msg: String = "[시스템] %s %d단을 %d번 퀵슬롯에 장착했습니다." % [str(result.get("skill_name", skill_id)), tier, target_slot + 1]
+	var replaced: String = str(result.get("replaced", ""))
+	if replaced != "":
+		msg += " (기존 %s 교체)" % GameSession.skill_name(replaced)
+	_append_chat(msg)
+	_skill_selected_slot = target_slot
+	_refresh_hud()
+	_hide_skill_detail()
+	_refresh_skills_tab()
 
 
 func skills_tab() -> Control:
 	return _skills_tab
 
 
-func skill_info_label(skill_id: String) -> Label:
-	if _skills_list == null:
+func skill_quick_arc() -> Control:
+	return _skill_quick_arc
+
+
+func skill_quick_slot_button(index: int) -> Button:
+	if index < 0 or index >= _skill_quick_slots.size():
 		return null
-	return _skills_list.find_child("SkillInfoText_" + skill_id, true, false) as Label
+	return _skill_quick_slots[index] as Button
+
+
+func skill_quick_page() -> int:
+	return _skill_quick_page
+
+
+func skill_selected_slot() -> int:
+	return _skill_selected_slot
+
+
+func skill_icon_button(skill_id: String) -> Button:
+	return _skill_icon_buttons.get(skill_id, null) as Button
+
+
+func skill_pip_count(skill_id: String) -> int:
+	if not _skill_pip_panels.has(skill_id):
+		return 0
+	return (_skill_pip_panels[skill_id] as Array).size()
+
+
+func skill_pip_filled(skill_id: String, tier_index: int) -> bool:
+	if not _skill_pip_panels.has(skill_id):
+		return false
+	var pips: Array = _skill_pip_panels[skill_id]
+	if tier_index < 0 or tier_index >= pips.size():
+		return false
+	return bool((pips[tier_index] as Control).get_meta("filled", false))
+
+
+func skill_detail_visible() -> bool:
+	return _skill_detail_layer != null and _skill_detail_layer.visible
+
+
+func skill_detail_layer() -> Control:
+	return _skill_detail_layer
+
+
+func skill_detail_title_label() -> Label:
+	return _skill_detail_title
+
+
+func skill_detail_equip_button() -> Button:
+	return _skill_detail_equip_button
+
+
+func skill_detail_tier_text(tier_index: int) -> String:
+	if tier_index < 0 or tier_index >= _skill_detail_tier_labels.size():
+		return ""
+	return (_skill_detail_tier_labels[tier_index] as Label).text
+
+
+func skill_detail_tier_visible(tier_index: int) -> bool:
+	if tier_index < 0 or tier_index >= _skill_detail_tier_labels.size():
+		return false
+	return (_skill_detail_tier_labels[tier_index] as Label).visible
+
+
+func skill_detail_passive_label() -> Label:
+	return _skill_detail_passive_label
+
+
+func skill_detail_note_label() -> Label:
+	return _skill_detail_note_label
+
+
+func skill_info_label(skill_id: String) -> Label:
+	return _skill_info_text_labels.get(skill_id, null) as Label
 
 
 func skill_info_head_label(skill_id: String) -> Label:
-	if _skills_list == null:
-		return null
-	return _skills_list.find_child("SkillInfoHead_" + skill_id, true, false) as Label
+	return _skill_info_head_labels.get(skill_id, null) as Label
 
 
 func skill_info_text(skill_id: String) -> String:
@@ -3146,12 +4442,12 @@ func skill_info_text(skill_id: String) -> String:
 # 📖 도감 탭 — 사냥터 추가 전까지 깔끔한 자리 표시
 # ---------------------------------------------------------------------------
 func _build_codex_tab(parent: VBoxContainer) -> Control:
-	var made: Array = _make_menu_page("CodexTab", true)
+	var made: Array = _make_menu_page("CodexTab", false)
 	var page: PanelContainer = made[0]
 	var body: VBoxContainer = made[1]
 	parent.add_child(page)
 
-	var title := _make_label("📖 도감", 30, C_GOLD)
+	var title := _make_label("📖 도감", 30, C_UI_NAVY)
 	title.name = "CodexTitle"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	body.add_child(title)
@@ -3171,13 +4467,13 @@ func _build_codex_tab(parent: VBoxContainer) -> Control:
 	list.add_theme_constant_override("separation", 8)
 	scroll.add_child(list)
 
-	var placeholder := _make_label("몬스터 · 아이템 도감 — 사냥터 추가 시 오픈!", 20, C_TEXT)
+	var placeholder := _make_label("몬스터 · 아이템 도감 — 사냥터 추가 시 오픈!", 20, C_UI_TEXT_DARK)
 	placeholder.name = "CodexPlaceholder"
 	placeholder.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	placeholder.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	list.add_child(placeholder)
 
-	var sub := _make_label("몬스터를 처치하고 아이템을 모으면 도감에 기록됩니다. (준비 중)", 16, C_TEXT_DIM)
+	var sub := _make_label("몬스터를 처치하고 아이템을 모으면 도감에 기록됩니다. (준비 중)", 16, C_UI_TEXT_DIM)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	list.add_child(sub)
@@ -3189,12 +4485,12 @@ func _build_codex_tab(parent: VBoxContainer) -> Control:
 # ⚙️ 안내·설정 탭 — 마을 안내 + 캐릭터 선택창으로 + 로그아웃
 # ---------------------------------------------------------------------------
 func _build_settings_tab(parent: VBoxContainer) -> Control:
-	var made: Array = _make_menu_page("SettingsTab", true)
+	var made: Array = _make_menu_page("SettingsTab", false)
 	var page: PanelContainer = made[0]
 	var content: VBoxContainer = made[1]
 	parent.add_child(page)
 
-	var guide_title := _make_label("🗺️ 마을 안내", 22, C_GOLD)
+	var guide_title := _make_label("🗺️ 마을 안내", 22, C_UI_NAVY)
 	content.add_child(guide_title)
 
 	var scroll := ScrollContainer.new()
@@ -3219,7 +4515,7 @@ func _build_settings_tab(parent: VBoxContainer) -> Control:
 		"🎯 [타겟] — 가까운 순서대로 대상을 바꿔 선택합니다. (터치로도 선택)",
 		"💬 아래 채팅창에 입력하면 머리 위에 말풍선이 뜹니다.",
 	]
-	_guide_body_label = _make_label("\n".join(body_lines), 18, C_TEXT)
+	_guide_body_label = _make_label("\n".join(body_lines), 18, C_UI_TEXT_DARK)
 	_guide_body_label.name = "GuideBody"
 	_guide_body_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_guide_body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -3227,7 +4523,7 @@ func _build_settings_tab(parent: VBoxContainer) -> Control:
 	scroll.add_child(_guide_body_label)
 	_setup_touch_scroll(scroll)
 
-	_logout_note_label = _make_label("게스트 모드 — 이 플레이는 저장되지 않습니다.", 15, C_TEXT_DIM)
+	_logout_note_label = _make_label("게스트 모드 — 이 플레이는 저장되지 않습니다.", 15, C_UI_TEXT_DIM)
 	_logout_note_label.name = "LogoutNoteLabel"
 	_logout_note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_child(_logout_note_label)
