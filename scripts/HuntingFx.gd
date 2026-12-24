@@ -13,6 +13,7 @@ const SLASH_LIFE := 0.16
 const BURST_LIFE := 0.32
 const ARROW_SPEED := 980.0
 const MAGIC_MISSILE_SPEED := 760.0
+const FIREBALL_SPEED := 720.0
 const PROJECTILE_HIT_RADIUS := 20.0
 
 var _floats: Array = []
@@ -49,8 +50,8 @@ func spawn_spark(world_pos: Vector2, color: Color = Color(1.0, 0.95, 0.7, 1.0)) 
 	_sparks.append({"pos": world_pos, "color": color, "age": 0.0, "life": SPARK_LIFE})
 
 
-func spawn_slash(world_pos: Vector2, angle: float, color: Color = Color(1.0, 0.97, 0.82, 1.0)) -> void:
-	_slashes.append({"pos": world_pos, "angle": angle, "color": color, "age": 0.0, "life": SLASH_LIFE})
+func spawn_slash(world_pos: Vector2, angle: float, color: Color = Color(1.0, 0.97, 0.82, 1.0), scale: float = 1.0) -> void:
+	_slashes.append({"pos": world_pos, "angle": angle, "color": color, "age": 0.0, "life": SLASH_LIFE, "scale": scale})
 
 
 ## 원거리 투사체 — kind: "arrow"(궁수 화살) | "magic_missile"(법사 매직미사일).
@@ -59,7 +60,12 @@ func spawn_slash(world_pos: Vector2, angle: float, color: Color = Color(1.0, 0.9
 func spawn_projectile(kind: String, from: Vector2, target_pos: Vector2, speed: float = 0.0, payload: Dictionary = {}) -> void:
 	var spd: float = speed
 	if spd <= 0.0:
-		spd = ARROW_SPEED if kind == "arrow" else MAGIC_MISSILE_SPEED
+		if kind == "arrow":
+			spd = ARROW_SPEED
+		elif kind == "fireball":
+			spd = FIREBALL_SPEED
+		else:
+			spd = MAGIC_MISSILE_SPEED
 	var delta_vec: Vector2 = target_pos - from
 	var angle: float = delta_vec.angle() if delta_vec.length() > 0.01 else 0.0
 	_projectiles.append({
@@ -84,6 +90,16 @@ func spawn_magic_burst(world_pos: Vector2, color: Color = Color(0.72, 0.56, 1.0,
 func spawn_arrow_hit(world_pos: Vector2) -> void:
 	spawn_spark(world_pos, Color(1.0, 0.92, 0.66, 1.0))
 	_bursts.append({"pos": world_pos, "color": Color(1.0, 0.86, 0.5, 1.0), "age": 0.0, "life": 0.18, "thin": true})
+
+
+func slash_count() -> int:
+	return _slashes.size()
+
+
+func last_slash_scale() -> float:
+	if _slashes.is_empty():
+		return 0.0
+	return float(_slashes[_slashes.size() - 1].get("scale", 1.0))
 
 
 func clear_all() -> void:
@@ -215,6 +231,22 @@ func _draw() -> void:
 			draw_rect(Rect2(-24.0, -5.0, 7.0, 10.0), Color(0.45, 0.86, 0.55, 1.0))
 			draw_rect(Rect2(-20.0, -3.0, 6.0, 6.0), Color(0.95, 0.98, 0.9, 1.0))
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		elif kind == "fireball":
+			# 파이어볼 — 주황빛 불꼬리 + 밝은 불덩이(매직미사일과 같은 픽셀 오브 톤, 색만 불꽃 계열)
+			for ti in range(trail.size()):
+				var fpt: Vector2 = trail[ti]
+				var fta: float = float(ti + 1) / float(trail.size() + 1)
+				var fsz: float = 3.0 + 5.0 * fta
+				draw_rect(Rect2(floor(fpt.x - fsz * 0.5), floor(fpt.y - fsz * 0.5), fsz, fsz), Color(0.95, 0.42, 0.12, fta * 0.65))
+				draw_rect(Rect2(floor(fpt.x) - 1.0, floor(fpt.y) - 1.0, 2.0, 2.0), Color(1.0, 0.86, 0.45, fta * 0.85))
+			draw_circle(pos, 19.0, Color(1.0, 0.42, 0.1, 0.3))
+			draw_circle(pos, 12.5, Color(1.0, 0.56, 0.16, 0.94))
+			draw_circle(pos, 7.5, Color(1.0, 0.88, 0.5, 1.0))
+			draw_rect(Rect2(floor(pos.x) - 2.0, floor(pos.y) - 2.0, 4.0, 4.0), Color(1.0, 1.0, 0.92, 1.0))
+			for si in range(4):
+				var fang: float = _time * 7.0 + float(si) * TAU / 4.0
+				var fp2: Vector2 = pos + Vector2(cos(fang), sin(fang)) * 15.0
+				draw_rect(Rect2(floor(fp2.x), floor(fp2.y), 3.0, 3.0), Color(1.0, 0.72, 0.3, 0.85))
 		else:
 			# 매직미사일 — 보랏빛 꼬리 + 밝은 아케인 오브
 			for ti in range(trail.size()):
@@ -266,12 +298,13 @@ func _draw() -> void:
 		var p: Vector2 = sl["pos"]
 		var ang: float = float(sl["angle"])
 		var c: Color = sl["color"]
+		var sl_scale: float = float(sl.get("scale", 1.0))
 		var alpha: float = 1.0 - t * t
-		var radius: float = 52.0 + 10.0 * t
+		var radius: float = (52.0 + 10.0 * t) * sl_scale
 		var start: float = ang - 0.95 + 0.5 * t
 		var end: float = ang + 0.85 - 0.35 * t
-		draw_arc(p, radius, start, end, 18, Color(c.r, c.g, c.b, alpha), 7.0, true)
-		draw_arc(p, radius - 9.0, start + 0.15, end - 0.1, 16, Color(1.0, 0.72, 0.36, alpha * 0.85), 3.0, true)
+		draw_arc(p, radius, start, end, 18, Color(c.r, c.g, c.b, alpha), 7.0 * sl_scale, true)
+		draw_arc(p, radius - 9.0 * sl_scale, start + 0.15, end - 0.1, 16, Color(1.0, 0.72, 0.36, alpha * 0.85), 3.0 * sl_scale, true)
 	if font != null:
 		for f in _floats:
 			var t: float = clampf(float(f["age"]) / float(f["life"]), 0.0, 1.0)

@@ -62,6 +62,26 @@ const CLASS_INFO := {
 	"mage": {"name": "메이지", "weapon": "지팡이", "button": "MageButton"},
 }
 
+## ---------------------------------------------------------------------------
+## v17 직업별 스킬 — 스킬북으로 습득 · 1~4단
+## ---------------------------------------------------------------------------
+## 스킬 슬롯은 4칸(GDD 3장). 모든 스킬은 레벨업으로 자동 습득되지 않고
+## 가방의 스킬북 아이템을 사용해야 배워지며, 이미 배운 스킬의 더 높은 단 스킬북을 쓰면
+## 같은 스킬이 그 단으로 올라간다(4단이 가장 셈).
+## v17 에서는 1단(1레벨 스킬)만 구현되어 있고 2~4단 스킬북과 단계별 확정 수치는 미정이다.
+const SKILL_SLOT_COUNT := 4
+## 1레벨 스킬 3종 — 이름은 사용자 확정(워리어 슬래시 · 레인저 더블 샷 · 메이지 파이어볼).
+## tier 는 현재 구현된 1단 기준값이며, 2~4단 수치는 미정(추후 확정).
+## slot 은 스킬이 들어가는 슬롯 번호(0-based · 1번 슬롯 = 0).
+const SKILL_DEFS := {
+	"slash": {"name": "슬래시", "class": "warrior", "level": 1, "slot": 0, "tier": 1, "max_tier": 4, "desc": "앞의 적 하나를 크게 베는 기본기", "book": "skillbook_slash_t1"},
+	"double_shot": {"name": "더블 샷", "class": "ranger", "level": 1, "slot": 0, "tier": 1, "max_tier": 4, "desc": "가장 가까운 적에게 두 발을 빠르게 쏜다", "book": "skillbook_double_shot_t1"},
+	"fireball": {"name": "파이어볼", "class": "mage", "level": 1, "slot": 0, "tier": 1, "max_tier": 4, "desc": "가장 가까운 적에게 불덩이를 날린다", "book": "skillbook_fireball_t1"},
+}
+## 게임 시작 시 그 캐릭터 직업에 맞는 1레벨 스킬북 1개를 기본 지급한다(아래 ensure_game_data).
+## 스킬북의 추가 획득처(드랍 · 상점)는 아직 미정이라 어디에도 넣지 않았다.
+const STARTER_SKILLBOOK := {"warrior": "skillbook_slash_t1", "ranger": "skillbook_double_shot_t1", "mage": "skillbook_fireball_t1"}
+
 const STAT_ORDER := ["str", "vit", "int", "dex", "mp", "luk"]
 
 const STAT_INFO := {
@@ -149,6 +169,7 @@ const LEGACY_ITEM_MIGRATION := {
 ## 아이템 종류(부위) 라벨 — 아이템 정보 패널 표시용.
 const ITEM_SLOT_LABELS := {
 	"consumable": "소모품",
+	"skillbook": "스킬북",
 	"weapon": "무기",
 	"offhand": "보조 장비",
 	"helmet": "투구",
@@ -231,6 +252,10 @@ const STARTER_GEAR := {
 const ITEM_INFO := {
 	"potion_hp": {"name": "체력 물약", "slot": "consumable", "stackable": true, "tier": "일반", "desc": "HP 50 회복", "effect": {"hp": 50}, "flavor": "붉게 빚어낸 체력 회복 물약. 한 병 마시면 상처가 아물고 기력이 돌아온다.", "price": 80, "color": Color(0.86, 0.27, 0.3, 1)},
 	"potion_mp": {"name": "마력 물약", "slot": "consumable", "stackable": true, "tier": "일반", "desc": "MP 30 회복", "effect": {"mp": 30}, "flavor": "푸른빛이 감도는 마력 회복 물약. 마나를 채워 마법을 이어 쓸 수 있게 한다.", "price": 100, "color": Color(0.27, 0.5, 0.9, 1)},
+	# --- v17 스킬북 — 1단 스킬북 3종만 구현(2~4단 스킬북은 미정). 추가 획득처(드랍·상점)는 미정 ---
+	"skillbook_slash_t1": {"name": "슬래시 스킬북 (1단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "warrior", "skill_id": "slash", "skill_tier": 1, "desc": "워리어 스킬 · 슬래시 1단 습득", "flavor": "검을 처음 쥔 모험가를 위한 낡은 기술서. 앞의 적 하나를 크게 베는 기본기 슬래시를 익힐 수 있다.", "price": 0, "color": Color(0.9, 0.42, 0.36, 1)},
+	"skillbook_double_shot_t1": {"name": "더블 샷 스킬북 (1단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "ranger", "skill_id": "double_shot", "skill_tier": 1, "desc": "레인저 스킬 · 더블 샷 1단 습득", "flavor": "활시위에 두 개의 화살을 재빠르게 거는 법을 적어 둔 기술서. 더블 샷을 익힐 수 있다.", "price": 0, "color": Color(0.4, 0.72, 0.44, 1)},
+	"skillbook_fireball_t1": {"name": "파이어볼 스킬북 (1단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "mage", "skill_id": "fireball", "skill_tier": 1, "desc": "메이지 스킬 · 파이어볼 1단 습득", "flavor": "손끝에 불꽃을 모아 던지는 주문이 담긴 기술서. 파이어볼을 익힐 수 있다.", "price": 0, "color": Color(0.92, 0.56, 0.22, 1)},
 	# --- v14 직업 전용 장비 카탈로그 — 상점 normal Lv.1·5·10·20·30·40·48 (전사·궁수·법사 전용) ---
 	# weapon — normal 상점 장비
 	"starter_sword": {"name": "초보자의 검", "slot": "weapon", "class": "warrior", "icon": "sword", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"atk": 4}, "desc": "공격 +4", "flavor": "초보 모험가에게 어울리는 소박한 장비. 묵직한 검날이 단단한 위용을 뽐낸다.", "price": 350, "color": Color(0.95, 0.96, 0.98, 1)},
@@ -1386,6 +1411,8 @@ func ensure_game_data(character: Dictionary) -> void:
 	# 가방 칸 수 — 기본 32칸(8×4). 캐시로 최대 64칸까지 확장할 수 있다.
 	if not character.has("bag_capacity"):
 		character["bag_capacity"] = DEFAULT_BAG_CAPACITY
+	# 스킬슬롯 4칸 — 기존 세이브에는 없으므로 빈 슬롯으로 채운다.
+	ensure_character_skills(character)
 	# 경험치 · 도감 — 사냥터 추가로 기존 세이브에도 기본값을 채운다.
 	if not character.has("exp"):
 		character["exp"] = 0
@@ -1410,6 +1437,7 @@ func ensure_game_data(character: Dictionary) -> void:
 	if character.has("gold"):
 		_migrate_character_equipment_on_ensure(character)
 		recompute_effective_vitals(character, true)
+		_grant_starter_skillbook_once(character)
 		return
 	var class_id: String = str(character.get("class", "warrior"))
 	var stats: Dictionary = character.get("stats", {})
@@ -1442,10 +1470,154 @@ func ensure_game_data(character: Dictionary) -> void:
 	_add_item_to_list(inventory, "potion_mp", 3)
 	_add_item_to_list(inventory, str(starter.get("gloves", "iron_glove")), 1)
 	_add_item_to_list(inventory, str(starter.get("helmet", "cloth_hat")), 1)
+	# 게임 첫 시작 — 그 직업의 1레벨 스킬북 1개를 가방에 넣어 준다(사용해서 배운다).
+	var starter_book: String = str(STARTER_SKILLBOOK.get(class_id, ""))
+	if starter_book != "" and ITEM_INFO.has(starter_book):
+		_add_item_to_list(inventory, starter_book, 1)
+	character["starter_skillbook_granted"] = true
 	character["inventory"] = inventory
 	recompute_effective_vitals(character, false)
 	character["hp"] = int(character.get("max_hp", max_hp))
 	character["mana"] = int(character.get("max_mana", max_mana))
+
+
+## ---------------------------------------------------------------------------
+## v17 스킬 — 스킬북 사용 · 슬롯 4칸 · 1~4단
+## ---------------------------------------------------------------------------
+func skill_def(skill_id: String) -> Dictionary:
+	return SKILL_DEFS.get(skill_id, {})
+
+
+func skill_name(skill_id: String) -> String:
+	return str(skill_def(skill_id).get("name", skill_id))
+
+
+## 직업별 1레벨 스킬 ID — 워리어 slash · 레인저 double_shot · 메이지 fireball.
+func skill_for_class(class_id: String) -> String:
+	var wanted: String = class_id
+	if wanted == "novice":
+		wanted = "warrior"
+	for skill_id in SKILL_DEFS:
+		var def: Dictionary = SKILL_DEFS[skill_id]
+		if str(def.get("class", "")) == wanted and int(def.get("level", 1)) == 1:
+			return str(skill_id)
+	return ""
+
+
+func skill_name_for_class(class_id: String) -> String:
+	var skill_id: String = skill_for_class(class_id)
+	if skill_id == "":
+		return ""
+	return skill_name(skill_id)
+
+
+func skillbook_for_class(class_id: String) -> String:
+	return str(STARTER_SKILLBOOK.get(class_id, ""))
+
+
+## 캐릭터 스킬슬롯 4칸을 항상 보장한다. 칸은 null 또는 {"id": skill_id, "tier": 1~4}.
+func ensure_character_skills(character: Dictionary) -> void:
+	if character.is_empty():
+		return
+	var source = character.get("skills", null)
+	var out: Array = []
+	for i in range(SKILL_SLOT_COUNT):
+		var entry = source[i] if typeof(source) == TYPE_ARRAY and i < (source as Array).size() else null
+		if typeof(entry) == TYPE_DICTIONARY and not (entry as Dictionary).is_empty() and SKILL_DEFS.has(str(entry.get("id", ""))):
+			var tier: int = clampi(int(entry.get("tier", 1)), 1, int(skill_def(str(entry["id"])).get("max_tier", 4)))
+			out.append({"id": str(entry["id"]), "tier": tier})
+		else:
+			out.append(null)
+	character["skills"] = out
+
+
+func character_skill_slots(character = null) -> Array:
+	var ch: Dictionary = active_character() if character == null else character
+	if ch.is_empty():
+		return [null, null, null, null]
+	ensure_character_skills(ch)
+	return ch.get("skills", [null, null, null, null])
+
+
+func character_slot_skill(slot_index: int, character = null) -> Dictionary:
+	var slots: Array = character_skill_slots(character)
+	if slot_index < 0 or slot_index >= slots.size():
+		return {}
+	var entry = slots[slot_index]
+	if typeof(entry) == TYPE_DICTIONARY and not (entry as Dictionary).is_empty():
+		return entry
+	return {}
+
+
+## 활성 캐릭터가 배운 첫 번째 스킬(1번 슬롯 우선) — 사냥터 스킬 버튼(1번)이 쓴다.
+func active_skill() -> Dictionary:
+	var slots: Array = character_skill_slots(active_character())
+	for entry in slots:
+		if typeof(entry) == TYPE_DICTIONARY and not (entry as Dictionary).is_empty():
+			return entry
+	return {}
+
+
+func character_has_skill(skill_id: String, character = null) -> bool:
+	for entry in character_skill_slots(character):
+		if typeof(entry) == TYPE_DICTIONARY and str(entry.get("id", "")) == skill_id:
+			return true
+	return false
+
+
+## 스킬 습득·단계 상승 규칙 — 직업 일치 · 같은 스킬이면 높은 단으로 덮어씀(4단이 가장 셈).
+## 스킬북 사용(use_item)과 테스트가 함께 쓴다. 아이템 소모는 호출한 쪽(use_item)이 처리한다.
+func learn_skill(skill_id: String, tier: int) -> Dictionary:
+	var character: Dictionary = active_character()
+	if character.is_empty():
+		return {"ok": false, "error": "캐릭터 정보를 찾을 수 없습니다."}
+	var def: Dictionary = skill_def(skill_id)
+	if def.is_empty():
+		return {"ok": false, "error": "알 수 없는 스킬입니다."}
+	var class_id: String = str(character.get("class", ""))
+	var req_class: String = str(def.get("class", ""))
+	if req_class != class_id:
+		return {"ok": false, "wrong_class": true, "error": "다른 직업(%s)의 스킬북입니다." % str(CLASS_INFO.get(req_class, {}).get("name", req_class))}
+	var max_tier: int = int(def.get("max_tier", 4))
+	if tier < 1 or tier > max_tier:
+		return {"ok": false, "error": "스킬 단계는 1~%d단까지입니다." % max_tier}
+	var skill_label: String = str(def.get("name", skill_id))
+	ensure_character_skills(character)
+	var slots: Array = character["skills"]
+	for i in range(slots.size()):
+		var entry = slots[i]
+		if typeof(entry) == TYPE_DICTIONARY and str(entry.get("id", "")) == skill_id:
+			var current_tier: int = int(entry.get("tier", 1))
+			if tier <= current_tier:
+				return {"ok": false, "already": true, "error": "이미 %s %d단을 배웠습니다." % [skill_label, current_tier]}
+			entry["tier"] = tier
+			return {"ok": true, "learned": false, "upgraded": true, "skill_id": skill_id, "skill_name": skill_label, "name": skill_label, "tier": tier, "slot": i}
+	var target_slot: int = clampi(int(def.get("slot", 0)), 0, SKILL_SLOT_COUNT - 1)
+	if typeof(slots[target_slot]) == TYPE_DICTIONARY:
+		target_slot = -1
+		for i in range(slots.size()):
+			if slots[i] == null:
+				target_slot = i
+				break
+	if target_slot < 0:
+		return {"ok": false, "error": "스킬 슬롯이 가득 찼습니다."}
+	slots[target_slot] = {"id": skill_id, "tier": tier}
+	return {"ok": true, "learned": true, "upgraded": false, "skill_id": skill_id, "skill_name": skill_label, "name": skill_label, "tier": tier, "slot": target_slot}
+
+
+## 기존 세이브(스킬북 지급 전) 첫 입장 시 직업에 맞는 1레벨 스킬북을 1번만 지급한다.
+func _grant_starter_skillbook_once(character: Dictionary) -> void:
+	if character.is_empty() or bool(character.get("starter_skillbook_granted", false)):
+		return
+	character["starter_skillbook_granted"] = true
+	var book_id: String = str(STARTER_SKILLBOOK.get(str(character.get("class", "")), ""))
+	if book_id == "" or not ITEM_INFO.has(book_id):
+		return
+	var inventory = character.get("inventory", null)
+	if typeof(inventory) != TYPE_ARRAY:
+		inventory = []
+		character["inventory"] = inventory
+	_add_item_to_list(inventory, book_id, 1)
 
 
 ## 이미 메모리에 올라온 캐릭터(구버전 세이브 직접 조작 등)의 장비 부위를 새 9칸 키로 안전하게 정리한다.
@@ -2213,6 +2385,24 @@ func use_item(uid: int) -> Dictionary:
 	var item: Dictionary = inventory[index]
 	var item_id: String = str(item.get("id", ""))
 	var info: Dictionary = item_info(item_id)
+	# v17 스킬북 — 사용하면 해당 스킬을 배우거나 더 높은 단으로 올린다(직업 불일치는 거부 · 미소모).
+	var skill_id: String = str(info.get("skill_id", ""))
+	if skill_id != "":
+		var book_tier: int = int(info.get("skill_tier", int(skill_def(skill_id).get("tier", 1))))
+		var learn_result: Dictionary = learn_skill(skill_id, book_tier)
+		if not bool(learn_result.get("ok", false)):
+			return learn_result
+		var book_left: int = int(item.get("count", 1)) - 1
+		if book_left <= 0:
+			inventory.remove_at(index)
+			book_left = 0
+		else:
+			item["count"] = book_left
+		sync_to_cloud()
+		learn_result["remaining"] = book_left
+		learn_result["item_id"] = item_id
+		learn_result["name"] = item_name(item_id)
+		return learn_result
 	var effect = info.get("effect", {})
 	if typeof(effect) != TYPE_DICTIONARY or effect.is_empty():
 		return {"ok": false, "error": "%s은(는) 사용할 수 없습니다." % item_name(item_id)}

@@ -658,6 +658,27 @@ const ICONS := {
 			"................",
 		],
 	},
+	"skillbook": {
+		"pal": {"k": "#2a1e17", "b": "#3b5a9a", "B": "#26407a", "p": "#f2e6c8", "y": "#e0b34a"},
+		"rows": [
+			"................",
+			"...kkkkkkkkkk...",
+			"..kbbbbbbbbbbk..",
+			"..kbppppppppbk..",
+			"..kbpbbbbbbpbk..",
+			"..kbpbyyyybpbk..",
+			"..kbpbykkbypbk..",
+			"..kbpbykkbypbk..",
+			"..kbpbyyyyypbk..",
+			"..kbppppppppbk..",
+			"..kbBBBBBBBBbk..",
+			"..kkbbbbbbbbkk..",
+			"...kkkkkkkkkk...",
+			"................",
+			"................",
+			"................",
+		],
+	},
 	"misc": {
 		"pal": {"k": "#2a1e17", "b": "#b07a42", "B": "#7e5127", "y": "#e0b34a", "w": "#e8d4a8"},
 		"rows": [
@@ -998,6 +1019,9 @@ static func source_image(item_id: String) -> Image:
 	elif ICONS.has(item_id):
 		var def: Dictionary = ICONS[item_id]
 		img = _build_image(def["rows"], def["pal"])
+	elif item_id.begins_with("skillbook_"):
+		var book: Dictionary = ICONS["skillbook"]
+		img = _build_image(book["rows"], book["pal"])
 	else:
 		var fallback: Dictionary = ICONS["misc"]
 		img = _build_image(fallback["rows"], fallback["pal"])

@@ -346,7 +346,7 @@ func _run() -> void:
 	var active: Dictionary = gs.active_character()
 	check(active.get("name", "") == "원규", "Active character nickname is 원규")
 	check(int(active.get("gold", 0)) == 5000, "Starter gold granted (5000 G)")
-	check((active.get("inventory", []) as Array).size() == 4, "Starter bag items granted (4 stacks)")
+	check((active.get("inventory", []) as Array).size() == 5, "Starter bag items granted (5 stacks — includes the class level-1 skillbook)")
 	var equipment: Dictionary = active.get("equipment", {})
 	check(equipment.get("weapon") != null and str(equipment["weapon"].get("id", "")) == "starter_sword", "Starter weapon 초보자의 검 equipped")
 	check(equipment.get("armor") != null and equipment.get("boots") != null, "Starter armor (armor/boots) equipped")
@@ -996,7 +996,7 @@ func _run() -> void:
 	var bag_gold_label: Label = _find(town, "BagGoldLabel")
 	check(bag_gold_label != null and bag_gold_label.text.contains("5,000"), "Inventory modal gold shows 5,000 G (%s)" % (bag_gold_label.text if bag_gold_label != null else "<null>"))
 	var bag_count_label: Label = _find(town, "BagCountLabel")
-	check(bag_count_label != null and bag_count_label.text == "가방 4/32", "Bag capacity label shows 가방 4/32 (%s)" % (bag_count_label.text if bag_count_label != null else "<null>"))
+	check(bag_count_label != null and bag_count_label.text == "가방 5/32", "Bag capacity label shows 가방 5/32 (%s)" % (bag_count_label.text if bag_count_label != null else "<null>"))
 	var bag_items_grid: GridContainer = _find(town, "BagItemsGrid")
 	check(bag_items_grid != null, "Bag items grid exists")
 	check(bag_items_grid.columns == 8, "Bag grid uses 8 columns (8×4 inventory) (got %d)" % (bag_items_grid.columns if bag_items_grid != null else -1))
@@ -1016,7 +1016,7 @@ func _run() -> void:
 		elif child_name == "BagExpandSlot":
 			grid_expand_slot = child
 	check(occupied_slots == gs.active_inventory().size(), "Bag grid has one slot per inventory entry (%d)" % occupied_slots)
-	check(empty_slots == 28, "Bag grid draws 28 subtle empty square slots (got %d)" % empty_slots)
+	check(empty_slots == 27, "Bag grid draws 27 subtle empty square slots (got %d)" % empty_slots)
 	check(grid_expand_slot != null and grid_expand_slot.visible, "Bag expansion slot sits right after slot 32 in the grid")
 	var first_slot: Control = bag_items_grid.get_child(0)
 	check(first_slot.size.x >= 64.0 and first_slot.size.x <= 76.0 and absf(first_slot.size.x - first_slot.size.y) <= 2.0, "Bag slot is a compact square (~70x70) (got %s)" % str(first_slot.size))
@@ -2263,6 +2263,11 @@ func _run() -> void:
 	check(picker_panel.visible, "아이템 올리기 opens the bag item picker")
 	var pick_button: Button = _find(town, "TradePickButton_%d" % glove_uid_2)
 	check(pick_button != null and pick_button.text.contains("무쇠 장갑"), "Picker lists 무쇠 장갑 from my bag")
+	# v17: 기본 지급 스킬북으로 가방 항목이 하나 늘어 무쇠 장갑이 스크롤 아래에 있을 수 있다 — 먼저 보이게 내린다.
+	var trade_picker_scroll_peek: ScrollContainer = _find(town, "TradePickerScroll") as ScrollContainer
+	if trade_picker_scroll_peek != null and pick_button != null:
+		trade_picker_scroll_peek.ensure_control_visible(pick_button)
+		await _wait(2)
 	await _tap_control(pick_button)
 	check((town.trade_state()["my_uids"] as Array).has(glove_uid_2), "Picking 무쇠 장갑 adds it to my offer")
 	check(my_items_label.text.contains("무쇠 장갑"), "My offer label lists 무쇠 장갑 (%s)" % my_items_label.text)
@@ -2270,6 +2275,8 @@ func _run() -> void:
 	# v16 Android 터치 스크롤: TradeModal 아이템 고르기 목록 (TradePickerScroll)
 	var trade_picker_scroll: ScrollContainer = _find(town, "TradePickerScroll") as ScrollContainer
 	check(trade_picker_scroll != null and bool(trade_picker_scroll.get_meta("touch_scroll_ready", false)) and _scroll_containers_pass(trade_picker_scroll), "v16 scroll: TradeModal TradePickerScroll is touch-scroll ready with PASS child containers")
+	trade_picker_scroll.scroll_vertical = 0
+	await _wait(2)
 	var trade_vertical_before: int = trade_picker_scroll.scroll_vertical
 	var trade_uids_before_drag: Array = (town.trade_state()["my_uids"] as Array).duplicate()
 	await _drag_scroll_up(trade_picker_scroll, 10, 22.0)

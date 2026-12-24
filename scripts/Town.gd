@@ -2802,7 +2802,14 @@ func _on_bag_info_action_pressed() -> void:
 			var detail: String = " · ".join(restored_parts)
 			var remaining: int = int(result.get("remaining", 0))
 			var msg: String = "[시스템] %s을(를) 사용했습니다." % str(result.get("name", item_id))
-			if detail != "":
+			if bool(result.get("learned", false)) or bool(result.get("upgraded", false)):
+				var learned_name: String = str(result.get("skill_name", result.get("name", "")))
+				var learned_tier: int = int(result.get("tier", 1))
+				if bool(result.get("upgraded", false)):
+					msg = "[시스템] %s %d단을 습득했습니다! (스킬 강화)" % [learned_name, learned_tier]
+				else:
+					msg = "[시스템] %s 스킬을 배웠습니다! (%d번 슬롯 · %d단)" % [learned_name, int(result.get("slot", 0)) + 1, learned_tier]
+			elif detail != "":
 				msg += " (%s)" % detail
 			if remaining > 0:
 				msg += " 남은 수량 x%d" % remaining
