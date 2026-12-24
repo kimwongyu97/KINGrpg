@@ -545,6 +545,57 @@ func _v17_item_uid(gs: Node, item_id: String) -> int:
 	return -1
 
 
+## v18 스킬 테스트 헬퍼 — 레벨을 조건에 맞춘 뒤 스킬북을 지급·사용해 스킬을 배운다.
+func _v18_learn(gs: Node, skill_id: String, tier: int = 1) -> Dictionary:
+	var ch: Dictionary = gs.active_character()
+	var req: int = gs.skill_required_level(skill_id, tier)
+	if req > int(ch.get("level", 1)):
+		ch["level"] = req
+	var book: String = "skillbook_%s_t%d" % [skill_id, tier]
+	if gs.inventory_item_count(book) <= 0:
+		gs.grant_item(book, 1)
+	var uid: int = _v17_item_uid(gs, book)
+	return gs.use_item(uid)
+
+
+func _v18_slot_of(gs: Node, skill_id: String) -> int:
+	for i in range(gs.SKILL_SLOT_COUNT):
+		if str(gs.character_slot_skill(i).get("id", "")) == skill_id:
+			return i
+	return -1
+
+
+## 몬스터들을 지정 위치에 고정(HP 2000 · 배회/어그로/상태이상 초기화).
+func _v18_place(mobs: Array, positions: Array) -> void:
+	for i in range(mobs.size()):
+		var mob = mobs[i]
+		mob.position = positions[i]
+		mob.monster_max_hp = 2000
+		mob.monster_hp = 2000
+		mob.monster_aggro = 0.0
+		mob.monster_knock = Vector2.ZERO
+		mob.monster_move_dir = Vector2.ZERO
+		mob.monster_move_timer = 999.0
+		mob.monster_attack_cd = 0.0
+		mob.monster_stun_time = 0.0
+		mob.monster_root_time = 0.0
+		mob.monster_slow_time = 0.0
+		mob.monster_slow_pct = 0.0
+		mob.monster_poison_time = 0.0
+		mob.monster_poison_dps = 0.0
+		mob.monster_poison_tick = 0.0
+
+
+## 연속 사격 확률 판정을 결정적으로 만들 시드 — 첫 randf() 가 chance 미만인/이상인 시드를 찾는다.
+func _v18_seed_for(chance: float, want_below: bool) -> int:
+	for sd in range(1, 500):
+		var r := RandomNumberGenerator.new()
+		r.seed = sd
+		if (r.randf() < chance) == want_below:
+			return sd
+	return 1
+
+
 
 func _run() -> void:
 	await _wait(2)
@@ -3286,22 +3337,39 @@ func _run() -> void:
 	# v17 1레벨 직업 스킬 3종 — 스킬북으로 습득 · 4칸 슬롯 · MP/쿨타임 · 터치
 	# =====================================================================
 	# --- 1) 스킬 정의 · 1단 스킬북 3종 · 추가 획득처 미정 확인 ---
-	check(gs.SKILL_SLOT_COUNT == 4, "v17: Skill slots are 4 per GDD chapter 3")
+	check(gs.SKILL_PAGE_SIZE == 4 and gs.SKILL_PAGE_COUNT == 2 and gs.SKILL_SLOT_COUNT == 8, "v18: Skill slots are 4 per page × 2 pages = 8 slots (4칸 단위 페이지)")
 	check(gs.skill_name_for_class("warrior") == "슬래시" and gs.skill_name_for_class("ranger") == "더블 샷" and gs.skill_name_for_class("mage") == "파이어볼", "v17: Level-1 skill names per class — 워리어 슬래시 · 레인저 더블 샷 · 메이지 파이어볼")
 	check(gs.skill_for_class("warrior") == "slash" and gs.skill_for_class("ranger") == "double_shot" and gs.skill_for_class("mage") == "fireball", "v17: Class → level-1 skill id mapping is slash · double_shot · fireball")
 	var v17_skill_ok: bool = true
 	for sid17 in ["slash", "double_shot", "fireball"]:
 		var sdef17: Dictionary = gs.skill_def(sid17)
-		if int(sdef17.get("tier", 0)) != 1 or int(sdef17.get("max_tier", 0)) != 4 or int(sdef17.get("slot", -1)) != 0 or int(sdef17.get("level", 0)) != 1:
+		if int(sdef17.get("level", 0)) != 1 or int(sdef17.get("max_tier", 0)) != 4 or not bool(sdef17.get("active", false)):
 			v17_skill_ok = false
-	check(v17_skill_ok, "v17: Skill data carries tier 1 · max_tier 4 · slot 0 · level 1 for the three level-1 skills")
+	check(v17_skill_ok, "v17: Level-1 skill data carries level 1 · max_tier 4 · active for the three level-1 skills")
+	var v18_skill_rows: Array = []
+	for cls18 in ["warrior", "ranger", "mage"]:
+		var ids18: Array = gs.skills_for_class(cls18)
+		if ids18.size() != 7:
+			v18_skill_rows.append("%s:count=%d" % [cls18, ids18.size()])
+		var lv_rows: Array = []
+		for sid18 in ids18:
+			lv_rows.append(int(gs.skill_def(sid18).get("level", 0)))
+		if lv_rows != [1, 5, 10, 15, 20, 25, 30]:
+			v18_skill_rows.append("%s:levels=%s" % [cls18, str(lv_rows)])
+	check(v18_skill_rows.is_empty(), "v18: Each of the 3 classes has 7 skills at levels 1·5·10·15·20·25·30 (21 total) — bad: %s" % str(v18_skill_rows))
 	check(str(gs.skill_def("slash").get("desc", "")).contains("앞의 적 하나를 크게 베는 기본기"), "v17: 슬래시 description matches the user's confirmed wording")
 	var v17_books: Array = []
 	for iid17 in gs.ITEM_INFO.keys():
 		if str(iid17).begins_with("skillbook_"):
 			v17_books.append(str(iid17))
 	v17_books.sort()
-	check(v17_books == ["skillbook_double_shot_t1", "skillbook_fireball_t1", "skillbook_slash_t1"], "v17: Only the three tier-1 skillbooks exist as items (2~4단 books are 미정) — got %s" % str(v17_books))
+	var v18_expect_books: Array = []
+	for cls_b in ["warrior", "ranger", "mage"]:
+		for sid_b in gs.skills_for_class(cls_b):
+			for tier_b in range(1, gs.SkillDataScript.max_tier(sid_b) + 1):
+				v18_expect_books.append(gs.SkillDataScript.book_id(sid_b, tier_b))
+	v18_expect_books.sort()
+	check(v17_books == v18_expect_books and v17_books.size() == 69, "v18: Skillbooks exist for all 21 skills × tiers 1~4 (1·5레벨 스킬만 4단) = 69 books — got %d" % v17_books.size())
 	var v17_book_bad: Array = []
 	for cls17 in ["warrior", "ranger", "mage"]:
 		var expect_skill17: String = gs.skill_for_class(cls17)
@@ -3338,7 +3406,7 @@ func _run() -> void:
 		var expect_book17s: String = str(gs.STARTER_SKILLBOOK[cls17s])
 		if (ch17s.get("inventory", []) as Array).size() != 5 or gs.inventory_item_count(expect_book17s) != 1:
 			v17_starter_bad.append(cls17s + ":starter_book")
-		if (ch17s.get("skills", []) as Array) != [null, null, null, null] or not gs.active_skill().is_empty():
+		if (ch17s.get("skills", []) as Array) != [null, null, null, null, null, null, null, null] or not gs.active_skill().is_empty():
 			v17_starter_bad.append(cls17s + ":should_start_unlearned")
 	check(v17_starter_bad.is_empty(), "v17: Starting a new character grants exactly 1 class-matched tier-1 skillbook in the bag; all 4 skill slots start empty (unlearned) — bad: %s" % str(v17_starter_bad))
 
@@ -3360,6 +3428,7 @@ func _run() -> void:
 	var v17_dup_uid: int = _v17_item_uid(gs, "skillbook_slash_t1")
 	var v17_dup_result: Dictionary = gs.use_item(v17_dup_uid)
 	check(not bool(v17_dup_result.get("ok", true)) and str(v17_dup_result.get("error", "")).contains("이미") and gs.inventory_item_count("skillbook_slash_t1") == 1, "v17: Duplicate same-tier skillbook is rejected and not consumed (%s)" % str(v17_dup_result))
+	gs.active_character()["level"] = 5
 	var v17_up_result: Dictionary = gs.learn_skill("slash", 2)
 	check(bool(v17_up_result.get("ok", false)) and bool(v17_up_result.get("upgraded", false)) and int(v17_up_result.get("tier", 0)) == 2 and gs.character_slot_skill(0) == {"id": "slash", "tier": 2}, "v17: Higher-tier skillbook upgrades the same skill in place (slash 1단 → 2단 · same slot) (%s)" % str(v17_up_result))
 	var v17_down_result: Dictionary = gs.learn_skill("slash", 1)
@@ -3377,7 +3446,8 @@ func _run() -> void:
 	var v17_slot2: Button = v17_war.skill_slot_button(1) as Button
 	var v17_slot3: Button = v17_war.skill_slot_button(2) as Button
 	var v17_slot4: Button = v17_war.skill_slot_button(3) as Button
-	check(v17_war.skill_bar() != null and v17_war.skill_slots().size() == 4 and v17_slot1 != null and v17_slot2 != null and v17_slot3 != null and v17_slot4 != null, "v17: Hunting HUD has a 4-slot skill bar (SkillSlot1–4)")
+	check(v17_war.skill_bar() != null and v17_war.skill_slots().size() == 8 and v17_slot1 != null and v17_slot2 != null and v17_slot3 != null and v17_slot4 != null, "v18: Hunting HUD has an 8-slot skill bar — 4 slots per page × 2 pages (SkillSlot1–8)")
+	check(v17_slot1.visible and v17_slot2.visible and v17_slot3.visible and v17_slot4.visible and not v17_war.skill_slot_button(4).visible and not v17_war.skill_slot_button(7).visible, "v18: Page 1 shows SkillSlot1–4 and hides SkillSlot5–8")
 	_check_tappable(v17_slot1, "SkillSlot1")
 	_check_tappable(v17_slot2, "SkillSlot2")
 	_check_tappable(v17_slot3, "SkillSlot3")
@@ -3385,7 +3455,7 @@ func _run() -> void:
 	var v17_bar_rect: Rect2 = v17_war.skill_bar().get_global_rect()
 	check(v17_bar_rect.position.x >= 360.0 and v17_bar_rect.end.y <= 890.0, "v17: Skill bar sits above the right-bottom action pad, not over joystick/chat (%s)" % str(v17_bar_rect))
 	check(v17_slot1.text.contains("🔒") and v17_slot2.text.contains("🔒") and v17_slot3.text.contains("🔒") and v17_slot4.text.contains("🔒"), "v17: All 4 slots show a lock before learning — all empty at start")
-	check(v17_slot1.tooltip_text.contains("스킬북") and v17_slot2.tooltip_text.contains("미정"), "v17: Slot 1 tooltip says use a skillbook; slots 2–4 are 미정")
+	check(v17_slot1.tooltip_text.contains("스킬북") and v17_slot2.tooltip_text.contains("잠긴"), "v18: Slot 1 tooltip says use a skillbook; empty slots say 잠긴 스킬 슬롯")
 	var v17_w_ch: Dictionary = gs.active_character()
 	var v17_w_mp_full: int = int(v17_w_ch.get("mana", 0))
 	await _tap_control(v17_slot1)
@@ -3439,13 +3509,13 @@ func _run() -> void:
 	v17_war.clear_target()
 	v17_war._update_camera()
 	v17_war._player_attack_cd = 0.0
-	v17_war._skill_cooldown = 0.0
+	v17_war.reset_skill_cooldowns()
 	v17_war.fx_layer().clear_all()
 	v17_w_ch = gs.active_character()
 	v17_w_ch["mana"] = v17_w_mp_full
 	var v17_w_cost: int = int(v17_war.SKILL_BALANCE["slash"]["mp_cost"])
 	var v17_w_cd: float = float(v17_war.SKILL_BALANCE["slash"]["cooldown"])
-	var v17_w_mult: float = float(v17_war.SKILL_BALANCE["slash"]["damage_mult"])
+	var v17_w_mult: float = float(v17_war.SKILL_BALANCE["slash"]["damage_mult"][0])
 	check(v17_w_cost > 0 and v17_w_cd > 0.0 and v17_w_mult > 1.0, "v17: Slash temporary tuning exists in one SKILL_BALANCE constant (MP %d · CD %.1fs · x%.1f)" % [v17_w_cost, v17_w_cd, v17_w_mult])
 	var v17_w_power: float = gs.character_attack_power(v17_w_ch) * v17_war.class_damage_scale("warrior")
 	var v17_w_def: float = float(v17_war.SPECIES[v17_w_mob.monster_type_id].get("def", 0))
@@ -3470,7 +3540,7 @@ func _run() -> void:
 	# 쿨타임 감소 — _process 가 delta 만큼 줄인다
 	v17_war._process(1.0)
 	check(v17_war.skill_cooldown() < v17_w_cd and v17_war.skill_cooldown() > 0.0, "v17: Cooldown ticks down over time (%.2fs after 1.0s)" % v17_war.skill_cooldown())
-	v17_war._skill_cooldown = 0.0
+	v17_war.reset_skill_cooldowns()
 	v17_war._refresh_skill_bar()
 	await _wait(1)
 	# MP 부족 거부
@@ -3482,7 +3552,7 @@ func _run() -> void:
 
 	# 터치 — 조이스틱을 잡은 채 둘째 손가락으로 스킬 슬롯 발동(Android 터치 회귀)
 	gs.active_character()["mana"] = v17_w_mp_full
-	v17_war._skill_cooldown = 0.0
+	v17_war.reset_skill_cooldowns()
 	v17_war._refresh_skill_bar()
 	v17_w_mob.monster_hp = 900
 	v17_war.clear_target()
@@ -3509,7 +3579,7 @@ func _run() -> void:
 
 	# 자동사냥 루프 — 쿨타임마다 스킬 자동 발동(사용자 별도 지시 없이 정한 기본 동작)
 	gs.active_character()["mana"] = v17_w_mp_full
-	v17_war._skill_cooldown = 0.0
+	v17_war.reset_skill_cooldowns()
 	v17_war._refresh_skill_bar()
 	v17_w_mob.monster_hp = 900
 	v17_war.clear_target()
@@ -3547,7 +3617,7 @@ func _run() -> void:
 	v17_r_mob.monster_aggro = 0.0
 	v17_rng.clear_target()
 	v17_rng._update_camera()
-	v17_rng._skill_cooldown = 0.0
+	v17_rng.reset_skill_cooldowns()
 	v17_rng.fx_layer().clear_all()
 	var v17_r_cost: int = int(v17_rng.SKILL_BALANCE["double_shot"]["mp_cost"])
 	var v17_r_mp: int = int(gs.active_character().get("mana", 0))
@@ -3581,7 +3651,7 @@ func _run() -> void:
 	v17_m_mob.monster_aggro = 0.0
 	v17_mag.clear_target()
 	v17_mag._update_camera()
-	v17_mag._skill_cooldown = 0.0
+	v17_mag.reset_skill_cooldowns()
 	v17_mag.fx_layer().clear_all()
 	var v17_m_cost: int = int(v17_mag.SKILL_BALANCE["fireball"]["mp_cost"])
 	var v17_m_mp: int = int(gs.active_character().get("mana", 0))
@@ -3593,6 +3663,762 @@ func _run() -> void:
 	_step(v17_mag, 0.016, 30)
 	var v17_m_dmg: int = 900 - int(v17_m_mob.monster_hp)
 	check(v17_mag.fx_layer().projectile_count() == 0 and v17_m_dmg > 0 and v17_mag.fx_layer().burst_count() > 0, "v17: 파이어볼 impacts with a burst and deals magic damage (%d)" % v17_m_dmg)
+
+	# =====================================================================
+	# v18 3직업 전체 스킬 21종 — 패시브 · 1~4단 · 슬롯 2페이지 · 슬롯 소모품
+	# =====================================================================
+	# --- 1) 21종 스킬 정의 · 단계(1~4단) · 스킬북 69종 · 레벨 조건 · 획득처 미정 ---
+	var v18_def_bad: Array = []
+	var v18_desc_bad: Array = []
+	var v18_book_bad: Array = []
+	var v18_total_skills: int = 0
+	for cls_v18 in ["warrior", "ranger", "mage"]:
+		var class_ids: Array = gs.skills_for_class(cls_v18)
+		v18_total_skills += class_ids.size()
+		for sid_v18 in class_ids:
+			var d_v18: Dictionary = gs.skill_def(sid_v18)
+			if str(d_v18.get("class", "")) != cls_v18 or str(d_v18.get("name", "")) == "":
+				v18_def_bad.append("def:" + str(sid_v18))
+			var lv_v18: int = int(d_v18.get("level", 0))
+			var mt_v18: int = int(d_v18.get("max_tier", 0))
+			var expect_mt: int = 4 if lv_v18 == 1 or lv_v18 == 5 else 3
+			if mt_v18 != expect_mt:
+				v18_def_bad.append("max_tier:%s=%d" % [sid_v18, mt_v18])
+			var expect_req: Array = [lv_v18, 5, 10, 35] if lv_v18 == 1 else ([lv_v18, 10, 15, 35] if lv_v18 == 5 else [lv_v18, lv_v18 + 5, lv_v18 + 10])
+			if lv_v18 == 5:
+				expect_req = [5, 10, 15, 35]
+			for tier_v18 in range(1, mt_v18 + 1):
+				var req_v18: int = gs.skill_required_level(sid_v18, tier_v18)
+				if req_v18 != int(expect_req[tier_v18 - 1]):
+					v18_def_bad.append("req:%s_t%d=%d!=%d" % [sid_v18, tier_v18, req_v18, int(expect_req[tier_v18 - 1])])
+				var book_v18: String = "skillbook_%s_t%d" % [sid_v18, tier_v18]
+				var binfo_v18: Dictionary = gs.item_info(book_v18)
+				if str(binfo_v18.get("slot", "")) != "skillbook" or str(binfo_v18.get("skill_id", "")) != sid_v18 or int(binfo_v18.get("skill_tier", 0)) != tier_v18 or str(binfo_v18.get("class", "")) != cls_v18 or int(binfo_v18.get("req_level", 0)) != req_v18 or not gs.is_stackable(book_v18):
+					v18_book_bad.append(book_v18)
+				if not gs.item_name(book_v18).contains("스킬북") or not gs.item_name(book_v18).contains(gs.skill_name(sid_v18)):
+					v18_book_bad.append(book_v18 + ":name")
+			if gs.skill_required_level(sid_v18, mt_v18 + 1) != -1:
+				v18_def_bad.append("over_tier:" + str(sid_v18))
+			var desc1: String = gs.skill_description(sid_v18, 1)
+			var desc_last: String = gs.skill_description(sid_v18, mt_v18)
+			if desc1 == "" or desc1 == desc_last or desc1.contains("미정") or desc_last.contains("미정"):
+				v18_desc_bad.append(sid_v18 + ":desc")
+			if not (desc1.contains("%") or desc1.contains("MP") or desc1.contains("px") or desc1.contains("마리")):
+				v18_desc_bad.append(sid_v18 + ":numbers")
+			var bal_v18: Dictionary = mk.SKILL_BALANCE.get(sid_v18, {})
+			if bal_v18.is_empty():
+				v18_desc_bad.append(sid_v18 + ":balance")
+	check(v18_total_skills == 21, "v18: Total 21 skills across 3 classes (7 each) — got %d" % v18_total_skills)
+	check(v18_def_bad.is_empty(), "v18: Skill defs — levels 1·5·10·15·20·25·30, max_tier 4 only for Lv1/5 skills, tier levels (1단=스킬Lv · 2단=+5 · 3단=+10 · 4단=Lv35) — bad: %s" % str(v18_def_bad))
+	check(v18_book_bad.is_empty(), "v18: All 69 skillbooks exist with class/skill/tier/req_level fields (stackable · slot skillbook · no sources) — bad: %s" % str(v18_book_bad))
+	check(v18_desc_bad.is_empty(), "v18: Every skill has a description with provisional numbers that changes by tier — bad: %s" % str(v18_desc_bad))
+
+	# 스킬북 획득처 미정 — 상점 · 제작 · 드롭 어디에도 없음(69종 전수)
+	var v18_all_books: Array = []
+	for iid_b in gs.ITEM_INFO.keys():
+		if str(iid_b).begins_with("skillbook_"):
+			v18_all_books.append(str(iid_b))
+	var v18_source_bad: Array = []
+	for bid_s in v18_all_books:
+		if gs.SHOP_ITEM_IDS.has(bid_s):
+			v18_source_bad.append("shop:" + bid_s)
+		for recipe_s in gs.CRAFT_RECIPES:
+			if str(recipe_s.get("result", "")) == bid_s:
+				v18_source_bad.append("craft:" + bid_s)
+		for sid_m2 in mk.SPECIES.keys():
+			for drop_s in mk.SPECIES[sid_m2].get("drops", []):
+				if str(drop_s.get("id", "")) == bid_s:
+					v18_source_bad.append("drop:" + sid_m2)
+	check(v18_all_books.size() == 69 and v18_source_bad.is_empty(), "v18: None of the 69 skillbooks is in shop/craft/drops (acquisition 미정) — bad: %s" % str(v18_source_bad))
+
+	# 단계별 수치 상승 — 모든 스킬의 단계 배열이 max_tier 개수이고 1단과 최고 단이 다르다
+	var v18_tier_scale_bad: Array = []
+	var v18_tier_scale_checked: int = 0
+	for sid_s in gs.SKILL_DEFS.keys():
+		var b_s: Dictionary = mk.SKILL_BALANCE.get(sid_s, {})
+		var mt_s: int = int(gs.skill_def(sid_s).get("max_tier", 3))
+		for key_s in b_s.keys():
+			var raw_s = b_s[key_s]
+			if typeof(raw_s) == TYPE_ARRAY:
+				var arr_s: Array = raw_s
+				v18_tier_scale_checked += 1
+				if arr_s.size() != mt_s:
+					v18_tier_scale_bad.append("%s.%s=%d" % [sid_s, key_s, arr_s.size()])
+				if mt_s > 1 and is_equal_approx(float(arr_s[0]), float(arr_s[arr_s.size() - 1])):
+					v18_tier_scale_bad.append("%s.%s:flat" % [sid_s, key_s])
+	check(v18_tier_scale_bad.is_empty() and v18_tier_scale_checked > 0, "v18: Tier arrays scale across all tiers (1~max_tier) for every skill — checked %d arrays · bad: %s" % [v18_tier_scale_checked, str(v18_tier_scale_bad)])
+
+	# 레벨 미달 스킬북 거부(미소모) — 대표 케이스
+	gs.reset_session(gs.MODE_GUEST)
+	gs.create_character(0, "원규", "male", "warrior", "short_cut", "brown", {"str": 12, "vit": 12, "int": 12, "dex": 7, "mp": 12, "luk": 7})
+	gs.enter_game(0)
+	check(gs.grant_item("skillbook_slash_t3", 1), "v18: Grant 슬래시 3단 skillbook at Lv.1")
+	var v18_t3_uid: int = _v17_item_uid(gs, "skillbook_slash_t3")
+	var v18_low_res: Dictionary = gs.use_item(v18_t3_uid)
+	check(not bool(v18_low_res.get("ok", true)) and bool(v18_low_res.get("level_too_low", false)) and int(v18_low_res.get("required_level", 0)) == 10 and gs.inventory_item_count("skillbook_slash_t3") == 1 and not gs.character_has_skill("slash"), "v18: Lv.1 cannot use 슬래시 3단 book (needs Lv.10) — rejected and not consumed (%s)" % str(v18_low_res))
+	gs.active_character()["level"] = 10
+	var v18_t3_ok: Dictionary = gs.use_item(v18_t3_uid)
+	check(bool(v18_t3_ok.get("ok", false)) and int(v18_t3_ok.get("tier", 0)) == 3 and gs.character_slot_skill(0) == {"id": "slash", "tier": 3} and gs.inventory_item_count("skillbook_slash_t3") == 0, "v18: Lv.10 uses 슬래시 3단 book → 슬래시 3단 in slot 1 (%s)" % str(v18_t3_ok))
+	var v18_down_before: int = gs.inventory_item_count("skillbook_slash_t1")
+	var v18_down_uid: int = _v17_item_uid(gs, "skillbook_slash_t1")
+	var v18_down_res: Dictionary = gs.use_item(v18_down_uid)
+	check(v18_down_uid > 0 and not bool(v18_down_res.get("ok", true)) and gs.inventory_item_count("skillbook_slash_t1") == v18_down_before and gs.character_slot_skill(0).get("tier", 0) == 3, "v18: A lower-tier skillbook is rejected and not consumed — 슬래시 3단 stays (%s)" % str(v18_down_res))
+
+	# --- 2) 워리어 7스킬 — 슬래시(2단 피해 상승) · MP 이터 · 돌진 · 아이언 바디 · 다중 베기 · 피의 갈증 · 회전 베기 ---
+	var v18_war: Node = await _v17_start(gs, "warrior", 1)
+	v18_war.set_process(false)
+	check(v18_war != null and v18_war.zone_id() == 1, "v18: Fresh warrior hunting ground opened")
+	var v18_w_player = v18_war.player_actor()
+	var v18_w_mobs: Array = v18_war.monster_actors()
+	var v18_w_mob0 = v18_w_mobs[0]
+	# 슬래시 1단 습득 → 2단은 Lv.5 필요
+	var v18_w_book1: int = _v17_item_uid(gs, "skillbook_slash_t1")
+	check(v18_w_book1 > 0 and bool(gs.use_item(v18_w_book1).get("ok", false)) and gs.character_slot_skill(0).get("tier", 0) == 1, "v18: Warrior learns 슬래시 1단 from starter book")
+	check(gs.grant_item("skillbook_slash_t2", 1), "v18: Grant 슬래시 2단 book")
+	var v18_w_b2: int = _v17_item_uid(gs, "skillbook_slash_t2")
+	var v18_w_b2_low: Dictionary = gs.use_item(v18_w_b2)
+	check(not bool(v18_w_b2_low.get("ok", true)) and bool(v18_w_b2_low.get("level_too_low", false)) and gs.inventory_item_count("skillbook_slash_t2") == 1 and gs.character_slot_skill(0).get("tier", 0) == 1, "v18: Lv.1 rejects 슬래시 2단 book (Lv.5 required) and keeps the book")
+	gs.active_character()["level"] = 5
+	var v18_w_b2_ok: Dictionary = gs.use_item(v18_w_b2)
+	check(bool(v18_w_b2_ok.get("ok", false)) and bool(v18_w_b2_ok.get("upgraded", false)) and int(v18_w_b2_ok.get("tier", 0)) == 2 and gs.character_slot_skill(0) == {"id": "slash", "tier": 2} and gs.inventory_item_count("skillbook_slash_t2") == 0, "v18: Lv.5 upgrades 슬래시 1단 → 2단 in the same slot (%s)" % str(v18_w_b2_ok))
+	# 슬래시 2단 발동 — 1단보다 큰 배율
+	_freeze_monsters(v18_war, [v18_w_mob0])
+	v18_w_player.position = _L(150, 420)
+	v18_w_player.set_walking(false)
+	v18_w_player.set_facing_x(1.0)
+	_v18_place([v18_w_mob0], [v18_w_player.position + Vector2(90.0, 0.0)])
+	v18_war.clear_target()
+	v18_war._update_camera()
+	v18_war.reset_skill_cooldowns()
+	v18_war.fx_layer().clear_all()
+	gs.active_character()["mana"] = int(gs.active_character().get("max_mana", 75))
+	await _wait(2)
+	await _tap_control(v18_war.skill_slot_button(0))
+	await _wait(2)
+	var v18_w_t2_dmg: int = 2000 - int(v18_w_mob0.monster_hp)
+	var v18_w_t2_mult: float = float(v18_war.SKILL_BALANCE["slash"]["damage_mult"][1])
+	var v18_w_power: float = gs.character_attack_power(gs.active_character()) * v18_war.class_damage_scale("warrior")
+	var v18_w_def: float = float(v18_war.SPECIES[v18_w_mob0.monster_type_id].get("def", 0))
+	var v18_w_t2_min: int = maxi(1, int(round(v18_w_power * v18_w_t2_mult * 0.85 - v18_w_def)))
+	check("\n".join(v18_war.chat_history()).contains("[스킬] 슬래시 2단!"), "v18: 슬래시 2단 casts with the 2단 log (dmg %d · mult %.2f)" % [v18_w_t2_dmg, v18_w_t2_mult])
+	check(v18_w_t2_dmg >= v18_w_t2_min, "v18: 슬래시 2단 damage uses the higher tier multiplier (%d ≥ %d)" % [v18_w_t2_dmg, v18_w_t2_min])
+
+	# MP 이터 (Lv5 패시브) — 스킬 비용을 HP로 지불
+	var v18_mp_book: Dictionary = _v18_learn(gs, "mp_eater", 1)
+	check(bool(v18_mp_book.get("ok", false)) and bool(v18_mp_book.get("passive", false)) and gs.passive_skill_tier("mp_eater") == 1 and _v18_slot_of(gs, "mp_eater") == -1 and (gs.character_skill_slots() as Array)[7] == null, "v18: 워리어 learns passive MP 이터 — no slot used, stored in passive_skills (%s)" % str(v18_mp_book))
+	var v18_w_ch: Dictionary = gs.active_character()
+	v18_w_ch["hp"] = int(v18_w_ch.get("max_hp", 220))
+	v18_w_ch["mana"] = int(v18_w_ch.get("max_mana", 75))
+	v18_w_ch["level"] = 10
+	_v18_place([v18_w_mob0], [v18_w_player.position + Vector2(90.0, 0.0)])
+	v18_war.reset_skill_cooldowns()
+	v18_war.clear_target()
+	var v18_hp_before_mp: int = int(v18_w_ch["hp"])
+	var v18_mp_before_mp: int = int(v18_w_ch["mana"])
+	await _wait(2)
+	await _tap_control(v18_war.skill_slot_button(0))
+	check(int(v18_w_ch["mana"]) == v18_mp_before_mp and int(v18_w_ch["hp"]) == v18_hp_before_mp - 12 and "\n".join(v18_war.chat_history()).contains("(HP -12)"), "v18: With MP 이터, 슬래시 costs HP 12 instead of MP (HP %d→%d · MP %d)" % [v18_hp_before_mp, int(v18_w_ch["hp"]), int(v18_w_ch["mana"])])
+	v18_w_ch["hp"] = 8
+	v18_war.reset_skill_cooldowns()
+	var v18_mob_hp_before: int = int(v18_w_mob0.monster_hp)
+	await _wait(2)
+	await _tap_control(v18_war.skill_slot_button(0))
+	check(int(v18_w_ch["hp"]) == 8 and int(v18_w_mob0.monster_hp) == v18_mob_hp_before and v18_war.skill_cooldown_for("slash") <= 0.0 and v18_war.action_hint_text().contains("HP가 부족"), "v18: MP 이터 — not enough HP blocks the cast and spends nothing (%s)" % v18_war.action_hint_text())
+	var v18_eater2: Dictionary = _v18_learn(gs, "mp_eater", 2)
+	check(bool(v18_eater2.get("ok", false)) and gs.passive_skill_tier("mp_eater") == 2 and is_equal_approx(float(v18_war.SKILL_BALANCE["mp_eater"]["hp_cost_pct"][1]), 90.0), "v18: MP 이터 2단 (Lv.10) reduces HP cost to 90%% of MP cost")
+	v18_w_ch["hp"] = 50
+	v18_w_ch["mana"] = int(v18_w_ch.get("max_mana", 75))
+	_v18_place([v18_w_mob0], [v18_w_player.position + Vector2(90.0, 0.0)])
+	v18_war.reset_skill_cooldowns()
+	v18_war.clear_target()
+	await _wait(2)
+	await _tap_control(v18_war.skill_slot_button(0))
+	check(int(v18_w_ch["hp"]) == 50 - 11 and "\n".join(v18_war.chat_history()).contains("(HP -11)"), "v18: MP 이터 2단 pays ceil(12×0.9)=11 HP instead of MP (HP 50→%d)" % int(v18_w_ch["hp"]))
+
+	# 돌진 (Lv10) — 앞으로 달려가 부딪힌 적에게 피해 + 기절
+	var v18_dash_learn: Dictionary = _v18_learn(gs, "dash", 1)
+	var v18_dash_slot: int = _v18_slot_of(gs, "dash")
+	check(bool(v18_dash_learn.get("ok", false)) and v18_dash_slot == 1, "v18: Warrior learns 돌진 into active slot 2 (slot %d)" % v18_dash_slot)
+	_freeze_monsters(v18_war, [v18_w_mob0])
+	_v18_place([v18_w_mob0], [v18_w_player.position + Vector2(140.0, 0.0)])
+	v18_w_player.position = _L(150, 420)
+	v18_w_player.set_facing_x(1.0)
+	v18_w_player.set_walking(false)
+	v18_war.clear_target()
+	v18_war._update_camera()
+	v18_war.reset_skill_cooldowns()
+	v18_w_ch["hp"] = int(v18_w_ch.get("max_hp", 220))
+	gs.active_character()["mana"] = int(gs.active_character().get("max_mana", 75))
+	var v18_dash_start_x: float = v18_w_player.position.x
+	var v18_dash_mp_before: int = int(gs.active_character().get("mana", 0))
+	await _wait(2)
+	await _tap_control(v18_war.skill_slot_button(v18_dash_slot))
+	check(v18_w_player.position.x > v18_dash_start_x + 30.0, "v18: 돌진 carries the warrior forward toward the enemy (x %.0f→%.0f)" % [v18_dash_start_x, v18_w_player.position.x])
+	check(int(v18_w_mob0.monster_hp) < 2000 and v18_w_mob0.monster_stun_time > 0.0 and v18_w_mob0.monster_status_summary().contains("기절"), "v18: 돌진 hits the collided enemy and stuns it (%s · hp %d)" % [v18_w_mob0.monster_status_summary(), int(v18_w_mob0.monster_hp)])
+	check(v18_war.skill_cooldown_for("dash") > 0.0 and int(gs.active_character().get("mana", 0)) == v18_dash_mp_before and int(gs.active_character().get("hp", 0)) == int(gs.active_character().get("max_hp", 220)) - 17, "v18: 돌진 starts its own cooldown and pays 17 HP (MP 이터 2단 · MP 18의 90%%) instead of MP")
+
+	# 아이언 바디 (Lv15 패시브) — 최대 체력 %
+	var v18_hp_base: int = int(v18_w_ch.get("max_hp", 0))
+	var v18_iron_learn: Dictionary = _v18_learn(gs, "iron_body", 1)
+	check(bool(v18_iron_learn.get("ok", false)) and gs.passive_skill_tier("iron_body") == 1 and _v18_slot_of(gs, "iron_body") == -1, "v18: Warrior learns passive 아이언 바디 (no slot)")
+	check(int(v18_w_ch.get("max_hp", 0)) == int(round(float(v18_hp_base) * 1.10)), "v18: 아이언 바디 1단 increases max HP by 10%% (%d→%d)" % [v18_hp_base, int(v18_w_ch.get("max_hp", 0))])
+	var v18_iron2: Dictionary = _v18_learn(gs, "iron_body", 2)
+	check(bool(v18_iron2.get("ok", false)) and gs.passive_skill_tier("iron_body") == 2 and int(v18_w_ch.get("max_hp", 0)) == int(round(float(v18_hp_base) * 1.14)), "v18: 아이언 바디 2단 (Lv.20) raises max HP bonus to 14%% (%d→%d)" % [v18_hp_base, int(v18_w_ch.get("max_hp", 0))])
+
+	# 다중 베기 (Lv20 패시브) — 평타가 여러 마리 동시 타격
+	var v18_multi_learn: Dictionary = _v18_learn(gs, "multi_slash", 1)
+	check(bool(v18_multi_learn.get("ok", false)) and gs.passive_skill_tier("multi_slash") == 1 and _v18_slot_of(gs, "multi_slash") == -1, "v18: Warrior learns passive 다중 베기 (no slot)")
+	var v18_w_mob1 = v18_w_mobs[1]
+	var v18_w_mob2 = v18_w_mobs[2]
+	_freeze_monsters(v18_war, [v18_w_mob0, v18_w_mob1, v18_w_mob2])
+	v18_w_player.position = _L(150, 420)
+	v18_w_player.set_facing_x(1.0)
+	v18_w_player.set_walking(false)
+	v18_war.clear_target()
+	v18_war._update_camera()
+	_v18_place([v18_w_mob0, v18_w_mob1, v18_w_mob2], [v18_w_player.position + Vector2(70.0, 0.0), v18_w_player.position + Vector2(90.0, 0.0), v18_w_player.position + Vector2(110.0, 0.0)])
+	v18_w_player.set_facing_x(1.0)
+	v18_war._player_attack_cd = 0.0
+	v18_war._attack_monster(v18_w_mob0)
+	var v18_multi_hit1: int = (1 if int(v18_w_mob0.monster_hp) < 2000 else 0) + (1 if int(v18_w_mob1.monster_hp) < 2000 else 0) + (1 if int(v18_w_mob2.monster_hp) < 2000 else 0)
+	check(v18_multi_hit1 == 2, "v18: 다중 베기 1단 makes one basic attack hit 2 enemies at once (hit=%d)" % v18_multi_hit1)
+	var v18_multi2: Dictionary = _v18_learn(gs, "multi_slash", 2)
+	_v18_place([v18_w_mob0, v18_w_mob1, v18_w_mob2], [v18_w_player.position + Vector2(70.0, 0.0), v18_w_player.position + Vector2(90.0, 0.0), v18_w_player.position + Vector2(110.0, 0.0)])
+	v18_w_player.set_facing_x(1.0)
+	v18_war._player_attack_cd = 0.0
+	v18_war.clear_target()
+	v18_war._attack_monster(v18_w_mob0)
+	var v18_multi_hit2: int = (1 if int(v18_w_mob0.monster_hp) < 2000 else 0) + (1 if int(v18_w_mob1.monster_hp) < 2000 else 0) + (1 if int(v18_w_mob2.monster_hp) < 2000 else 0)
+	check(bool(v18_multi2.get("ok", false)) and v18_multi_hit2 == 3, "v18: 다중 베기 2단 (Lv.25) hits 3 enemies at once (hit=%d)" % v18_multi_hit2)
+
+	# 피의 갈증 (Lv25 버프) — 지속 중 적 타격 시 체력 회복
+	var v18_bt_learn: Dictionary = _v18_learn(gs, "bloodthirst", 1)
+	var v18_bt_slot: int = _v18_slot_of(gs, "bloodthirst")
+	check(bool(v18_bt_learn.get("ok", false)) and v18_bt_slot == 2, "v18: Warrior learns active 버프 피의 갈증 (slot %d)" % v18_bt_slot)
+	_freeze_monsters(v18_war, [v18_w_mob0])
+	_v18_place([v18_w_mob0], [v18_w_player.position + Vector2(80.0, 0.0)])
+	v18_w_player.set_facing_x(1.0)
+	v18_war.clear_target()
+	v18_war._update_camera()
+	v18_war.reset_skill_cooldowns()
+	v18_w_ch["hp"] = int(v18_w_ch.get("max_hp", 220))
+	v18_w_ch["mana"] = int(v18_w_ch.get("max_mana", 75))
+	var v18_bt_mp_before: int = int(v18_w_ch["mana"])
+	await _wait(2)
+	await _tap_control(v18_war.skill_slot_button(v18_bt_slot))
+	check(v18_war.bloodthirst_time() > 0.0 and int(v18_w_ch["mana"]) == v18_bt_mp_before and int(v18_w_ch["hp"]) == int(v18_w_ch.get("max_hp", 220)) - 18 and "\n".join(v18_war.chat_history()).contains("[스킬] 피의 갈증 1단!"), "v18: 피의 갈증 buff starts (%.1fs · HP -18 with MP 이터)" % v18_war.bloodthirst_time())
+	v18_w_ch["hp"] = int(v18_w_ch.get("max_hp", 1)) - 50
+	v18_war._player_attack_cd = 0.0
+	var v18_bt_hp_before: int = int(v18_w_ch["hp"])
+	v18_war._attack_monster(v18_w_mob0)
+	check(int(v18_w_ch["hp"]) == v18_bt_hp_before + 8, "v18: 피의 갈증 heals +8 HP per hit while active (%d→%d)" % [v18_bt_hp_before, int(v18_w_ch["hp"])])
+	v18_war._process(9.0)
+	check(v18_war.bloodthirst_time() <= 0.0, "v18: 피의 갈증 buff expires after its duration")
+
+	# 회전 베기 (Lv30 광역) — 주위를 한 바퀴
+	v18_war.set_process(false)
+	var v18_ww_learn: Dictionary = _v18_learn(gs, "whirlwind", 1)
+	var v18_ww_slot: int = _v18_slot_of(gs, "whirlwind")
+	check(bool(v18_ww_learn.get("ok", false)) and v18_ww_slot == 3, "v18: Warrior learns 회전 베기 into active slot 4 (slot %d)" % v18_ww_slot)
+	v18_w_player.position = _L(150, 420)
+	v18_w_player.set_walking(false)
+	v18_w_player.set_facing_x(1.0)
+	_freeze_monsters(v18_war, [v18_w_mob0, v18_w_mob1, v18_w_mob2])
+	_v18_place([v18_w_mob0, v18_w_mob1, v18_w_mob2], [v18_w_player.position + Vector2(110.0, 0.0), v18_w_player.position + Vector2(-130.0, 0.0), v18_w_player.position + Vector2(300.0, 0.0)])
+	v18_war.clear_target()
+	v18_war._update_camera()
+	v18_war.fx_layer().clear_all()
+	v18_war.reset_skill_cooldowns()
+	v18_w_ch["hp"] = int(v18_w_ch.get("max_hp", 220))
+	v18_w_ch["mana"] = int(v18_w_ch.get("max_mana", 75))
+	var v18_ww_mp_before: int = int(v18_w_ch["mana"])
+	var v18_ww_hp_before: int = int(v18_w_ch["hp"])
+	await _wait(2)
+	await _tap_control(v18_war.skill_slot_button(v18_ww_slot))
+	check(int(v18_w_mob0.monster_hp) < 2000 and int(v18_w_mob1.monster_hp) < 2000 and int(v18_w_mob2.monster_hp) == 2000, "v18: 회전 베기 hits every enemy around the warrior (within 170px) and spares the far one (hp %d · %d · %d)" % [int(v18_w_mob0.monster_hp), int(v18_w_mob1.monster_hp), int(v18_w_mob2.monster_hp)])
+	check(v18_war.fx_layer().slash_count() >= 4 and v18_war.skill_cooldown_for("whirlwind") > 0.0 and int(v18_w_ch["mana"]) == v18_ww_mp_before and int(v18_w_ch["hp"]) == v18_ww_hp_before - 23, "v18: 회전 베기 draws a full spin (slashes %d) and pays 23 HP with MP 이터 (MP 25의 90%%)" % v18_war.fx_layer().slash_count())
+
+	# 저장 왕복 — 8칸 슬롯 · 스킬 단계 · 패시브 표가 JSON 저장에서 보존
+	var v18_w_save = JSON.parse_string(JSON.stringify(gs.export_save_data()))
+	gs.reset_session(gs.MODE_GUEST)
+	check(gs.import_save_data(v18_w_save) and gs.set_active_slot(0), "v18: Warrior save with 8 slots & passives round-trips through JSON")
+	check((gs.character_skill_slots() as Array).size() == 8 and gs.character_slot_skill(0) == {"id": "slash", "tier": 2} and gs.character_skill_tier("dash") == 1 and gs.character_skill_tier("whirlwind") == 1 and gs.passive_skill_tier("mp_eater") == 2 and gs.passive_skill_tier("iron_body") == 2 and gs.passive_skill_tier("multi_slash") == 2, "v18: Save preserves 8 slots, skill tiers and passive_skills after reload")
+	# 옛 v17 4칸 세이브 정규화 — 8칸으로 확장
+	var v18_old_char: Dictionary = {"skills": [{"id": "slash", "tier": 1}, null, null, null]}
+	gs.ensure_character_skills(v18_old_char)
+	check((v18_old_char["skills"] as Array).size() == 8 and v18_old_char["skills"][0] == {"id": "slash", "tier": 1} and v18_old_char["skills"][4] == null and typeof(v18_old_char.get("passive_skills", null)) == TYPE_DICTIONARY, "v18: Old 4-slot save is padded to 8 slots and gains passive_skills {}")
+
+	# --- 3) 레인저 7스킬 — 더블 샷(2단) · 발목 사격 · 스턴 샷 · 급소 간파 · 바람의 가호 · 독화살 · 연속 사격 ---
+	var v18_rng: Node = await _v17_start(gs, "ranger", 1)
+	v18_rng.set_process(false)
+	var v18_r_player = v18_rng.player_actor()
+	var v18_r_mobs: Array = v18_rng.monster_actors()
+	var v18_r_mob0 = v18_r_mobs[0]
+	var v18_r_mob1 = v18_r_mobs[1]
+	var v18_r_mob2 = v18_r_mobs[2]
+	check(v18_rng != null and v18_rng.zone_id() == 1, "v18: Fresh ranger hunting ground opened")
+	check(bool(_v18_learn(gs, "double_shot", 1).get("ok", false)) and gs.character_slot_skill(0).get("id", "") == "double_shot", "v18: Ranger learns 더블 샷 1단 from starter book")
+	var v18_ds2: Dictionary = _v18_learn(gs, "double_shot", 2)
+	check(bool(v18_ds2.get("ok", false)) and int(v18_ds2.get("tier", 0)) == 2 and is_equal_approx(float(v18_rng.SKILL_BALANCE["double_shot"]["damage_mult"][1]), 1.25), "v18: 더블 샷 2단 (Lv.5) upgrades and raises per-arrow damage to 125%%")
+	_freeze_monsters(v18_rng, [v18_r_mob0])
+	v18_r_player.position = _L(150, 420)
+	v18_r_player.set_walking(false)
+	v18_r_player.set_facing_x(1.0)
+	_v18_place([v18_r_mob0], [v18_r_player.position + Vector2(180.0, 0.0)])
+	v18_rng.clear_target()
+	v18_rng._update_camera()
+	v18_rng.reset_skill_cooldowns()
+	v18_rng.fx_layer().clear_all()
+	gs.active_character()["mana"] = int(gs.active_character().get("max_mana", 75))
+	await _wait(2)
+	await _tap_control(v18_rng.skill_slot_button(0))
+	check(v18_rng.fx_layer().projectile_count() == 2 and "\n".join(v18_rng.chat_history()).contains("[스킬] 더블 샷 2단!"), "v18: 더블 샷 2단 fires 2 arrows and logs 2단")
+	_step(v18_rng, 0.016, 30)
+	check(int(v18_r_mob0.monster_hp) < 2000, "v18: 더블 샷 2단 arrows deal damage (%d)" % (2000 - int(v18_r_mob0.monster_hp)))
+
+	# 발목 사격 (Lv5) — 둔화
+	var v18_ankle: Dictionary = _v18_learn(gs, "ankle_shot", 1)
+	var v18_ankle_slot: int = _v18_slot_of(gs, "ankle_shot")
+	check(bool(v18_ankle.get("ok", false)) and v18_ankle_slot == 1, "v18: Ranger learns 발목 사격 (slot %d)" % v18_ankle_slot)
+	v18_r_player.position = _L(150, 420)
+	v18_r_player.set_facing_x(1.0)
+	_freeze_monsters(v18_rng, [v18_r_mob0])
+	_v18_place([v18_r_mob0], [v18_r_player.position + Vector2(180.0, 0.0)])
+	v18_rng.clear_target()
+	v18_rng._update_camera()
+	v18_rng.reset_skill_cooldowns()
+	v18_rng.fx_layer().clear_all()
+	gs.active_character()["mana"] = int(gs.active_character().get("max_mana", 75))
+	await _wait(2)
+	await _tap_control(v18_rng.skill_slot_button(v18_ankle_slot))
+	_step(v18_rng, 0.016, 30)
+	check(int(v18_r_mob0.monster_hp) < 2000 and v18_r_mob0.monster_slow_pct == 30.0 and v18_r_mob0.monster_slow_time > 0.0 and is_equal_approx(v18_rng._monster_speed_mult(v18_r_mob0), 0.7), "v18: 발목 사격 damages and slows the enemy by 30%% (%s · speed x%.2f)" % [v18_r_mob0.monster_status_summary(), v18_rng._monster_speed_mult(v18_r_mob0)])
+
+	# 스턴 샷 (Lv10) — 완전 기절(이동 · 공격 불가)
+	var v18_stun: Dictionary = _v18_learn(gs, "stun_shot", 1)
+	var v18_stun_slot: int = _v18_slot_of(gs, "stun_shot")
+	check(bool(v18_stun.get("ok", false)) and v18_stun_slot == 2, "v18: Ranger learns 스턴 샷 (slot %d)" % v18_stun_slot)
+	v18_r_player.position = _L(150, 420)
+	v18_r_player.set_facing_x(1.0)
+	_freeze_monsters(v18_rng, [v18_r_mob0])
+	_v18_place([v18_r_mob0], [v18_r_player.position + Vector2(180.0, 0.0)])
+	v18_rng.clear_target()
+	v18_rng._update_camera()
+	v18_rng.reset_skill_cooldowns()
+	v18_rng.fx_layer().clear_all()
+	gs.active_character()["mana"] = int(gs.active_character().get("max_mana", 75))
+	await _wait(2)
+	await _tap_control(v18_rng.skill_slot_button(v18_stun_slot))
+	_step(v18_rng, 0.016, 30)
+	check(int(v18_r_mob0.monster_hp) < 2000 and v18_r_mob0.monster_stun_time > 0.0 and v18_r_mob0.monster_status_summary().contains("기절"), "v18: 스턴 샷 applies full stun (%s)" % v18_r_mob0.monster_status_summary())
+	# 완전 스턴 상태 — 사거리 안으로 붙여도 움직이지도, 공격하지도 못한다
+	var v18_r_ch: Dictionary = gs.active_character()
+	v18_r_ch["hp"] = int(v18_r_ch.get("max_hp", 1))
+	v18_r_ch["level"] = 10
+	v18_r_mob0.position = (v18_r_player.position + Vector2(60.0, 0.0)).round()
+	v18_r_mob0.monster_knock = Vector2.ZERO
+	v18_r_mob0.monster_aggro = 4.0
+	v18_r_mob0.monster_attack_cd = 0.0
+	var v18_stun_pos: Vector2 = v18_r_mob0.position
+	var v18_stun_hp: int = int(v18_r_ch["hp"])
+	_step(v18_rng, 0.016, 12)
+	check(v18_r_mob0.monster_stun_time > 0.0 and v18_r_mob0.position == v18_stun_pos and int(v18_r_ch["hp"]) == v18_stun_hp, "v18: Stunned enemy cannot move or attack (%s · HP %d)" % [v18_r_mob0.monster_status_summary(), int(v18_r_ch["hp"])])
+
+	# 급소 간파 (Lv15 패시브) — 크리티컬 증가
+	var v18_r_ch2: Dictionary = gs.active_character()
+	var v18_crit_before: float = v18_rng._player_crit_chance(v18_r_ch2)
+	var v18_weak: Dictionary = _v18_learn(gs, "weak_point", 1)
+	var v18_crit_after: float = v18_rng._player_crit_chance(v18_r_ch2)
+	check(bool(v18_weak.get("ok", false)) and gs.passive_skill_tier("weak_point") == 1 and _v18_slot_of(gs, "weak_point") == -1, "v18: Ranger learns passive 급소 간파 (no slot)")
+	check(is_equal_approx(v18_crit_after, clampf(v18_crit_before + 0.08, 0.0, 0.75)), "v18: 급소 간파 1단 adds +8%%p crit chance (%.3f→%.3f)" % [v18_crit_before, v18_crit_after])
+
+	# 바람의 가호 (Lv20 버프) — 방어력 증가
+	var v18_wind_learn: Dictionary = _v18_learn(gs, "wind_blessing", 1)
+	var v18_wind_slot: int = _v18_slot_of(gs, "wind_blessing")
+	check(bool(v18_wind_learn.get("ok", false)) and v18_wind_slot == 3, "v18: Ranger learns 바람의 가호 (slot %d)" % v18_wind_slot)
+	var v18_def_base: float = v18_rng.player_defense_value(gs.active_character())
+	gs.active_character()["mana"] = int(gs.active_character().get("max_mana", 75))
+	v18_rng.reset_skill_cooldowns()
+	await _wait(2)
+	await _tap_control(v18_rng.skill_slot_button(v18_wind_slot))
+	check(v18_rng.wind_blessing_time() > 0.0 and is_equal_approx(v18_rng.player_defense_value(gs.active_character()), snappedf(v18_def_base * 1.30, 0.1)), "v18: 바람의 가호 raises defense by 30%% for its duration (%.1f→%.1f)" % [v18_def_base, v18_rng.player_defense_value(gs.active_character())])
+
+	# 독화살 (Lv25) — 중독 지속 피해
+	var v18_poison_learn: Dictionary = _v18_learn(gs, "poison_arrow", 1)
+	var v18_poison_slot: int = _v18_slot_of(gs, "poison_arrow")
+	check(bool(v18_poison_learn.get("ok", false)) and v18_poison_slot == 4, "v18: Ranger learns 독화살 into active slot 5 (slot %d)" % v18_poison_slot)
+	v18_r_player.position = _L(150, 420)
+	v18_r_player.set_walking(false)
+	v18_r_player.set_facing_x(1.0)
+	_freeze_monsters(v18_rng, [v18_r_mob0])
+	_v18_place([v18_r_mob0], [v18_r_player.position + Vector2(180.0, 0.0)])
+	v18_rng.clear_target()
+	v18_rng._update_camera()
+	v18_rng.reset_skill_cooldowns()
+	v18_rng.fx_layer().clear_all()
+	gs.active_character()["mana"] = int(gs.active_character().get("max_mana", 75))
+	v18_rng.set_skill_page(1)
+	await _wait(2)
+	await _tap_control(v18_rng.skill_slot_button(v18_poison_slot))
+	v18_rng.set_skill_page(0)
+	_step(v18_rng, 0.016, 30)
+	check(v18_r_mob0.monster_poison_dps == 6.0 and v18_r_mob0.monster_poison_time > 0.0 and v18_r_mob0.monster_status_summary().contains("중독"), "v18: 독화살 poisons the target for damage over time (%s)" % v18_r_mob0.monster_status_summary())
+	var v18_poison_hp1: int = int(v18_r_mob0.monster_hp)
+	_step(v18_rng, 0.016, 70)
+	var v18_poison_hp2: int = int(v18_r_mob0.monster_hp)
+	check(v18_poison_hp2 <= v18_poison_hp1 - 6 and "\n".join(v18_rng.chat_history()).contains("[중독]"), "v18: Poison ticks damage over time (%d→%d after 1.1s)" % [v18_poison_hp1, v18_poison_hp2])
+	v18_rng._process(6.0)
+	check(v18_r_mob0.monster_poison_time <= 0.0 and v18_r_mob0.monster_poison_dps == 0.0, "v18: Poison expires after its duration")
+	v18_rng.set_process(false)
+
+	# 연속 사격 (Lv30 패시브) — 평타 시 확률로 화살 한 발 더
+	var v18_follow_learn: Dictionary = _v18_learn(gs, "follow_up", 1)
+	check(bool(v18_follow_learn.get("ok", false)) and gs.passive_skill_tier("follow_up") == 1 and _v18_slot_of(gs, "follow_up") == -1, "v18: Ranger learns passive 연속 사격 (no slot)")
+	v18_r_player.position = _L(150, 420)
+	v18_r_player.set_facing_x(1.0)
+	_freeze_monsters(v18_rng, [v18_r_mob0])
+	_v18_place([v18_r_mob0], [v18_r_player.position + Vector2(180.0, 0.0)])
+	v18_rng.clear_target()
+	v18_rng._update_camera()
+	gs.active_character()["level"] = 30
+	v18_rng.reset_skill_cooldowns()
+	v18_rng.fx_layer().clear_all()
+	v18_rng.set_skill_rng_seed(_v18_seed_for(0.25, true))
+	v18_rng._player_attack_cd = 0.0
+	v18_rng._attack_monster(v18_r_mob0)
+	var v18_follow_proc: bool = false
+	for pj in v18_rng.fx_layer()._projectiles:
+		if str((pj as Dictionary).get("payload", {}).get("skill_id", "")) == "follow_up":
+			v18_follow_proc = true
+	check(v18_rng.fx_layer().projectile_count() == 2 and v18_follow_proc and "\n".join(v18_rng.chat_history()).contains("연속 사격"), "v18: 연속 사격 fires an extra arrow on a successful roll (projectiles %d)" % v18_rng.fx_layer().projectile_count())
+	v18_rng.fx_layer().clear_all()
+	v18_rng.set_skill_rng_seed(_v18_seed_for(0.25, false))
+	v18_rng._player_attack_cd = 0.0
+	v18_rng._attack_monster(v18_r_mob0)
+	check(v18_rng.fx_layer().projectile_count() == 1, "v18: 연속 사격 fires only the basic arrow on a failed roll (projectiles %d)" % v18_rng.fx_layer().projectile_count())
+	v18_rng.fx_layer().clear_all()
+
+	# --- 슬롯 2페이지 · 드래그 · 소모품 슬롯 ---
+	check(v18_rng.skill_page() == 0 and v18_rng.skill_slot_button(0).visible and v18_rng.skill_slot_button(3).visible and not v18_rng.skill_slot_button(4).visible and not v18_rng.skill_slot_button(7).visible, "v18: Slot page 1 shows slots 1–4 and hides slots 5–8")
+	check(v18_rng.skill_slot_button(4).text.contains("독화살") and v18_rng.skill_slot_button(7).text.contains("🔒"), "v18: Page 2 slot 5 holds 독화살; slot 8 stays locked")
+	# 페이지 드래그(왼쪽) — 드래그로 페이지가 넘어가고 버튼 오클릭(발동)이 없어야 한다
+	gs.active_character()["mana"] = int(gs.active_character().get("max_mana", 75))
+	v18_rng.reset_skill_cooldowns()
+	_v18_place([v18_r_mob0], [v18_r_player.position + Vector2(180.0, 0.0)])
+	v18_rng.clear_target()
+	v18_rng._update_camera()
+	await _wait(2)
+	var v18_drag_start: Vector2 = v18_rng.skill_slot_button(0).get_global_rect().get_center()
+	_touch_down(0, v18_drag_start)
+	await _wait(2)
+	_touch_drag(0, v18_drag_start + Vector2(-30.0, 0.0), Vector2(-30.0, 0.0))
+	await _wait(1)
+	_touch_drag(0, v18_drag_start + Vector2(-70.0, 0.0), Vector2(-40.0, 0.0))
+	await _wait(1)
+	_touch_up(0, v18_drag_start + Vector2(-70.0, 0.0))
+	await _wait(3)
+	check(v18_rng.skill_page() == 1 and v18_rng.skill_slot_button(4).visible and not v18_rng.skill_slot_button(0).visible, "v18 touch: Dragging the skill bar left turns to page 2 (slots 5–8)")
+	check(v18_rng.skill_cooldown_for("double_shot") <= 0.0 and int(gs.active_character().get("mana", 0)) == int(gs.active_character().get("max_mana", 75)), "v18 touch: Page drag does not misfire the slot button under the finger")
+	# 페이지 2에서 드래그(오른쪽)로 되돌아오기 — 마찬가지로 발동 없음
+	var v18_drag2_start: Vector2 = v18_rng.skill_slot_button(4).get_global_rect().get_center()
+	_touch_down(0, v18_drag2_start)
+	await _wait(2)
+	_touch_drag(0, v18_drag2_start + Vector2(30.0, 0.0), Vector2(30.0, 0.0))
+	await _wait(1)
+	_touch_drag(0, v18_drag2_start + Vector2(70.0, 0.0), Vector2(40.0, 0.0))
+	await _wait(1)
+	_touch_up(0, v18_drag2_start + Vector2(70.0, 0.0))
+	await _wait(3)
+	check(v18_rng.skill_page() == 0 and v18_rng.skill_cooldown_for("poison_arrow") <= 0.0, "v18 touch: Dragging right returns to page 1 without casting 독화살")
+	# 페이지 2의 잠긴 슬롯 터치
+	v18_rng.set_skill_page(1)
+	await _wait(2)
+	await _tap_control(v18_rng.skill_slot_button(7))
+	check(v18_rng.action_hint_text().contains("잠긴"), "v18: Tapping locked slot 8 shows a locked-slot hint (%s)" % v18_rng.action_hint_text())
+	v18_rng.set_skill_page(0)
+	await _wait(2)
+
+	# 가방 UI에서 물약 [슬롯 장착] → 슬롯 1번(더블 샷)에 장착 → 터치 시 물약 우선 사용
+	var v18_menu_btn: Button = _find(v18_rng, "MenuButton") as Button
+	await _tap_control(v18_menu_btn)
+	await _wait(2)
+	await _tap_control(_find(v18_rng, "MenuTab_bag") as Control)
+	await _wait(2)
+	var v18_potion_uid: int = _v17_item_uid(gs, "potion_hp")
+	var v18_potion_btn: Button = _find(v18_rng, "BagItemButton_%d" % v18_potion_uid) as Button
+	check(v18_potion_btn != null, "v18: Bag lists 체력 물약 for slot assignment")
+	await _tap_control(v18_potion_btn)
+	await _wait(2)
+	var v18_slot_btn: Button = _find(v18_rng, "BagInfoSlotButton") as Button
+	check(v18_slot_btn != null and v18_slot_btn.visible and v18_slot_btn.text.contains("슬롯 장착"), "v18: Consumable info panel shows [슬롯 장착]")
+	await _tap_control(v18_slot_btn)
+	await _wait(2)
+	var v18_picker: GridContainer = _find(v18_rng, "BagSlotPicker") as GridContainer
+	check(v18_picker != null and v18_picker.visible and v18_picker.get_child_count() == 8, "v18: [슬롯 장착] opens an 8-slot picker")
+	var v18_pick0: Button = _find(v18_rng, "BagSlotPick_0") as Button
+	check(v18_pick0 != null and v18_pick0.text.contains("더블 샷"), "v18: Slot picker shows 슬롯 1 holds 더블 샷 (%s)" % (v18_pick0.text if v18_pick0 != null else "<null>"))
+	await _tap_control(v18_pick0)
+	await _wait(2)
+	check(gs.character_slot_item(0) == "potion_hp" and str(gs.character_slot_skill(0).get("id", "")) == "double_shot" and "\n".join(v18_rng.chat_history()).contains("1번 스킬 슬롯에 장착"), "v18: Potion is attached to slot 1 (skill stays underneath · consumable has priority)")
+	await _tap_control(_find(v18_rng, "MenuCloseButton") as Control)
+	await _wait(2)
+	check(v18_rng.skill_slot_button(0).text.contains("체력") and v18_rng.skill_slot_button(0).get_meta("item_id", "") == "potion_hp", "v18: Slot 1 shows the attached potion on the skill bar (%s)" % v18_rng.skill_slot_button(0).text)
+	# HP를 깎고 포션 수량을 1개로 만든 뒤 슬롯 1번 터치 → 물약 사용(스킬 발동 아님)
+	v18_r_player.position = _L(150, 420)
+	v18_r_player.set_facing_x(1.0)
+	_freeze_monsters(v18_rng, [v18_r_mob0])
+	_v18_place([v18_r_mob0], [v18_r_player.position + Vector2(180.0, 0.0)])
+	v18_rng.clear_target()
+	v18_rng._update_camera()
+	v18_rng.reset_skill_cooldowns()
+	for item_p in gs.active_inventory():
+		if str(item_p.get("id", "")) == "potion_hp":
+			item_p["count"] = 1
+	var v18_r_ch3: Dictionary = gs.active_character()
+	v18_r_ch3["hp"] = int(v18_r_ch3.get("max_hp", 1)) - 60
+	v18_r_ch3["mana"] = int(v18_r_ch3.get("max_mana", 75))
+	var v18_use_hp_before: int = int(v18_r_ch3["hp"])
+	await _wait(2)
+	await _tap_control(v18_rng.skill_slot_button(0))
+	check(int(v18_r_ch3["hp"]) == v18_use_hp_before + 50 and gs.inventory_item_count("potion_hp") == 0 and "\n".join(v18_rng.chat_history()).contains("체력 물약 사용"), "v18: Tapping slot 1 uses the attached 체력 물약 first (HP %d→%d)" % [v18_use_hp_before, int(v18_r_ch3["hp"])])
+	check(v18_rng.skill_cooldown_for("double_shot") <= 0.0 and int(v18_r_ch3["mana"]) == int(v18_r_ch3.get("max_mana", 75)) and gs.character_slot_item(0) == "" and str(gs.character_slot_skill(0).get("id", "")) == "double_shot", "v18: Consumable takes priority over the skill; when the last potion is used the slot clears and the skill stays")
+	await _wait(2)
+	await _tap_control(v18_rng.skill_slot_button(0))
+	check(v18_rng.skill_cooldown_for("double_shot") > 0.0 and int(v18_r_ch3["mana"]) == int(v18_r_ch3.get("max_mana", 75)) - 10, "v18: With no potion left, tapping slot 1 casts 더블 샷 (MP -10)")
+	# 빈 슬롯(7번 = index 6)에 마력 물약을 직접 장착 → 페이지 2에서 터치 사용
+	var v18_assign6: Dictionary = gs.assign_consumable_to_slot(6, "potion_mp")
+	check(bool(v18_assign6.get("ok", false)) and gs.character_slot_item(6) == "potion_mp" and typeof(gs.character_skill_slots()[6]) == TYPE_DICTIONARY and not (gs.character_skill_slots()[6] as Dictionary).has("id"), "v18: Consumable can be attached to an empty slot (slot 7)")
+	v18_rng.set_skill_page(1)
+	v18_rng._refresh_skill_bar()
+	v18_r_ch3["mana"] = 5
+	var v18_mp_potion_before: int = gs.inventory_item_count("potion_mp")
+	await _wait(2)
+	await _tap_control(v18_rng.skill_slot_button(6))
+	check(int(v18_r_ch3["mana"]) == 35 and gs.inventory_item_count("potion_mp") == v18_mp_potion_before - 1 and gs.character_slot_item(6) == "potion_mp", "v18: Tapping a consumable-only slot on page 2 uses 마력 물약 (MP 5→%d)" % int(v18_r_ch3["mana"]))
+	v18_rng.set_skill_page(0)
+
+	# 자동사냥 — 쿨타임 중인 스킬은 건너뛰고 다른 배운 액티브를 쿨타임마다 자동 발동
+	v18_rng.set_skill_page(0)
+	v18_r_player.position = _L(150, 420)
+	v18_r_player.set_walking(false)
+	v18_r_player.set_facing_x(1.0)
+	_freeze_monsters(v18_rng, [v18_r_mob0])
+	_v18_place([v18_r_mob0], [v18_r_player.position + Vector2(160.0, 0.0)])
+	v18_rng.clear_target()
+	v18_rng._update_camera()
+	v18_rng.reset_skill_cooldowns()
+	v18_rng._skill_cooldowns["double_shot"] = 5.0
+	v18_rng._auto_hunt_retarget_cd = 0.0
+	v18_rng._auto_hunt_exclude = null
+	v18_r_ch3["mana"] = int(v18_r_ch3.get("max_mana", 75))
+	v18_r_ch3["hp"] = int(v18_r_ch3.get("max_hp", 1))
+	v18_rng._set_auto_hunt(true)
+	await _wait(2)
+	_step(v18_rng, 0.016, 2)
+	check(v18_rng.is_auto_hunting() and v18_rng.skill_cooldown_for("double_shot") > 0.0 and v18_rng.skill_cooldown_for("ankle_shot") > 0.0, "v18: Auto-hunt skips a cooling skill and casts the next ready active (double_shot on cd · ankle_shot cast)")
+	v18_rng._set_auto_hunt(false)
+	await _wait(1)
+
+	# 저장 왕복 — 슬롯 소모품 · 패시브 · 5개 액티브 슬롯 보존
+	var v18_r_save = JSON.parse_string(JSON.stringify(gs.export_save_data()))
+	gs.reset_session(gs.MODE_GUEST)
+	check(gs.import_save_data(v18_r_save) and gs.set_active_slot(0), "v18: Ranger save with skill-slot potion & passives round-trips through JSON")
+	check(gs.character_slot_item(6) == "potion_mp" and gs.character_slot_skill(4).get("id", "") == "poison_arrow" and gs.character_skill_tier("double_shot") == 2 and gs.passive_skill_tier("weak_point") == 1 and gs.passive_skill_tier("follow_up") == 1 and (gs.character_skill_slots() as Array).size() == 8, "v18: Save preserves slot consumable, 5 active slots, skill tiers and passives")
+
+	# --- 4) 메이지 7스킬 — 파이어볼(2단) · 화염 속박 · 텔레포트 · 마력의 샘 · 화염의 고리 · 배리어 · 메테오 ---
+	var v18_mag: Node = await _v17_start(gs, "mage", 1)
+	v18_mag.set_process(false)
+	var v18_m_player = v18_mag.player_actor()
+	var v18_m_mobs: Array = v18_mag.monster_actors()
+	var v18_m_mob0 = v18_m_mobs[0]
+	var v18_m_mob1 = v18_m_mobs[1]
+	check(v18_mag != null and v18_mag.zone_id() == 1, "v18: Fresh mage hunting ground opened")
+	check(bool(_v18_learn(gs, "fireball", 1).get("ok", false)) and gs.character_slot_skill(0).get("id", "") == "fireball", "v18: Mage learns 파이어볼 1단 from starter book")
+	var v18_fb2: Dictionary = _v18_learn(gs, "fireball", 2)
+	check(bool(v18_fb2.get("ok", false)) and int(v18_fb2.get("tier", 0)) == 2, "v18: 파이어볼 2단 (Lv.5) upgrades in place")
+	_freeze_monsters(v18_mag, [v18_m_mob0])
+	v18_m_player.position = _L(150, 420)
+	v18_m_player.set_walking(false)
+	v18_m_player.set_facing_x(1.0)
+	_v18_place([v18_m_mob0], [v18_m_player.position + Vector2(250.0, 0.0)])
+	v18_mag.clear_target()
+	v18_mag._update_camera()
+	v18_mag.reset_skill_cooldowns()
+	v18_mag.fx_layer().clear_all()
+	gs.active_character()["mana"] = int(gs.active_character().get("max_mana", 75))
+	await _wait(2)
+	await _tap_control(v18_mag.skill_slot_button(0))
+	check(v18_mag.fx_layer().projectile_kinds().has("fireball") and "\n".join(v18_mag.chat_history()).contains("[스킬] 파이어볼 2단!"), "v18: 파이어볼 2단 launches a fireball with the 2단 log")
+	_step(v18_mag, 0.016, 30)
+	check(int(v18_m_mob0.monster_hp) < 2000, "v18: 파이어볼 2단 deals magic damage (%d)" % (2000 - int(v18_m_mob0.monster_hp)))
+
+	# 화염 속박 (Lv5) — 속박(이동 불가)
+	var v18_bind: Dictionary = _v18_learn(gs, "flame_bind", 1)
+	var v18_bind_slot: int = _v18_slot_of(gs, "flame_bind")
+	check(bool(v18_bind.get("ok", false)) and v18_bind_slot == 1, "v18: Mage learns 화염 속박 (slot %d)" % v18_bind_slot)
+	v18_m_player.position = _L(150, 420)
+	v18_m_player.set_facing_x(1.0)
+	_freeze_monsters(v18_mag, [v18_m_mob0])
+	_v18_place([v18_m_mob0], [v18_m_player.position + Vector2(180.0, 0.0)])
+	v18_mag.clear_target()
+	v18_mag._update_camera()
+	v18_mag.reset_skill_cooldowns()
+	v18_mag.fx_layer().clear_all()
+	gs.active_character()["mana"] = int(gs.active_character().get("max_mana", 75))
+	await _wait(2)
+	await _tap_control(v18_mag.skill_slot_button(v18_bind_slot))
+	_step(v18_mag, 0.016, 30)
+	check(int(v18_m_mob0.monster_hp) < 2000 and v18_m_mob0.monster_root_time > 0.0 and v18_m_mob0.monster_status_summary().contains("속박"), "v18: 화염 속박 roots the target (%s)" % v18_m_mob0.monster_status_summary())
+	v18_m_mob0.monster_aggro = 4.0
+	var v18_root_pos: Vector2 = v18_m_mob0.position
+	_step(v18_mag, 0.016, 20)
+	check(v18_m_mob0.monster_root_time > 0.0 and v18_m_mob0.position == v18_root_pos, "v18: Rooted enemy stays put while aggroed (moved %.1fpx)" % v18_m_mob0.position.distance_to(v18_root_pos))
+
+	# 텔레포트 (Lv10) — 짧은 거리 순간이동
+	var v18_tp: Dictionary = _v18_learn(gs, "teleport", 1)
+	var v18_tp_slot: int = _v18_slot_of(gs, "teleport")
+	check(bool(v18_tp.get("ok", false)) and v18_tp_slot == 2, "v18: Mage learns 텔레포트 (slot %d)" % v18_tp_slot)
+	v18_m_player.position = _L(150, 420)
+	v18_m_player.set_facing_x(1.0)
+	v18_m_player.set_walking(false)
+	v18_mag._update_camera()
+	v18_mag.reset_skill_cooldowns()
+	gs.active_character()["mana"] = int(gs.active_character().get("max_mana", 75))
+	var v18_tp_start: Vector2 = v18_m_player.position
+	await _wait(2)
+	await _tap_control(v18_mag.skill_slot_button(v18_tp_slot))
+	var v18_tp_dist: float = v18_m_player.position.distance_to(v18_tp_start)
+	check(v18_tp_dist >= 150.0 and v18_mag.is_walkable(v18_m_player.position) and "\n".join(v18_mag.chat_history()).contains("순간이동"), "v18: 텔레포트 blinks the mage forward to a walkable spot (%.0fpx)" % v18_tp_dist)
+	check(v18_mag.skill_cooldown_for("teleport") > 0.0, "v18: 텔레포트 starts its own cooldown")
+	v18_m_player.position = _L(150, 420)
+	v18_mag._update_camera()
+
+	# 마력의 샘 (Lv15 패시브) — 최대 마나 %
+	var v18_m_ch: Dictionary = gs.active_character()
+	var v18_mp_base: int = int(v18_m_ch.get("max_mana", 0))
+	var v18_spring: Dictionary = _v18_learn(gs, "mana_spring", 1)
+	check(bool(v18_spring.get("ok", false)) and gs.passive_skill_tier("mana_spring") == 1 and _v18_slot_of(gs, "mana_spring") == -1, "v18: Mage learns passive 마력의 샘 (no slot)")
+	check(int(v18_m_ch.get("max_mana", 0)) == int(round(float(v18_mp_base) * 1.10)), "v18: 마력의 샘 1단 increases max MP by 10%% (%d→%d)" % [v18_mp_base, int(v18_m_ch.get("max_mana", 0))])
+	var v18_spring2: Dictionary = _v18_learn(gs, "mana_spring", 2)
+	check(bool(v18_spring2.get("ok", false)) and gs.passive_skill_tier("mana_spring") == 2 and int(v18_m_ch.get("max_mana", 0)) == int(round(float(v18_mp_base) * 1.14)), "v18: 마력의 샘 2단 (Lv.20) raises the max MP bonus to 14%% (%d→%d)" % [v18_mp_base, int(v18_m_ch.get("max_mana", 0))])
+
+	# 화염의 고리 (Lv20 패시브) — 몸 주변을 맴도는 화염구가 주기적으로 피해
+	var v18_ring: Dictionary = _v18_learn(gs, "fire_ring", 1)
+	check(bool(v18_ring.get("ok", false)) and gs.passive_skill_tier("fire_ring") == 1 and _v18_slot_of(gs, "fire_ring") == -1, "v18: Mage learns passive 화염의 고리 (no slot)")
+	v18_m_player.position = _L(150, 420)
+	_freeze_monsters(v18_mag, [v18_m_mob0])
+	_v18_place([v18_m_mob0], [v18_m_player.position + Vector2(80.0, 0.0)])
+	v18_mag.clear_target()
+	v18_mag._update_camera()
+	v18_mag.set_process(false)
+	v18_mag._fire_ring_tick = 0.0
+	v18_mag._process(0.016)
+	var v18_ring_hp1: int = int(v18_m_mob0.monster_hp)
+	check(v18_ring_hp1 < 2000, "v18: 화염의 고리 damages an enemy within its radius (hp %d)" % v18_ring_hp1)
+	# 틱 간격(0.7초) — 간격 전에는 타지 않고, 간격이 차면 다시 탄다
+	v18_m_player.position = _L(150, 420)
+	v18_m_mob0.position = (v18_m_player.position + Vector2(70.0, 0.0)).round()
+	v18_m_mob0.monster_knock = Vector2.ZERO
+	v18_m_mob0.monster_aggro = 0.0
+	v18_m_mob0.monster_move_timer = 999.0
+	v18_mag._fire_ring_tick = 0.7
+	v18_mag._update_skill_passives(0.3)
+	var v18_ring_hp_mid: int = int(v18_m_mob0.monster_hp)
+	v18_mag._update_skill_passives(0.45)
+	var v18_ring_hp2: int = int(v18_m_mob0.monster_hp)
+	check(v18_ring_hp_mid == v18_ring_hp1 and v18_ring_hp2 < v18_ring_hp1, "v18: 화염의 고리 burns on its 0.7s tick interval (before %d · after %d)" % [v18_ring_hp_mid, v18_ring_hp2])
+
+	# 배리어 (Lv25 액티브) — 피해 흡수 보호막
+	var v18_bar: Dictionary = _v18_learn(gs, "barrier", 1)
+	var v18_bar_slot: int = _v18_slot_of(gs, "barrier")
+	check(bool(v18_bar.get("ok", false)) and v18_bar_slot == 3, "v18: Mage learns 배리어 (slot %d)" % v18_bar_slot)
+	v18_mag.reset_skill_cooldowns()
+	v18_m_ch["mana"] = int(v18_m_ch.get("max_mana", 75))
+	v18_m_ch["hp"] = 100
+	var v18_bar_mp_before: int = int(v18_m_ch["mana"])
+	await _wait(2)
+	await _tap_control(v18_mag.skill_slot_button(v18_bar_slot))
+	check(v18_mag.barrier_hp() == 40 and v18_mag.barrier_time() > 0.0 and int(v18_m_ch["mana"]) == v18_bar_mp_before - 16, "v18: 배리어 1단 grants a 40-damage shield (%.1fs · MP -16)" % v18_mag.barrier_time())
+	v18_mag._apply_damage_to_player(25)
+	check(int(v18_m_ch["hp"]) == 100 and v18_mag.barrier_hp() == 15, "v18: Shield absorbs 25 damage (HP 100 · shield 15)")
+	v18_mag._apply_damage_to_player(25)
+	check(int(v18_m_ch["hp"]) == 90 and v18_mag.barrier_hp() == 0 and v18_mag.barrier_time() <= 0.0, "v18: Shield absorbs the rest and only the excess hits HP (HP 100→%d)" % int(v18_m_ch["hp"]))
+	v18_mag.set_process(false)
+
+	# 메테오 (Lv30) — 지연 후 넓은 범위 폭발
+	var v18_meteor: Dictionary = _v18_learn(gs, "meteor", 1)
+	var v18_meteor_slot: int = _v18_slot_of(gs, "meteor")
+	check(bool(v18_meteor.get("ok", false)) and v18_meteor_slot == 4, "v18: Mage learns 메테오 into active slot 5 (slot %d)" % v18_meteor_slot)
+	v18_m_player.position = _L(150, 420)
+	v18_m_player.set_walking(false)
+	v18_m_player.set_facing_x(1.0)
+	var v18_m_mob2 = v18_m_mobs[2]
+	_freeze_monsters(v18_mag, [v18_m_mob0, v18_m_mob1, v18_m_mob2])
+	_v18_place([v18_m_mob0, v18_m_mob1, v18_m_mob2], [v18_m_player.position + Vector2(180.0, 0.0), v18_m_player.position + Vector2(300.0, 0.0), v18_m_player.position + Vector2(650.0, 0.0)])
+	v18_mag.clear_target()
+	v18_mag._update_camera()
+	v18_mag.reset_skill_cooldowns()
+	v18_mag.fx_layer().clear_all()
+	v18_m_ch["mana"] = int(v18_m_ch.get("max_mana", 75))
+	v18_m_ch["hp"] = int(v18_m_ch.get("max_hp", 1))
+	v18_mag.set_skill_page(1)
+	await _wait(2)
+	await _tap_control(v18_mag.skill_slot_button(v18_meteor_slot))
+	v18_mag.set_skill_page(0)
+	check(v18_mag.pending_meteor_count() == 1 and "\n".join(v18_mag.chat_history()).contains("메테오 낙하 예고"), "v18: 메테오 schedules a delayed impact at the target")
+	check(int(v18_m_mob0.monster_hp) == 2000, "v18: 메테오 does not damage immediately (falls after the delay)")
+	_step(v18_mag, 0.016, 34)
+	check(v18_mag.pending_meteor_count() == 0 and int(v18_m_mob0.monster_hp) < 2000 and int(v18_m_mob1.monster_hp) < 2000 and int(v18_m_mob2.monster_hp) == 2000, "v18: 메테오 explodes in a wide area (target %d · neighbor %d · far %d)" % [int(v18_m_mob0.monster_hp), int(v18_m_mob1.monster_hp), int(v18_m_mob2.monster_hp)])
+	check("\n".join(v18_mag.chat_history()).contains("메테오 폭발"), "v18: 메테오 explosion is logged")
+
+	# --- 5) 스킬 정보 UI — 스킬 탭 설명란(임시 수치 표시) · 가방 스킬북 설명란 ---
+	var v18_ui: Node = await _v17_start(gs, "warrior", 1)
+	v18_ui.set_process(false)
+	check(bool(_v18_learn(gs, "slash", 1).get("ok", false)), "v18 UI: Warrior learns 슬래시 1단 for the skill info checks")
+	check(gs.grant_item("skillbook_slash_t2", 1), "v18 UI: Grant 슬래시 2단 book for bag info")
+	v18_ui._refresh_hud()
+	await _wait(2)
+	await _tap_control(_find(v18_ui, "MenuButton") as Control)
+	await _wait(2)
+	check(_find(v18_ui, "MenuTab_skills") != null, "v18 UI: ☰ menu has the ⚔️ 스킬 tab")
+	await _tap_control(_find(v18_ui, "MenuTab_skills") as Control)
+	await _wait(2)
+	check(v18_ui.skills_tab() != null and v18_ui.skills_tab().visible, "v18 UI: 스킬 tab page opens")
+	var v18_ui_cards_ok: bool = true
+	for sid_ui in ["slash", "mp_eater", "dash", "iron_body", "multi_slash", "bloodthirst", "whirlwind"]:
+		if v18_ui.skill_info_text(sid_ui) == "":
+			v18_ui_cards_ok = false
+	check(v18_ui_cards_ok, "v18 UI: 스킬 tab lists all 7 warrior skills with description cards")
+	check(v18_ui.skill_info_text("slash").contains("피해 200%") and v18_ui.skill_info_text("slash").contains("MP 12") and v18_ui.skill_info_text("slash").contains("쿨타임 5.0초"), "v18 UI: 슬래시 description shows provisional numbers — %s" % v18_ui.skill_info_text("slash"))
+	check(v18_ui.skill_info_head_label("slash").text.contains("Lv.1") and v18_ui.skill_info_head_label("slash").text.contains("액티브") and v18_ui.skill_info_head_label("slash").text.contains("습득"), "v18 UI: 슬래시 card header shows Lv.1 · 액티브 · 습득 (%s)" % v18_ui.skill_info_head_label("slash").text)
+	check(v18_ui.skill_info_text("mp_eater").contains("100%") and v18_ui.skill_info_head_label("mp_eater").text.contains("패시브") and v18_ui.skill_info_head_label("mp_eater").text.contains("미습득"), "v18 UI: MP 이터 card shows 패시브 and HP cost 100%% (%s)" % v18_ui.skill_info_text("mp_eater"))
+	# 가방 스킬북 정보 — 2단 설명란(수치)과 사용 가능 레벨 표시
+	await _tap_control(_find(v18_ui, "MenuTab_bag") as Control)
+	await _wait(2)
+	var v18_ui_book_uid: int = _v17_item_uid(gs, "skillbook_slash_t2")
+	var v18_ui_book_btn: Button = _find(v18_ui, "BagItemButton_%d" % v18_ui_book_uid) as Button
+	await _tap_control(v18_ui_book_btn)
+	await _wait(2)
+	var v18_ui_stats: Label = _find(v18_ui, "BagInfoStatsLabel") as Label
+	var v18_ui_req: Label = _find(v18_ui, "BagInfoReqLabel") as Label
+	var v18_ui_status: Label = _find(v18_ui, "BagInfoStatusLabel") as Label
+	check(v18_ui_stats != null and v18_ui_stats.text.contains("피해 260%") and v18_ui_stats.text.contains("쿨타임 5.0초"), "v18 UI: 2단 skillbook info shows the tier's description with numbers (%s)" % (v18_ui_stats.text if v18_ui_stats != null else "<null>"))
+	check(v18_ui_req != null and v18_ui_req.visible and v18_ui_req.text.contains("Lv.5"), "v18 UI: Skillbook info shows its required level (Lv.5)")
+	check(v18_ui_status != null and v18_ui_status.text.contains("레벨이 부족"), "v18 UI: Skillbook info warns when the character level is too low (%s)" % (v18_ui_status.text if v18_ui_status != null else "<null>"))
+	var v18_ui_action: Button = _find(v18_ui, "BagInfoActionButton") as Button
+	await _tap_control(v18_ui_action)
+	await _wait(2)
+	check(gs.inventory_item_count("skillbook_slash_t2") == 1 and gs.character_skill_tier("slash") == 1 and v18_ui_status.text.contains("레벨이 부족"), "v18 UI: Using the 2단 book below Lv.5 is rejected and the book stays in the bag")
+	gs.active_character()["level"] = 5
+	await _tap_control(v18_ui_action)
+	await _wait(2)
+	check(gs.character_skill_tier("slash") == 2 and gs.inventory_item_count("skillbook_slash_t2") == 0 and "\n".join(v18_ui.chat_history()).contains("슬래시 2단을 습득했습니다"), "v18 UI: At Lv.5 the 2단 book upgrades 슬래시 through the bag UI")
+	check(v18_ui.skill_slot_button(0).text.contains("슬래시 2단") and v18_ui.skill_slot_button(0).text.contains("⚔️"), "v18 UI: Slot 1 now shows 슬래시 2단 with the code icon (%s)" % v18_ui.skill_slot_button(0).text)
+	await _tap_control(_find(v18_ui, "MenuTab_skills") as Control)
+	await _wait(2)
+	check(v18_ui.skill_info_head_label("slash").text.contains("습득 · 2단") and v18_ui.skill_info_text("slash").contains("피해 260%"), "v18 UI: 스킬 tab updates to 슬래시 2단 description after upgrade")
+	await _tap_control(_find(v18_ui, "MenuCloseButton") as Control)
+	await _wait(2)
 
 	# 정리 — 세션/클라우드 상태 원복
 	gs.active_character()["pk_status"] = "normal"

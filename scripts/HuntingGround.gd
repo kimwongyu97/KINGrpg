@@ -38,21 +38,23 @@ const CLASS_ATTACK_INTERVAL := {"warrior": 1.2, "novice": 1.2, "ranger": 1.7, "m
 ## 직업별 기본 공격 스타일 — melee(검) · bow(활+화살) · magic(지팡이+매직미사일).
 const CLASS_ATTACK_STYLE := {"warrior": "melee", "novice": "melee", "ranger": "bow", "mage": "magic"}
 ## ---------------------------------------------------------------------------
-## v17 직업별 1레벨 스킬 밸런스 — 한 곳에 모은 임시값
+## v18 직업별 스킬 21종 밸런스 — SkillData.BALANCE 한 상수 테이블(임시값 — 사용자 미정)
 ## ---------------------------------------------------------------------------
-## 임시값 — 사용자 미정, 밸런스 확정 시 변경
-## (데미지 배율 · MP 소모 · 쿨타임은 사용자가 아직 정하지 않았다. 밸런스 확정 시 이 표만 바꾸면 된다.
-##  1단 스킬만 구현되어 있고 2~4단 수치는 미정.)
-const SKILL_BALANCE := {
-	"slash": {"mp_cost": 12, "cooldown": 5.0, "damage_mult": 2.0, "hits": 1},
-	"double_shot": {"mp_cost": 10, "cooldown": 4.0, "damage_mult": 1.0, "hits": 2},
-	"fireball": {"mp_cost": 14, "cooldown": 5.0, "damage_mult": 2.0, "hits": 1},
-}
-## 스킬 슬롯 4칸 UI — 화면 오른쪽 아래 액션 패드 바로 위. 슬롯 1번만 실제 동작, 2~4번은 잠금.
+## 임시값 — 사용자 미정, 밸런스 확정 시 SkillData.BALANCE 표만 바꾸면 된다.
+## 사용자 지시로 쿨타임 · MP 소모 · 지속시간 · 회복량 등을 임시로 정해 스킬 설명란에 표시한다.
+## 단계별 수치(1~4단)도 같은 표 안의 배열 임시값이다.
+var SKILL_BALANCE: Dictionary = SkillDataScript.BALANCE
+## 스킬 슬롯 4칸 × 2페이지 = 8칸 UI — 화면 오른쪽 아래 액션 패드 바로 위.
+## 슬롯 영역을 좌우로 드래그하면 페이지가 넘어가고, 소모품이 끼어 있으면 터치 시 소모품 우선.
 const SKILL_SLOT_SIZE := 62.0
 const SKILL_SLOT_GAP := 8.0
 const SKILL_BAR_RIGHT_MARGIN := 16.0
 const SKILL_BAR_BOTTOM := 442.0
+const SKILL_PAGE_LABEL_H := 16.0
+const SKILL_DRAG_THRESHOLD := 24.0
+const POISON_TICK_INTERVAL := 1.0
+const DASH_STEP := 10.0
+const DASH_HIT_RANGE := 72.0
 ## 기본(전사) 공격 간격 — 직업별 공격력 계수의 기준값. 더 느린 직업일수록 한 방이 그만큼 무겁다.
 const ATTACK_COOLDOWN := 1.2
 const MONSTER_ATTACK_RANGE := 100.0
@@ -616,10 +618,26 @@ var _field_crafter_scroll: ScrollContainer = null
 var _field_crafter_tier: String = "field_30"
 var _field_crafter_buttons: Dictionary = {}
 var _field_talk_button: Button = null
-## v17 스킬 상태 — 1번 슬롯 1레벨 스킬 1개 · 남은 3칸 잠금 · 개별 쿨타임
-var _skill_cooldown: float = 0.0
+## v18 스킬 상태 — 스킬별 개별 쿨타임 · 슬롯 2페이지 · 버프/보호막/상태이상
+var _skill_cooldowns: Dictionary = {}
 var _skill_bar: Control = null
 var _skill_slots: Array = []
+var _skill_page: int = 0
+var _skill_page_label: Label = null
+var _skill_drag_index: int = -1
+var _skill_drag_start: Vector2 = Vector2.ZERO
+var _skill_drag_active: bool = false
+var _skill_drag_switched: bool = false
+var _bloodthirst_time: float = 0.0
+var _bloodthirst_heal: int = 0
+var _wind_blessing_time: float = 0.0
+var _wind_blessing_def_pct: float = 0.0
+var _barrier_hp: int = 0
+var _barrier_time: float = 0.0
+var _fire_ring_tick: float = 0.0
+var _fire_ring_angle: float = 0.0
+var _pending_meteors: Array = []
+var _skill_rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
@@ -690,7 +708,7 @@ func _ready() -> void:
 	_append_chat("[시스템] 왼쪽 조이스틱으로 이동 · 몬스터를 터치하거나 [⚔️ 공격]으로 가장 가까운 몬스터를 자동 타겟팅하세요.")
 	_append_chat("[시스템] 시안색 필드 포탈을 터치하면 이웃 서식지 · 마을로 이동합니다. [🤖 자동사냥]으로 자동 사냥도 가능합니다.")
 	_append_chat("[시스템] 사냥터에는 같은 서식지에 접속 중인 다른 모험가가 있으면 표시됩니다. 터치해 선택하고 다시 터치하면 PK — 쓰러뜨리면 빨간 닉네임(1시간 · 몬스터 EXP -30%)이 됩니다.")
-	_append_chat("[시스템] 스킬은 레벨업으로 열리지 않습니다 — 가방의 스킬북을 사용해 배우면 1번 슬롯에서 쓸 수 있습니다.")
+	_append_chat("[시스템] 스킬은 레벨업으로 열리지 않습니다 — 가방의 스킬북을 사용해 배우면 쓸 수 있고, 패시브는 바로 적용됩니다. 슬롯은 좌우 드래그로 1~4·5~8번 페이지!")
 	if _player != null:
 		_player.say("%s에 왔어!" % str(_zone_cfg["name"]), 3.0)
 
@@ -1215,9 +1233,8 @@ func _process(delta: float) -> void:
 
 	if _player_attack_cd > 0.0:
 		_player_attack_cd = maxf(0.0, _player_attack_cd - delta)
-	if _skill_cooldown > 0.0:
-		_skill_cooldown = maxf(0.0, _skill_cooldown - delta)
-		_refresh_skill_bar()
+	_tick_skill_cooldowns(delta)
+	_tick_buff_timers(delta)
 	if _auto_hunt_retarget_cd > 0.0:
 		_auto_hunt_retarget_cd = maxf(0.0, _auto_hunt_retarget_cd - delta)
 	if _auto_hunt_wait_hint_cd > 0.0:
@@ -1232,6 +1249,8 @@ func _process(delta: float) -> void:
 
 	_update_monsters(delta)
 	_update_rivals(delta)
+	_update_skill_passives(delta)
+	_update_pending_meteors(delta)
 
 	# 플레이어 조작 — 수동 조이스틱이 최우선, 그 다음 자동사냥, 그 다음 단일 자동 접근.
 	var dir: Vector2 = Vector2.ZERO
@@ -1276,6 +1295,31 @@ func _update_monsters(delta: float) -> void:
 		if mob.monster_state != "alive":
 			continue
 
+		# v18 몬스터 상태이상 타이머 — 기절 · 속박 · 둔화 · 중독(초당 지속 피해)
+		if mob.monster_stun_time > 0.0:
+			mob.monster_stun_time = maxf(0.0, mob.monster_stun_time - delta)
+		if mob.monster_root_time > 0.0:
+			mob.monster_root_time = maxf(0.0, mob.monster_root_time - delta)
+		if mob.monster_slow_time > 0.0:
+			mob.monster_slow_time = maxf(0.0, mob.monster_slow_time - delta)
+			if mob.monster_slow_time <= 0.0:
+				mob.monster_slow_pct = 0.0
+		if mob.monster_poison_time > 0.0:
+			mob.monster_poison_time = maxf(0.0, mob.monster_poison_time - delta)
+			mob.monster_poison_tick -= delta
+			if mob.monster_poison_tick <= 0.0 and mob.monster_poison_time > 0.0:
+				mob.monster_poison_tick += POISON_TICK_INTERVAL
+				_apply_poison_tick(mob)
+				if mob.monster_state != "alive":
+					continue
+			if mob.monster_poison_time <= 0.0:
+				mob.monster_poison_dps = 0.0
+				mob.monster_poison_tick = 0.0
+		if mob.monster_stun_time > 0.0:
+			# 완전 기절 — 움직이지도, 공격하지도 못한다(스킬 · 물약도 불가).
+			mob.set_walking(false)
+			continue
+
 		if mob.monster_attack_cd > 0.0:
 			mob.monster_attack_cd = maxf(0.0, mob.monster_attack_cd - delta)
 		if mob.monster_aggro > 0.0:
@@ -1290,13 +1334,17 @@ func _update_monsters(delta: float) -> void:
 		if mob.monster_aggro > 0.0 and not _player_dead and dist <= AGGRO_CHASE_LIMIT:
 			# 어그로 상태 — 근접 사거리까지 추격하고 반격한다.
 			if dist > MONSTER_ATTACK_RANGE * 0.85:
-				var dir: Vector2 = VirtualJoystick.snap_direction(to_player.normalized())
-				var speed: float = float(species.get("speed", 46.0)) * MONSTER_SPEED_SCALE
-				var moved: bool = _move_monster(mob, dir, speed * delta)
-				if not moved:
-					moved = _slide_monster(mob, to_player, speed * delta)
-				mob.set_facing_x(to_player.x)
-				mob.set_walking(moved, delta)
+				if mob.monster_root_time > 0.0:
+					# 속박(화염 속박) — 이동 불가.
+					mob.set_walking(false)
+				else:
+					var dir: Vector2 = VirtualJoystick.snap_direction(to_player.normalized())
+					var speed: float = float(species.get("speed", 46.0)) * MONSTER_SPEED_SCALE * _monster_speed_mult(mob)
+					var moved: bool = _move_monster(mob, dir, speed * delta)
+					if not moved:
+						moved = _slide_monster(mob, to_player, speed * delta)
+					mob.set_facing_x(to_player.x)
+					mob.set_walking(moved, delta)
 			else:
 				mob.set_walking(false)
 				if mob.monster_attack_cd <= 0.0:
@@ -1304,28 +1352,31 @@ func _update_monsters(delta: float) -> void:
 					_monster_attack_player(mob, species)
 		else:
 			# 비선공 — 피격 전에는 홈 주변을 어슬렁거린다.
-			mob.monster_move_timer -= delta
-			if mob.monster_move_timer <= 0.0:
-				if _rng.randf() < 0.35:
-					mob.monster_move_dir = Vector2.ZERO
-					mob.monster_move_timer = _rng.randf_range(1.2, 3.0)
-				else:
-					var ang: float = _rng.randf_range(0.0, TAU)
-					mob.monster_move_dir = Vector2(cos(ang), sin(ang) * 0.66)
-					mob.monster_move_timer = _rng.randf_range(1.0, 2.4)
-			if mob.monster_move_dir != Vector2.ZERO:
-				var wander_speed: float = float(species.get("speed", 46.0)) * 0.55 * MONSTER_SPEED_SCALE
-				var next: Vector2 = (mob.position + mob.monster_move_dir * wander_speed * delta).round()
-				if next.distance_to(mob.monster_home) <= ROAM_RADIUS and is_walkable(next):
-					mob.position = next
-					mob.set_walking(true, delta)
-					mob.set_facing_x(mob.monster_move_dir.x)
-				else:
-					mob.monster_move_dir = Vector2.ZERO
-					mob.monster_move_timer = _rng.randf_range(0.4, 1.0)
-					mob.set_walking(false)
-			else:
+			if mob.monster_root_time > 0.0:
 				mob.set_walking(false)
+			else:
+				mob.monster_move_timer -= delta
+				if mob.monster_move_timer <= 0.0:
+					if _rng.randf() < 0.35:
+						mob.monster_move_dir = Vector2.ZERO
+						mob.monster_move_timer = _rng.randf_range(1.2, 3.0)
+					else:
+						var ang: float = _rng.randf_range(0.0, TAU)
+						mob.monster_move_dir = Vector2(cos(ang), sin(ang) * 0.66)
+						mob.monster_move_timer = _rng.randf_range(1.0, 2.4)
+				if mob.monster_move_dir != Vector2.ZERO:
+					var wander_speed: float = float(species.get("speed", 46.0)) * 0.55 * MONSTER_SPEED_SCALE * _monster_speed_mult(mob)
+					var next: Vector2 = (mob.position + mob.monster_move_dir * wander_speed * delta).round()
+					if next.distance_to(mob.monster_home) <= ROAM_RADIUS and is_walkable(next):
+						mob.position = next
+						mob.set_walking(true, delta)
+						mob.set_facing_x(mob.monster_move_dir.x)
+					else:
+						mob.monster_move_dir = Vector2.ZERO
+						mob.monster_move_timer = _rng.randf_range(0.4, 1.0)
+						mob.set_walking(false)
+				else:
+					mob.set_walking(false)
 
 
 func _move_monster(mob: TownActor, dir: Vector2, step_dist: float) -> bool:
@@ -1492,7 +1543,7 @@ func _rival_attack_player(rival: TownActor) -> void:
 	var dir: Vector2 = (_player.position - rival.position).normalized()
 	var style: String = class_attack_style(str(rival.class_id))
 	rival.play_attack_motion(dir if dir != Vector2.ZERO else Vector2(float(rival.facing), 0.0), style)
-	var defense: float = GameSession.character_defense(character)
+	var defense: float = player_defense_value(character)
 	var raw: float = float(rival.rival_raw_atk) * _rival_rng.randf_range(0.85, 1.15)
 	var dmg: int = GameSession.calculate_pk_damage(raw, defense, str(rival.class_id), float(GameSession.character_fire_resistance(character)))
 	_append_chat("[PK] %s의 반격! %d 피해" % [rival.actor_name, dmg])
@@ -1522,7 +1573,7 @@ func _monster_attack_player(mob: TownActor, species: Dictionary) -> void:
 	var character: Dictionary = GameSession.active_character()
 	if character.is_empty():
 		return
-	var defense: float = GameSession.character_defense(character)
+	var defense: float = player_defense_value(character)
 	## TWOM(아이모)식 방어 스케일링 — 몬스터의 피해는 int(총 방어력 / 5) 만큼 감소한다(최소 1).
 	var defense_flat: int = int(floor(defense / 5.0))
 	var raw: float = float(species.get("atk", 5)) * _rng.randf_range(0.85, 1.15) - float(defense_flat)
@@ -1537,6 +1588,18 @@ func _apply_damage_to_player(dmg: int, from_pos: Vector2 = Vector2.ZERO) -> void
 	if character.is_empty():
 		return
 	var amount: int = maxi(dmg, 1)
+	# v18 배리어 — 보호막이 남아 있으면 피해를 먼저 흡수한다.
+	if _barrier_hp > 0 and _barrier_time > 0.0:
+		var absorbed: int = mini(_barrier_hp, amount)
+		_barrier_hp -= absorbed
+		amount -= absorbed
+		if _barrier_hp <= 0:
+			_barrier_time = 0.0
+		if _fx != null and _player != null:
+			_fx.spawn_spark(_player.position + Vector2(0.0, -42.0), Color(0.55, 0.8, 1.0, 1.0))
+		if amount <= 0:
+			_refresh_hud()
+			return
 	character["hp"] = maxi(0, int(character.get("hp", 1)) - amount)
 	if _player != null:
 		_player.flash_hit(0.18)
@@ -1608,9 +1671,7 @@ func _attack_monster(monster: TownActor) -> bool:
 	_player.play_attack_motion(attack_dir, style)
 
 	var power: float = GameSession.character_attack_power(character) * class_damage_scale(class_id)
-	var stats: Dictionary = character.get("stats", {})
-	var luk: int = int(stats.get("luk", GameSession.BASE_STAT_VALUE))
-	var crit_chance: float = clampf(0.05 + float(luk) * 0.004, 0.0, 0.4)
+	var crit_chance: float = _player_crit_chance(character)
 	var is_crit: bool = _rng.randf() < crit_chance
 	var species: Dictionary = SPECIES.get(monster.monster_type_id, {})
 	var defense: float = float(species.get("def", 0))
@@ -1624,14 +1685,19 @@ func _attack_monster(monster: TownActor) -> bool:
 			var ang: float = (monster.position + Vector2(0.0, -34.0) - origin).angle()
 			_fx.spawn_slash(origin, ang)
 		_apply_monster_damage(monster, dmg, is_crit, style)
+		# v18 다중 베기 패시브 — 평타가 전방 여러 마리를 동시에 벤다.
+		_apply_multi_slash_passive(monster, character, class_id, style, power)
 	else:
 		# 원거리 — 화살(궁수) · 매직미사일(법사) 투사체를 날린다. 명중 시 피해.
 		var kind: String = "arrow" if style == "bow" else "magic_missile"
+		var from_pos: Vector2 = _player.position + Vector2(0.0, -38.0) + attack_dir * 22.0
+		var target_pos: Vector2 = monster.position + Vector2(0.0, -36.0)
 		if _fx != null:
-			var from_pos: Vector2 = _player.position + Vector2(0.0, -38.0) + attack_dir * 22.0
-			var target_pos: Vector2 = monster.position + Vector2(0.0, -36.0)
 			var payload: Dictionary = {"target": monster, "damage": dmg, "crit": is_crit, "style": style, "kind": kind}
 			_fx.spawn_projectile(kind, from_pos, target_pos, 0.0, payload)
+		# v18 연속 사격 패시브 — 궁수 평타 시 가끔 화살 한 발 더.
+		if style == "bow":
+			_apply_follow_up_passive(monster, character, class_id, from_pos, target_pos, power, defense)
 	return true
 
 
@@ -1667,6 +1733,10 @@ func _on_projectile_hit(payload: Dictionary, hit_pos: Vector2) -> void:
 		elif kind == "arrow":
 			_fx.spawn_arrow_hit(hit_pos)
 	_apply_monster_damage(mob, int(payload.get("damage", 1)), bool(payload.get("crit", false)), str(payload.get("style", "melee")))
+	# v18 스킬 투사체 효과 — 둔화(발목 사격) · 완전 기절(스턴 샷) · 속박(화염 속박) · 중독(독화살)
+	var effect = payload.get("effect", {})
+	if typeof(effect) == TYPE_DICTIONARY and not (effect as Dictionary).is_empty():
+		_apply_skill_effect_to_monster(mob, effect)
 
 
 ## 몬스터 1마리에게 피해 적용 — 피격 스파크·데미지 숫자·넉백·플래시·어그로·처치.
@@ -1688,6 +1758,18 @@ func _apply_monster_damage(monster: TownActor, dmg: int, is_crit: bool, style: S
 	monster.flash_hit(0.16)
 	monster.monster_aggro = AGGRO_DURATION
 	monster.set_walking(false)
+	# v18 피의 갈증 — 버프 지속 중 적을 때리면 체력 회복.
+	if _bloodthirst_time > 0.0 and _bloodthirst_heal > 0 and _player != null and not _player_dead:
+		var bt_character: Dictionary = GameSession.active_character()
+		if not bt_character.is_empty():
+			var bt_max_hp: int = int(bt_character.get("max_hp", 1))
+			var bt_hp_now: int = int(bt_character.get("hp", 0))
+			if bt_hp_now < bt_max_hp:
+				var heal: int = mini(_bloodthirst_heal, bt_max_hp - bt_hp_now)
+				bt_character["hp"] = bt_hp_now + heal
+				if _fx != null:
+					_fx.spawn_spark(_player.position + Vector2(0.0, -42.0), Color(1.0, 0.4, 0.45, 1.0))
+				_refresh_hud()
 	if monster.monster_hp <= 0:
 		_kill_monster(monster)
 
@@ -1715,9 +1797,7 @@ func _attack_rival(rival: TownActor) -> bool:
 	_player.play_attack_motion(attack_dir, style)
 
 	var power: float = GameSession.character_attack_power(character) * class_damage_scale(class_id)
-	var stats: Dictionary = character.get("stats", {})
-	var luk: int = int(stats.get("luk", GameSession.BASE_STAT_VALUE))
-	var crit_chance: float = clampf(0.05 + float(luk) * 0.004, 0.0, 0.4)
+	var crit_chance: float = _player_crit_chance(character)
 	var is_crit: bool = _rival_rng.randf() < crit_chance
 	var raw_damage: float = power * _rival_rng.randf_range(0.85, 1.15)
 	if is_crit:
@@ -2144,9 +2224,8 @@ func _update_auto_hunt(delta: float) -> void:
 		_cancel_auto_approach()
 		_apply_player_move(Vector2.ZERO, delta)
 		_player.set_facing_x(to_target.x)
-		# 자동사냥 중에는 배워 둔 스킬을 쿨타임마다 자동으로 발동한다(사용자 별도 지시 없음 — 보고 참고).
-		if _skill_cooldown <= 0.0:
-			_cast_skill(true)
+		# v18 자동사냥 — 배워 둔 액티브 스킬을 각자 쿨타임마다 자동 발동한다(패시브는 상시 적용).
+		_auto_cast_skills()
 		if _player_attack_cd <= 0.0:
 			_attack_monster(target)
 	else:
@@ -2268,7 +2347,7 @@ func _build_action_pad() -> void:
 
 
 ## ---------------------------------------------------------------------------
-## v17 직업별 1레벨 스킬 — 슬롯 4칸 UI(1번 활성 · 2~4번 잠금) · 발동 · 쿨타임 · MP
+## v18 직업별 스킬 21종 — 슬롯 2페이지(4칸 × 2) · 소모품 슬롯 · 발동 · 쿨타임 · 상태이상
 ## ---------------------------------------------------------------------------
 func _build_skill_bar() -> void:
 	if _hud_root == null:
@@ -2279,22 +2358,33 @@ func _build_skill_bar() -> void:
 	_skill_bar.anchor_right = 1.0
 	_skill_bar.anchor_top = 1.0
 	_skill_bar.anchor_bottom = 1.0
-	var total_w: float = SKILL_SLOT_SIZE * float(GameSession.SKILL_SLOT_COUNT) + SKILL_SLOT_GAP * float(GameSession.SKILL_SLOT_COUNT - 1)
+	var total_w: float = SKILL_SLOT_SIZE * float(GameSession.SKILL_PAGE_SIZE) + SKILL_SLOT_GAP * float(GameSession.SKILL_PAGE_SIZE - 1)
 	_skill_bar.offset_left = -SKILL_BAR_RIGHT_MARGIN - total_w
-	_skill_bar.offset_top = -SKILL_BAR_BOTTOM - SKILL_SLOT_SIZE
+	_skill_bar.offset_top = -SKILL_BAR_BOTTOM - SKILL_SLOT_SIZE - SKILL_PAGE_LABEL_H
 	_skill_bar.offset_right = -SKILL_BAR_RIGHT_MARGIN
 	_skill_bar.offset_bottom = -SKILL_BAR_BOTTOM
 	_skill_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_root.add_child(_skill_bar)
+	_skill_page_label = _make_label("", 12, Color(0.86, 0.9, 1.0, 0.95))
+	_skill_page_label.name = "SkillPageLabel"
+	_skill_page_label.position = Vector2(0.0, 0.0)
+	_skill_page_label.size = Vector2(total_w, SKILL_PAGE_LABEL_H)
+	_skill_page_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_skill_page_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_skill_page_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_skill_page_label.add_theme_color_override("font_outline_color", Color(0.04, 0.05, 0.1, 0.95))
+	_skill_page_label.add_theme_constant_override("outline_size", 4)
+	_skill_bar.add_child(_skill_page_label)
 	_skill_slots.clear()
 	for i in range(GameSession.SKILL_SLOT_COUNT):
 		var slot_name: String = "SkillSlot%d" % (i + 1)
-		var button: Button = _make_action_button(slot_name, "🔒", Vector2(SKILL_SLOT_SIZE, SKILL_SLOT_SIZE), 13)
-		button.position = Vector2(float(i) * (SKILL_SLOT_SIZE + SKILL_SLOT_GAP), 0.0)
+		var button: Button = _make_action_button(slot_name, "🔒", Vector2(SKILL_SLOT_SIZE, SKILL_SLOT_SIZE), 12)
+		button.position = Vector2(float(i % GameSession.SKILL_PAGE_SIZE) * (SKILL_SLOT_SIZE + SKILL_SLOT_GAP), SKILL_PAGE_LABEL_H)
 		button.pressed.connect(_on_skill_slot_pressed.bind(i))
 		_enable_touch_fallback(button, _on_skill_slot_pressed.bind(i))
 		_skill_bar.add_child(button)
 		_skill_slots.append(button)
+	_skill_page = 0
 	_refresh_skill_bar()
 
 
@@ -2312,8 +2402,36 @@ func skill_slot_button(index: int) -> Button:
 	return _skill_slots[index] as Button
 
 
+func skill_page() -> int:
+	return _skill_page
+
+
+func skill_page_count() -> int:
+	return GameSession.SKILL_PAGE_COUNT
+
+
+## 슬롯 페이지 전환(0 = 1~4번 · 1 = 5~8번). 드래그 · 테스트 모두 이 함수를 쓴다.
+func set_skill_page(page: int) -> void:
+	_skill_page = clampi(page, 0, GameSession.SKILL_PAGE_COUNT - 1)
+	_refresh_skill_bar()
+
+
+## v17 호환 — 배운 첫 액티브 스킬(1번 슬롯 우선)의 남은 쿨타임.
 func skill_cooldown() -> float:
-	return _skill_cooldown
+	for i in range(GameSession.SKILL_SLOT_COUNT):
+		var skill: Dictionary = GameSession.character_slot_skill(i)
+		if not skill.is_empty():
+			return skill_cooldown_for(str(skill.get("id", "")))
+	return 0.0
+
+
+func skill_cooldown_for(skill_id: String) -> float:
+	return float(_skill_cooldowns.get(skill_id, 0.0))
+
+
+func reset_skill_cooldowns() -> void:
+	_skill_cooldowns.clear()
+	_refresh_skill_bar()
 
 
 func skill_balance(skill_id: String) -> Dictionary:
@@ -2325,17 +2443,16 @@ func active_skill() -> Dictionary:
 
 
 func _skill_icon(skill_id: String) -> String:
-	match skill_id:
-		"slash":
-			return "⚔️"
-		"double_shot":
-			return "🏹"
-		"fireball":
-			return "🔥"
-	return "✨"
+	return str(GameSession.skill_def(skill_id).get("icon", "✨"))
 
 
-func _style_skill_slot(button: Button, learned: bool, cooling: bool) -> void:
+func _item_slot_icon(item_id: String) -> String:
+	if item_id == "potion_mp":
+		return "💧"
+	return "🧪"
+
+
+func _style_skill_slot(button: Button, learned: bool, cooling: bool, item_slot: bool = false) -> void:
 	var radius: int = int(SKILL_SLOT_SIZE * 0.5)
 	var base := Color(0.14, 0.19, 0.36, 0.94)
 	var border := Color(0.96, 0.79, 0.34, 0.95)
@@ -2344,6 +2461,10 @@ func _style_skill_slot(button: Button, learned: bool, cooling: bool) -> void:
 		base = Color(0.1, 0.12, 0.22, 0.9)
 		border = Color(0.42, 0.46, 0.6, 0.75)
 		font_color = Color(0.62, 0.66, 0.78, 0.9)
+	elif item_slot:
+		base = Color(0.12, 0.3, 0.22, 0.95)
+		border = Color(0.52, 0.92, 0.64, 0.95)
+		font_color = Color(0.92, 1.0, 0.94, 1.0)
 	elif cooling:
 		base = Color(0.12, 0.14, 0.24, 0.94)
 		border = Color(0.5, 0.58, 0.78, 0.9)
@@ -2360,53 +2481,185 @@ func _style_skill_slot(button: Button, learned: bool, cooling: bool) -> void:
 func _refresh_skill_bar() -> void:
 	if _skill_slots.is_empty():
 		return
-	var skill: Dictionary = GameSession.active_skill()
+	var slots: Array = GameSession.character_skill_slots()
 	for i in range(_skill_slots.size()):
 		var button: Button = _skill_slots[i] as Button
 		if button == null:
 			continue
-		if i == 0 and not skill.is_empty():
-			var skill_id: String = str(skill.get("id", ""))
+		var on_page: bool = (i / GameSession.SKILL_PAGE_SIZE) == _skill_page
+		button.visible = on_page
+		var entry = slots[i] if i < slots.size() else null
+		var item_id: String = ""
+		var skill_id: String = ""
+		var tier: int = 1
+		if typeof(entry) == TYPE_DICTIONARY:
+			item_id = str((entry as Dictionary).get("item", ""))
+			skill_id = str((entry as Dictionary).get("id", ""))
+			tier = int((entry as Dictionary).get("tier", 1))
+		if item_id != "":
+			# 소모품이 끼어 있으면 터치 시 소모품 우선 — 슬롯 표시도 소모품을 보여 준다.
+			var count: int = GameSession.inventory_item_count(item_id)
+			var item_label: String = GameSession.item_name(item_id)
+			button.text = "%s\n%s x%d" % [_item_slot_icon(item_id), item_label.replace(" 물약", "약"), count]
+			var skill_suffix: String = (" (스킬 %s %d단)" % [GameSession.skill_name(skill_id), tier]) if skill_id != "" else ""
+			button.tooltip_text = "%s x%d — 터치하면 바로 사용합니다%s" % [item_label, count, skill_suffix]
+			button.set_meta("learned", true)
+			button.set_meta("skill_id", skill_id)
+			button.set_meta("item_id", item_id)
+			_style_skill_slot(button, true, false, true)
+		elif skill_id != "":
 			var def: Dictionary = GameSession.skill_def(skill_id)
 			var skill_label: String = str(def.get("name", skill_id))
-			var tier: int = int(skill.get("tier", 1))
-			var balance: Dictionary = SKILL_BALANCE.get(skill_id, {})
-			var cooling: bool = _skill_cooldown > 0.0
+			var cooling: bool = skill_cooldown_for(skill_id) > 0.0
 			if cooling:
-				button.text = "⏳\n%.1f" % _skill_cooldown
+				button.text = "⏳\n%.1f" % skill_cooldown_for(skill_id)
 			else:
-				button.text = "%s\n%s" % [_skill_icon(skill_id), skill_label]
-			button.tooltip_text = "%s %d단 — %s (MP %d · 쿨타임 %.1f초)" % [skill_label, tier, str(def.get("desc", "")), int(balance.get("mp_cost", 0)), float(balance.get("cooldown", 0.0))]
+				button.text = "%s\n%s %d단" % [_skill_icon(skill_id), skill_label, tier]
+			button.tooltip_text = "%s %d단 — %s" % [skill_label, tier, GameSession.skill_description(skill_id, tier)]
 			button.set_meta("skill_id", skill_id)
+			button.set_meta("item_id", "")
 			button.set_meta("learned", true)
 			_style_skill_slot(button, true, cooling)
 		else:
 			button.text = "🔒"
-			button.tooltip_text = "스킬북을 사용해 배우세요" if i == 0 else "미정 — 추후 업데이트"
+			button.tooltip_text = "스킬북을 사용해 배우세요" if i == 0 else "잠긴 스킬 슬롯 — 스킬북을 사용해 배우세요"
+			button.set_meta("skill_id", "")
+			button.set_meta("item_id", "")
 			button.set_meta("learned", false)
 			_style_skill_slot(button, false, false)
+	if _skill_page_label != null:
+		_skill_page_label.text = "◀ 스킬 %d/%d ▶" % [_skill_page + 1, GameSession.SKILL_PAGE_COUNT]
 
 
-## 스킬 슬롯 버튼(1번=0) — 터치/클릭 모두 이 핸들러로 들어온다.
+## ---------------------------------------------------------------------------
+## Android 터치 — 스킬 슬롯 페이지 드래그(좌우로 끌면 다음/이전 4칸 페이지)
+## ---------------------------------------------------------------------------
+## Town._input 은 모달 스크롤만 다루므로, 사냥터에서는 스킬 바 드래그를 먼저 감지한다.
+## · 드래그로 페이지가 넘어가면 그 손가락의 드래그·해제 이벤트를 소비해 버튼 오클릭을 막는다.
+func _input(event: InputEvent) -> void:
+	if _handle_skill_bar_touch(event):
+		return
+	super._input(event)
+
+
+func _handle_skill_bar_touch(event: InputEvent) -> bool:
+	if _skill_bar == null or not is_instance_valid(_skill_bar):
+		return false
+	if _is_modal_open() or _player_dead or _transitioning:
+		if _skill_drag_index != -1:
+			_reset_skill_drag()
+		return false
+	var bar_rect: Rect2 = _skill_bar.get_global_rect()
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			if _skill_drag_index == -1 and bar_rect.has_point(event.position):
+				_skill_drag_index = event.index
+				_skill_drag_start = event.position
+				_skill_drag_active = false
+				_skill_drag_switched = false
+			return false
+		if event.index == _skill_drag_index:
+			var was_drag: bool = _skill_drag_active
+			_reset_skill_drag()
+			if was_drag:
+				get_viewport().set_input_as_handled()
+				return true
+		return false
+	if event is InputEventScreenDrag:
+		if event.index == _skill_drag_index:
+			var total: Vector2 = event.position - _skill_drag_start
+			if not _skill_drag_active:
+				if absf(total.x) >= SKILL_DRAG_THRESHOLD and absf(total.x) > absf(total.y):
+					_skill_drag_active = true
+					_switch_skill_page_by_drag(total.x)
+			if _skill_drag_active:
+				get_viewport().set_input_as_handled()
+				return true
+	return false
+
+
+func _switch_skill_page_by_drag(delta_x: float) -> void:
+	if _skill_drag_switched:
+		return
+	_skill_drag_switched = true
+	if delta_x < 0.0:
+		if _skill_page < GameSession.SKILL_PAGE_COUNT - 1:
+			set_skill_page(_skill_page + 1)
+			_show_action_hint("스킬 페이지 %d/%d" % [_skill_page + 1, GameSession.SKILL_PAGE_COUNT])
+	else:
+		if _skill_page > 0:
+			set_skill_page(_skill_page - 1)
+			_show_action_hint("스킬 페이지 %d/%d" % [_skill_page + 1, GameSession.SKILL_PAGE_COUNT])
+
+
+func _reset_skill_drag() -> void:
+	_skill_drag_index = -1
+	_skill_drag_active = false
+	_skill_drag_switched = false
+
+
+## 스킬 슬롯 버튼(1~8번 = 0~7) — 터치/클릭 모두 이 핸들러로 들어온다.
+## 소모품이 끼어 있으면 그 물약을 먼저 사용하고, 없으면 스킬을 발동한다.
 func _on_skill_slot_pressed(slot_index: int) -> void:
 	if _player == null or _player_dead or _transitioning or _is_modal_open():
 		return
-	if slot_index != 0:
-		_show_action_hint("🔒 아직 잠긴 스킬 슬롯입니다")
+	if _skill_drag_active:
 		return
-	if GameSession.active_skill().is_empty():
-		_show_action_hint("🔒 스킬북을 사용해 스킬을 배우세요")
-		_append_chat("[스킬] 아직 배운 스킬이 없습니다 — 가방에서 스킬북을 사용해 배우세요.")
+	var item_id: String = GameSession.character_slot_item(slot_index)
+	if item_id != "":
+		_use_slot_consumable(slot_index)
 		return
-	_cast_skill(false)
+	var skill: Dictionary = GameSession.character_slot_skill(slot_index)
+	if skill.is_empty():
+		if slot_index == 0:
+			_show_action_hint("🔒 스킬북을 사용해 스킬을 배우세요")
+			_append_chat("[스킬] 아직 배운 스킬이 없습니다 — 가방에서 스킬북을 사용해 배우세요.")
+		else:
+			_show_action_hint("🔒 아직 잠긴 스킬 슬롯입니다")
+		return
+	_cast_skill_slot(slot_index, false)
 
 
-## 사거리 안의 적 중 스킬 대상을 고른다. 근접(슬래시)은 "앞"(facing 방향)의 가장 가까운 적 하나.
+## 슬롯에 끼운 소모품을 바로 사용한다 — 가방의 같은 물약 1개를 소모한다.
+func _use_slot_consumable(slot_index: int) -> bool:
+	var item_id: String = GameSession.character_slot_item(slot_index)
+	if item_id == "":
+		return false
+	var result: Dictionary = GameSession.use_slot_consumable(slot_index)
+	if not bool(result.get("ok", false)):
+		var err_text: String = str(result.get("error", "사용할 수 없습니다."))
+		_show_action_hint(err_text)
+		_append_chat("[스킬] %s" % err_text)
+		_refresh_hud()
+		return false
+	var parts: Array = []
+	if int(result.get("restored_hp", 0)) > 0:
+		parts.append("HP +%d" % int(result["restored_hp"]))
+	if int(result.get("restored_mp", 0)) > 0:
+		parts.append("MP +%d" % int(result["restored_mp"]))
+	var detail: String = (" (%s)" % " · ".join(parts)) if not parts.is_empty() else ""
+	var used_name: String = str(result.get("name", GameSession.item_name(item_id)))
+	_append_chat("[스킬] %d번 슬롯 — %s 사용%s" % [slot_index + 1, used_name, detail])
+	_show_action_hint("%d번 슬롯 — %s 사용%s" % [slot_index + 1, used_name, detail])
+	_refresh_hud()
+	return true
+
+
+## 사거리 안의 적을 고른다. 스킬 target 정의에 따라 전방(front) · 범위(area) 등을 판정한다.
 func _find_skill_target(skill_id: String) -> TownActor:
 	if _player == null:
 		return null
+	var def: Dictionary = GameSession.skill_def(skill_id)
+	var target_kind: String = str(def.get("target", "enemy"))
+	if target_kind == "area_self":
+		var ring_tier: int = GameSession.character_skill_tier(skill_id)
+		var radius: float = SkillDataScript.value(skill_id, ring_tier, "radius", 170.0)
+		var nearby: Array = _monsters_in_radius(_player.position, radius)
+		return nearby[0] if not nearby.is_empty() else null
 	var attack_range: float = player_attack_range() + 8.0
-	var melee: bool = str(GameSession.skill_def(skill_id).get("class", "")) == "warrior"
+	if skill_id == "meteor":
+		attack_range = maxf(attack_range, 420.0)
+	var melee: bool = target_kind == "enemy_front"
 	var face: float = float(_player.facing)
 	if face == 0.0:
 		face = 1.0
@@ -2432,12 +2685,42 @@ func _find_skill_target(skill_id: String) -> TownActor:
 	return best
 
 
+func _monsters_in_radius(center: Vector2, radius: float, exclude: TownActor = null) -> Array:
+	var out: Array = []
+	for m in _monsters:
+		var mob := m as TownActor
+		if mob == null or not mob.monster_is_alive() or mob == exclude:
+			continue
+		if mob.position.distance_to(center) <= radius:
+			out.append(mob)
+	out.sort_custom(func(a, b): return a.position.distance_to(center) < b.position.distance_to(center))
+	return out
+
+
+## v18 크리티컬 확률 — 기본 5% + LUK×0.4% + 급소 간파(weak_point) 패시브 보너스.
+func _player_crit_chance(character: Dictionary) -> float:
+	var stats: Dictionary = character.get("stats", {})
+	var luk: int = int(stats.get("luk", GameSession.BASE_STAT_VALUE))
+	var chance: float = 0.05 + float(luk) * 0.004
+	var weak_tier: int = GameSession.passive_skill_tier("weak_point", character)
+	if weak_tier > 0:
+		chance += SkillDataScript.value("weak_point", weak_tier, "crit_bonus_pct") / 100.0
+	return clampf(chance, 0.0, 0.75)
+
+
+## v18 플레이어 방어력 — 장비 방어력 + 바람의 가호(방어력 %) 버프.
+func player_defense_value(character = null) -> float:
+	var ch: Dictionary = GameSession.active_character() if character == null else character
+	var total: float = GameSession.character_defense(ch)
+	if _wind_blessing_time > 0.0:
+		total *= 1.0 + _wind_blessing_def_pct / 100.0
+	return snappedf(total, 0.1)
+
+
 ## 스킬 1회 피해 굴림 — 기존 기본 공격 공식(공격력 × 직업 계수 · ±15% · 크리티컬 ×2 · 방어 차감)을 그대로 쓴다.
 func _roll_skill_damage(monster: TownActor, character: Dictionary, class_id: String, damage_mult: float) -> Dictionary:
 	var power: float = GameSession.character_attack_power(character) * class_damage_scale(class_id)
-	var stats: Dictionary = character.get("stats", {})
-	var luk: int = int(stats.get("luk", GameSession.BASE_STAT_VALUE))
-	var crit_chance: float = clampf(0.05 + float(luk) * 0.004, 0.0, 0.4)
+	var crit_chance: float = _player_crit_chance(character)
 	var is_crit: bool = _rng.randf() < crit_chance
 	var species: Dictionary = SPECIES.get(monster.monster_type_id, {})
 	var defense: float = float(species.get("def", 0))
@@ -2447,91 +2730,500 @@ func _roll_skill_damage(monster: TownActor, character: Dictionary, class_id: Str
 	return {"damage": dmg, "crit": is_crit}
 
 
-## 스킬 발동 — MP 차감 → 쿨타임 시작 → 직업별 효과(슬래시 · 더블 샷 · 파이어볼).
-## from_auto 가 true면 자동사냥 루프가 쿨마다 부른다(MP 부족 안내를 채팅에 쏟지 않는다).
+## 스킬 1회 발동 — v17 호환 래퍼(배운 첫 액티브 스킬).
 func _cast_skill(from_auto: bool = false) -> bool:
+	for i in range(GameSession.SKILL_SLOT_COUNT):
+		if not GameSession.character_slot_skill(i).is_empty():
+			return _cast_skill_slot(i, from_auto)
+	return false
+
+
+## 자동사냥 — 쿨타임이 돌아온 액티브 스킬을 슬롯 순서대로 1개 발동한다(패시브는 상시 적용).
+func _auto_cast_skills() -> bool:
+	for i in range(GameSession.SKILL_SLOT_COUNT):
+		var skill: Dictionary = GameSession.character_slot_skill(i)
+		if skill.is_empty():
+			continue
+		if _cast_skill_slot(i, true):
+			return true
+	return false
+
+
+## 슬롯(0~7)의 스킬을 발동한다 — MP(또는 MP 이터로 HP) 차감 → 개별 쿨타임 → 스킬별 효과.
+## from_auto 가 true면 자동사냥 루프가 부른다(자원 부족 안내를 채팅에 쏟지 않는다).
+func _cast_skill_slot(slot_index: int, from_auto: bool = false) -> bool:
 	if _player == null or _player_dead or _transitioning:
 		return false
-	var skill: Dictionary = GameSession.active_skill()
-	if skill.is_empty():
+	var slots: Array = GameSession.character_skill_slots()
+	if slot_index < 0 or slot_index >= slots.size():
 		return false
-	var skill_id: String = str(skill.get("id", ""))
+	var entry = slots[slot_index]
+	if typeof(entry) != TYPE_DICTIONARY or str((entry as Dictionary).get("id", "")) == "":
+		return false
+	var skill_id: String = str((entry as Dictionary)["id"])
+	var tier: int = int((entry as Dictionary).get("tier", 1))
 	var def: Dictionary = GameSession.skill_def(skill_id)
-	var balance: Dictionary = SKILL_BALANCE.get(skill_id, {})
-	if def.is_empty() or balance.is_empty():
+	if def.is_empty() or not bool(def.get("active", false)):
 		return false
 	var skill_label: String = str(def.get("name", skill_id))
-	if _skill_cooldown > 0.0:
+	var cooldown_left: float = skill_cooldown_for(skill_id)
+	if cooldown_left > 0.0:
 		if not from_auto:
-			_show_action_hint("⏳ %s 쿨타임 %.1f초" % [skill_label, _skill_cooldown])
+			_show_action_hint("⏳ %s 쿨타임 %.1f초" % [skill_label, cooldown_left])
 		return false
 	var character: Dictionary = GameSession.active_character()
 	if character.is_empty():
 		return false
 	var class_id: String = str(character.get("class", "warrior"))
-	var mp_cost: int = int(balance.get("mp_cost", 0))
-	var mana: int = int(character.get("mana", 0))
-	if mana < mp_cost:
-		if not from_auto:
-			_show_action_hint("MP가 부족합니다 — %s (필요 MP %d · 현재 MP %d)" % [skill_label, mp_cost, mana])
-			_append_chat("[스킬] MP가 부족합니다 — %s (필요 MP %d · 현재 MP %d)" % [skill_label, mp_cost, mana])
-		return false
-	var target: TownActor = _find_skill_target(skill_id)
-	if target == null:
-		if not from_auto:
-			var none_text: String = "앞에 적이 없습니다" if str(def.get("class", "")) == "warrior" else "사거리 안에 적이 없습니다"
-			_show_action_hint("%s — %s" % [none_text, skill_label])
-			_append_chat("[스킬] %s — %s" % [none_text, skill_label])
-		return false
-	character["mana"] = mana - mp_cost
-	_skill_cooldown = float(balance.get("cooldown", 0.0))
-	var mult: float = float(balance.get("damage_mult", 1.0))
-	var hits: int = maxi(1, int(balance.get("hits", 1)))
-	var to_target: Vector2 = target.position - _player.position
-	var attack_dir: Vector2 = to_target.normalized() if to_target.length() > 0.01 else Vector2(float(_player.facing), 0.0)
-	_player.set_facing_x(to_target.x)
+	var mp_cost: int = SkillDataScript.value_int(skill_id, tier, "mp_cost", 0)
+	var mp_eater: bool = GameSession.character_has_passive("mp_eater")
+	var resource_key: String = "MP"
+	var cost_paid: int = mp_cost
+	if mp_eater:
+		var eater_tier: int = GameSession.passive_skill_tier("mp_eater")
+		var ratio: int = SkillDataScript.value_int("mp_eater", eater_tier, "hp_cost_pct", 100)
+		cost_paid = int(ceil(float(mp_cost) * float(ratio) / 100.0))
+		if int(character.get("hp", 0)) <= cost_paid:
+			if not from_auto:
+				_show_action_hint("HP가 부족합니다 — %s (필요 HP %d · 현재 HP %d)" % [skill_label, cost_paid, int(character.get("hp", 0))])
+				_append_chat("[스킬] HP가 부족합니다 — %s (필요 HP %d · 현재 HP %d)" % [skill_label, cost_paid, int(character.get("hp", 0))])
+			return false
+		resource_key = "HP"
+	else:
+		if int(character.get("mana", 0)) < mp_cost:
+			if not from_auto:
+				_show_action_hint("MP가 부족합니다 — %s (필요 MP %d · 현재 MP %d)" % [skill_label, mp_cost, int(character.get("mana", 0))])
+				_append_chat("[스킬] MP가 부족합니다 — %s (필요 MP %d · 현재 MP %d)" % [skill_label, mp_cost, int(character.get("mana", 0))])
+			return false
+	var target_kind: String = str(def.get("target", "enemy"))
+	var target: TownActor = null
+	if target_kind == "enemy" or target_kind == "enemy_front" or target_kind == "area_target":
+		target = _find_skill_target(skill_id)
+		if target == null:
+			if not from_auto:
+				var none_text: String = "앞에 적이 없습니다" if target_kind == "enemy_front" else "사거리 안에 적이 없습니다"
+				_show_action_hint("%s — %s" % [none_text, skill_label])
+				_append_chat("[스킬] %s — %s" % [none_text, skill_label])
+			return false
+	elif target_kind == "area_self":
+		if _find_skill_target(skill_id) == null:
+			if not from_auto:
+				_show_action_hint("주위에 적이 없습니다 — %s" % skill_label)
+				_append_chat("[스킬] 주위에 적이 없습니다 — %s" % skill_label)
+			return false
+	# 자원 소모 + 개별 쿨타임 시작
+	if mp_eater:
+		character["hp"] = maxi(1, int(character.get("hp", 0)) - cost_paid)
+	else:
+		character["mana"] = int(character.get("mana", 0)) - mp_cost
+	_skill_cooldowns[skill_id] = SkillDataScript.value(skill_id, tier, "cooldown", 0.0)
 	var log_detail: String = ""
 	match skill_id:
 		"slash":
-			_player.play_attack_motion(attack_dir, "melee")
-			var roll: Dictionary = _roll_skill_damage(target, character, class_id, mult)
+			var to_t: Vector2 = target.position - _player.position
+			var dir: Vector2 = to_t.normalized() if to_t.length() > 0.01 else Vector2(float(_player.facing), 0.0)
+			_player.set_facing_x(to_t.x)
+			_player.play_attack_motion(dir, "melee")
+			var roll: Dictionary = _roll_skill_damage(target, character, class_id, SkillDataScript.value(skill_id, tier, "damage_mult", 1.0))
 			if _fx != null:
 				var origin: Vector2 = _player.position + Vector2(0.0, -36.0)
 				var ang: float = (target.position + Vector2(0.0, -34.0) - origin).angle()
 				_fx.spawn_slash(origin, ang, Color(1.0, 0.97, 0.82, 1.0), 1.35)
 			_apply_monster_damage(target, int(roll["damage"]), bool(roll["crit"]), "melee")
 			log_detail = "%s에게 %d 피해" % [target.actor_name, int(roll["damage"])]
-		"double_shot":
-			_player.play_attack_motion(attack_dir, "bow")
-			var from_pos: Vector2 = _player.position + Vector2(0.0, -38.0) + attack_dir * 22.0
-			var target_pos: Vector2 = target.position + Vector2(0.0, -36.0)
+		"double_shot", "ankle_shot", "stun_shot", "poison_arrow":
+			var mult: float = SkillDataScript.value(skill_id, tier, "damage_mult", 1.0)
+			var hits: int = SkillDataScript.value_int(skill_id, tier, "hits", 2 if skill_id == "double_shot" else 1)
+			var to_t: Vector2 = target.position - _player.position
+			var dir: Vector2 = to_t.normalized() if to_t.length() > 0.01 else Vector2(float(_player.facing), 0.0)
+			_player.set_facing_x(to_t.x)
+			_player.play_attack_motion(dir, "bow")
+			var effects: Dictionary = {}
+			if skill_id == "ankle_shot":
+				effects = {"slow_pct": SkillDataScript.value(skill_id, tier, "slow_pct"), "slow_time": SkillDataScript.value(skill_id, tier, "slow_time")}
+			elif skill_id == "stun_shot":
+				effects = {"stun_time": SkillDataScript.value(skill_id, tier, "stun_time")}
+			elif skill_id == "poison_arrow":
+				effects = {"poison_dps": SkillDataScript.value(skill_id, tier, "poison_dps"), "poison_time": SkillDataScript.value(skill_id, tier, "poison_time")}
 			var total_dmg: int = 0
 			for i in range(hits):
 				var arrow_roll: Dictionary = _roll_skill_damage(target, character, class_id, mult)
 				total_dmg += int(arrow_roll["damage"])
 				if _fx != null:
-					var shot_origin: Vector2 = from_pos + Vector2(-6.0 * float(i), 6.0 * float(i))
-					var payload: Dictionary = {"target": target, "damage": int(arrow_roll["damage"]), "crit": bool(arrow_roll["crit"]), "style": "bow", "kind": "arrow", "skill": true}
-					_fx.spawn_projectile("arrow", shot_origin, target_pos + Vector2(0.0, 3.0 * float(i)), 980.0 - 80.0 * float(i), payload)
+					var from_pos: Vector2 = _player.position + Vector2(0.0, -38.0) + dir * 22.0
+					var target_pos: Vector2 = target.position + Vector2(0.0, -36.0) + Vector2(0.0, 3.0 * float(i))
+					var payload: Dictionary = {"target": target, "damage": int(arrow_roll["damage"]), "crit": bool(arrow_roll["crit"]), "style": "bow", "kind": "arrow", "skill": true, "skill_id": skill_id, "effect": effects}
+					_fx.spawn_projectile("arrow", from_pos + Vector2(-6.0 * float(i), 6.0 * float(i)), target_pos, 980.0 - 80.0 * float(i), payload)
 				else:
 					_apply_monster_damage(target, int(arrow_roll["damage"]), bool(arrow_roll["crit"]), "bow")
-			log_detail = "%s에게 %d연발 (합 %d)" % [target.actor_name, hits, total_dmg]
-		"fireball":
-			_player.play_attack_motion(attack_dir, "magic")
-			var fire_roll: Dictionary = _roll_skill_damage(target, character, class_id, mult)
+					_apply_skill_effect_to_monster(target, effects)
+			if skill_id == "double_shot":
+				log_detail = "%s에게 %d연발 (합 %d)" % [target.actor_name, hits, total_dmg]
+			else:
+				log_detail = "%s에게 %d 피해" % [target.actor_name, total_dmg]
+		"fireball", "flame_bind":
+			var mult: float = SkillDataScript.value(skill_id, tier, "damage_mult", 1.0)
+			var to_t: Vector2 = target.position - _player.position
+			var dir: Vector2 = to_t.normalized() if to_t.length() > 0.01 else Vector2(float(_player.facing), 0.0)
+			_player.set_facing_x(to_t.x)
+			_player.play_attack_motion(dir, "magic")
+			var roll: Dictionary = _roll_skill_damage(target, character, class_id, mult)
+			var effects: Dictionary = {}
+			if skill_id == "flame_bind":
+				effects = {"root_time": SkillDataScript.value(skill_id, tier, "root_time")}
 			if _fx != null:
-				var fire_from: Vector2 = _player.position + Vector2(0.0, -38.0) + attack_dir * 22.0
+				var fire_from: Vector2 = _player.position + Vector2(0.0, -38.0) + dir * 22.0
 				var fire_target: Vector2 = target.position + Vector2(0.0, -36.0)
-				var fire_payload: Dictionary = {"target": target, "damage": int(fire_roll["damage"]), "crit": bool(fire_roll["crit"]), "style": "magic", "kind": "fireball", "skill": true}
+				var fire_payload: Dictionary = {"target": target, "damage": int(roll["damage"]), "crit": bool(roll["crit"]), "style": "magic", "kind": "fireball", "skill": true, "skill_id": skill_id, "effect": effects}
 				_fx.spawn_projectile("fireball", fire_from, fire_target, 0.0, fire_payload)
 			else:
-				_apply_monster_damage(target, int(fire_roll["damage"]), bool(fire_roll["crit"]), "magic")
-			log_detail = "%s에게 파이어볼 (%d 피해 예정)" % [target.actor_name, int(fire_roll["damage"])]
+				_apply_monster_damage(target, int(roll["damage"]), bool(roll["crit"]), "magic")
+				_apply_skill_effect_to_monster(target, effects)
+			log_detail = "%s에게 %s (%d 피해 예정)" % [target.actor_name, skill_label, int(roll["damage"])]
+		"dash":
+			_player.play_attack_motion(Vector2(float(_player.facing), 0.0), "melee")
+			log_detail = _perform_dash(skill_id, tier, character, class_id)
+		"whirlwind":
+			var radius: float = SkillDataScript.value(skill_id, tier, "radius", 170.0)
+			var mult: float = SkillDataScript.value(skill_id, tier, "damage_mult", 1.0)
+			var targets: Array = _monsters_in_radius(_player.position, radius)
+			var total_dmg: int = 0
+			_player.play_attack_motion(Vector2(float(_player.facing), 0.0), "melee")
+			for mob in targets:
+				var roll: Dictionary = _roll_skill_damage(mob, character, class_id, mult)
+				total_dmg += int(roll["damage"])
+				_apply_monster_damage(mob, int(roll["damage"]), bool(roll["crit"]), "melee")
+			if _fx != null:
+				var origin: Vector2 = _player.position + Vector2(0.0, -36.0)
+				for ang_i in range(4):
+					_fx.spawn_slash(origin, float(ang_i) * PI * 0.5 + PI * 0.25, Color(1.0, 0.86, 0.55, 1.0), 1.5)
+			log_detail = "주위 %d마리에게 피해 (합 %d)" % [targets.size(), total_dmg]
+		"bloodthirst":
+			var duration: float = SkillDataScript.value(skill_id, tier, "duration", 8.0)
+			_bloodthirst_time = duration
+			_bloodthirst_heal = SkillDataScript.value_int(skill_id, tier, "heal_per_hit", 8)
+			if _fx != null:
+				_fx.spawn_spark(_player.position + Vector2(0.0, -42.0), Color(1.0, 0.3, 0.3, 1.0))
+			log_detail = "%.1f초 동안 적 타격 시 체력 +%d" % [duration, _bloodthirst_heal]
+		"wind_blessing":
+			var duration: float = SkillDataScript.value(skill_id, tier, "duration", 8.0)
+			_wind_blessing_time = duration
+			_wind_blessing_def_pct = SkillDataScript.value(skill_id, tier, "defense_pct", 30.0)
+			if _fx != null:
+				_fx.spawn_spark(_player.position + Vector2(0.0, -42.0), Color(0.6, 0.95, 0.7, 1.0))
+			log_detail = "%.1f초 동안 방어력 +%d%%" % [duration, int(round(_wind_blessing_def_pct))]
+		"barrier":
+			var duration: float = SkillDataScript.value(skill_id, tier, "duration", 8.0)
+			var shield: int = SkillDataScript.value_int(skill_id, tier, "shield_amount", 40)
+			_barrier_time = duration
+			_barrier_hp = shield
+			if _fx != null:
+				_fx.spawn_spark(_player.position + Vector2(0.0, -42.0), Color(0.5, 0.8, 1.0, 1.0))
+			log_detail = "%.1f초 동안 %d 피해 보호막" % [duration, shield]
+		"teleport":
+			log_detail = _perform_teleport(skill_id, tier)
+		"meteor":
+			var radius: float = SkillDataScript.value(skill_id, tier, "radius", 200.0)
+			var delay: float = SkillDataScript.value(skill_id, tier, "delay", 0.5)
+			var mult: float = SkillDataScript.value(skill_id, tier, "damage_mult", 3.0)
+			_pending_meteors.append({"pos": target.position.round(), "time": delay, "radius": radius, "damage_mult": mult, "skill_id": skill_id, "tier": tier, "class_id": class_id})
+			if _fx != null:
+				_fx.spawn_spark(target.position + Vector2(0.0, -40.0), Color(1.0, 0.55, 0.15, 1.0))
+			log_detail = "%s 위치에 메테오 낙하 예고 (반경 %dpx)" % [target.actor_name, int(radius)]
 		_:
 			return false
-	_append_chat("[스킬] %s %d단! %s (MP -%d)" % [skill_label, int(skill.get("tier", 1)), log_detail, mp_cost])
+	_append_chat("[스킬] %s %d단! %s (%s -%d)" % [skill_label, tier, log_detail, resource_key, cost_paid])
 	_refresh_hud()
 	return true
+
+
+## 돌진 — 바라보는 방향으로 달려가 처음 부딪힌 적에게 피해 + 기절.
+func _perform_dash(skill_id: String, tier: int, character: Dictionary, class_id: String) -> String:
+	var distance: float = SkillDataScript.value(skill_id, tier, "distance", 280.0)
+	var mult: float = SkillDataScript.value(skill_id, tier, "damage_mult", 1.6)
+	var stun_time: float = SkillDataScript.value(skill_id, tier, "stun_time", 1.2)
+	var face: float = float(_player.facing)
+	if face == 0.0:
+		face = 1.0
+	var dir: Vector2 = Vector2(face, 0.0)
+	var hit: TownActor = null
+	var travelled: float = 0.0
+	while travelled < distance:
+		var step: float = minf(DASH_STEP, distance - travelled)
+		var next: Vector2 = (_player.position + dir * step).round()
+		if not is_walkable(next):
+			break
+		_player.position = next
+		travelled += step
+		var near: Array = _monsters_in_radius(_player.position, DASH_HIT_RANGE)
+		if not near.is_empty():
+			hit = near[0]
+			break
+	if _fx != null:
+		_fx.spawn_spark(_player.position + Vector2(0.0, -36.0), Color(0.85, 0.9, 1.0, 1.0))
+	if hit == null:
+		return "앞으로 %dpx 돌진 — 적과 부딪히지 않음" % int(round(travelled))
+	var roll: Dictionary = _roll_skill_damage(hit, character, class_id, mult)
+	_apply_monster_damage(hit, int(roll["damage"]), bool(roll["crit"]), "melee")
+	_apply_monster_effect(hit, "stun", stun_time)
+	if _fx != null:
+		var origin: Vector2 = _player.position + Vector2(0.0, -36.0)
+		var ang: float = (hit.position + Vector2(0.0, -34.0) - origin).angle()
+		_fx.spawn_slash(origin, ang, Color(1.0, 0.9, 0.7, 1.0), 1.2)
+	return "%s에게 %d 피해 · %.1f초 기절" % [hit.actor_name, int(roll["damage"]), stun_time]
+
+
+## 텔레포트 — 바라보는 방향으로 짧은 거리 순간이동(걸을 수 있는 곳까지).
+func _perform_teleport(skill_id: String, tier: int) -> String:
+	var distance: float = SkillDataScript.value(skill_id, tier, "distance", 240.0)
+	var face: float = float(_player.facing)
+	if face == 0.0:
+		face = 1.0
+	var origin: Vector2 = _player.position
+	var best: Vector2 = origin
+	var travelled: float = 0.0
+	while travelled < distance:
+		var step: float = minf(DASH_STEP, distance - travelled)
+		var next: Vector2 = (best + Vector2(face * step, 0.0)).round()
+		if not is_walkable(next):
+			break
+		best = next
+		travelled += step
+	_player.position = best
+	if _fx != null:
+		_fx.spawn_spark(origin + Vector2(0.0, -36.0), Color(0.75, 0.7, 1.0, 1.0))
+		_fx.spawn_spark(best + Vector2(0.0, -36.0), Color(0.75, 0.7, 1.0, 1.0))
+	return "정면으로 %dpx 순간이동" % int(round(travelled))
+
+
+## 투사체 payload 의 effect(둔화 · 기절 · 속박 · 중독)를 맞은 몬스터에게 적용한다.
+func _apply_skill_effect_to_monster(mob: TownActor, effects: Dictionary) -> void:
+	if mob == null or not is_instance_valid(mob) or not mob.monster_is_alive() or effects.is_empty():
+		return
+	if effects.has("stun_time"):
+		_apply_monster_effect(mob, "stun", float(effects["stun_time"]))
+	if effects.has("root_time"):
+		_apply_monster_effect(mob, "root", float(effects["root_time"]))
+	if effects.has("slow_time") and effects.has("slow_pct"):
+		_apply_monster_effect(mob, "slow", float(effects["slow_time"]), float(effects["slow_pct"]))
+	if effects.has("poison_time") and effects.has("poison_dps"):
+		_apply_monster_effect(mob, "poison", float(effects["poison_time"]), float(effects["poison_dps"]))
+
+
+## 몬스터 상태이상 부여 — stun(완전 기절) · root(속박) · slow(둔화) · poison(중독 지속 피해).
+func _apply_monster_effect(mob: TownActor, kind: String, duration: float, power: float = 0.0) -> void:
+	if mob == null or not is_instance_valid(mob):
+		return
+	match kind:
+		"stun":
+			mob.monster_stun_time = maxf(mob.monster_stun_time, duration)
+			mob.set_walking(false)
+		"root":
+			mob.monster_root_time = maxf(mob.monster_root_time, duration)
+		"slow":
+			var prev_pct: float = mob.monster_slow_pct if mob.monster_slow_time > 0.0 else 0.0
+			mob.monster_slow_time = maxf(mob.monster_slow_time, duration)
+			mob.monster_slow_pct = maxf(prev_pct, power)
+		"poison":
+			mob.monster_poison_time = maxf(mob.monster_poison_time, duration)
+			mob.monster_poison_dps = maxf(mob.monster_poison_dps, power)
+			if mob.monster_poison_tick <= 0.0:
+				mob.monster_poison_tick = POISON_TICK_INTERVAL
+
+
+func _monster_speed_mult(mob: TownActor) -> float:
+	return 1.0 - clampf(mob.monster_slow_pct / 100.0, 0.0, 0.9)
+
+
+func _apply_poison_tick(mob: TownActor) -> void:
+	if mob == null or not mob.monster_is_alive():
+		return
+	var dmg: int = maxi(1, int(round(mob.monster_poison_dps)))
+	if _fx != null:
+		_fx.spawn_spark(mob.position + Vector2(0.0, -52.0 * mob.monster_scale), Color(0.55, 0.9, 0.35, 1.0))
+		_fx.spawn_damage(mob.position + Vector2(0.0, -120.0 * mob.monster_scale), dmg, false, false)
+	mob.flash_hit(0.1)
+	mob.monster_hp = maxi(0, mob.monster_hp - dmg)
+	_append_chat("[중독] %s에게 %d 지속 피해 (남은 HP %d)" % [mob.actor_name, dmg, mob.monster_hp])
+	if mob.monster_hp <= 0:
+		_kill_monster(mob)
+
+
+## 연속 사격 패시브 — 평타(활) 시 확률로 화살 한 발 더.
+func _apply_follow_up_passive(target: TownActor, character: Dictionary, _class_id: String, from_pos: Vector2, target_pos: Vector2, power: float, defense: float) -> void:
+	var tier: int = GameSession.passive_skill_tier("follow_up", character)
+	if tier <= 0:
+		return
+	var chance: float = SkillDataScript.value("follow_up", tier, "proc_chance_pct", 25.0) / 100.0
+	if _skill_rng.randf() >= chance:
+		return
+	var dmg_pct: float = SkillDataScript.value("follow_up", tier, "damage_pct", 55.0) / 100.0
+	var is_crit: bool = _rng.randf() < _player_crit_chance(character)
+	var dmg: int = maxi(1, int(round(power * dmg_pct * _rng.randf_range(0.85, 1.15) - defense)))
+	if is_crit:
+		dmg *= 2
+	if _fx != null:
+		var payload: Dictionary = {"target": target, "damage": dmg, "crit": is_crit, "style": "bow", "kind": "arrow", "skill": true, "skill_id": "follow_up"}
+		_fx.spawn_projectile("arrow", from_pos + Vector2(0.0, 12.0), target_pos + Vector2(0.0, 10.0), 1080.0, payload)
+	else:
+		_apply_monster_damage(target, dmg, is_crit, "bow")
+	if _player != null:
+		_append_chat("[스킬] 연속 사격! 화살 한 발 더 (%d 피해 예정)" % dmg)
+
+
+## 다중 베기 패시브 — 워리어 평타가 전방의 적 여러 마리를 동시에 벤다.
+func _apply_multi_slash_passive(primary: TownActor, character: Dictionary, class_id: String, style: String, power: float) -> void:
+	if style != "melee":
+		return
+	var tier: int = GameSession.passive_skill_tier("multi_slash", character)
+	if tier <= 0:
+		return
+	var max_targets: int = SkillDataScript.value_int("multi_slash", tier, "max_targets", 2)
+	if max_targets <= 1:
+		return
+	var face: float = float(_player.facing)
+	if face == 0.0:
+		face = 1.0
+	var attack_range: float = player_attack_range() + 8.0
+	var extras: Array = []
+	for m in _monsters:
+		var mob := m as TownActor
+		if mob == null or not mob.monster_is_alive() or mob == primary:
+			continue
+		var to_m: Vector2 = mob.position - _player.position
+		if to_m.length() > attack_range:
+			continue
+		if to_m.x * face < -4.0:
+			continue
+		extras.append(mob)
+	extras.sort_custom(func(a, b): return a.position.distance_to(_player.position) < b.position.distance_to(_player.position))
+	var count: int = mini(max_targets - 1, extras.size())
+	for i in range(count):
+		var mob: TownActor = extras[i]
+		var species: Dictionary = SPECIES.get(mob.monster_type_id, {})
+		var defense: float = float(species.get("def", 0))
+		var extra_crit: bool = _rng.randf() < _player_crit_chance(character)
+		var extra_dmg: int = maxi(1, int(round(power * _rng.randf_range(0.85, 1.15) - defense)))
+		if extra_crit:
+			extra_dmg *= 2
+		if _fx != null:
+			var origin: Vector2 = _player.position + Vector2(0.0, -36.0)
+			var ang: float = (mob.position + Vector2(0.0, -34.0) - origin).angle()
+			_fx.spawn_slash(origin, ang, Color(0.9, 0.95, 1.0, 1.0), 1.0)
+		_apply_monster_damage(mob, extra_dmg, extra_crit, style)
+
+
+## 화염의 고리 패시브 — 몸 주변을 맴도는 화염구가 일정 간격으로 반경 안의 적을 태운다.
+func _update_skill_passives(delta: float) -> void:
+	var tier: int = GameSession.passive_skill_tier("fire_ring")
+	if tier <= 0 or _player == null or _player_dead:
+		return
+	_fire_ring_angle = fmod(_fire_ring_angle + delta * 4.0, TAU)
+	_fire_ring_tick -= delta
+	if _fire_ring_tick > 0.0:
+		return
+	_fire_ring_tick = maxf(0.1, SkillDataScript.value("fire_ring", tier, "tick_interval", 0.7))
+	var radius: float = SkillDataScript.value("fire_ring", tier, "radius", 120.0)
+	var mult: float = SkillDataScript.value("fire_ring", tier, "damage_mult", 0.8)
+	var targets: Array = _monsters_in_radius(_player.position, radius)
+	if targets.is_empty():
+		return
+	var character: Dictionary = GameSession.active_character()
+	if character.is_empty():
+		return
+	var class_id: String = str(character.get("class", "mage"))
+	for mob in targets:
+		var roll: Dictionary = _roll_skill_damage(mob, character, class_id, mult)
+		_apply_monster_damage(mob, int(roll["damage"]), bool(roll["crit"]), "magic")
+		if _fx != null:
+			_fx.spawn_spark(mob.position + Vector2(0.0, -40.0), Color(1.0, 0.55, 0.2, 1.0))
+
+
+func _update_pending_meteors(delta: float) -> void:
+	if _pending_meteors.is_empty():
+		return
+	var remaining: Array = []
+	for m in _pending_meteors:
+		var meteor: Dictionary = m
+		meteor["time"] = float(meteor.get("time", 0.0)) - delta
+		if float(meteor["time"]) > 0.0:
+			remaining.append(meteor)
+		else:
+			_explode_meteor(meteor)
+	_pending_meteors = remaining
+
+
+func _explode_meteor(meteor: Dictionary) -> void:
+	var pos: Vector2 = meteor.get("pos", Vector2.ZERO)
+	var radius: float = float(meteor.get("radius", 200.0))
+	var mult: float = float(meteor.get("damage_mult", 3.0))
+	var character: Dictionary = GameSession.active_character()
+	if character.is_empty():
+		return
+	var class_id: String = str(character.get("class", "mage"))
+	var targets: Array = _monsters_in_radius(pos, radius)
+	var total: int = 0
+	for mob in targets:
+		var roll: Dictionary = _roll_skill_damage(mob, character, class_id, mult)
+		total += int(roll["damage"])
+		_apply_monster_damage(mob, int(roll["damage"]), bool(roll["crit"]), "magic")
+	if _fx != null:
+		_fx.spawn_magic_burst(pos, Color(1.0, 0.5, 0.12, 1.0))
+		_fx.spawn_slash(pos + Vector2(0.0, -20.0), 0.0, Color(1.0, 0.6, 0.25, 1.0), 2.4)
+	_append_chat("[스킬] 메테오 폭발! 반경 %dpx · %d마리에게 피해 (합 %d)" % [int(radius), targets.size(), total])
+	_refresh_hud()
+
+
+func barrier_hp() -> int:
+	return _barrier_hp
+
+
+func barrier_time() -> float:
+	return _barrier_time
+
+
+func bloodthirst_time() -> float:
+	return _bloodthirst_time
+
+
+func wind_blessing_time() -> float:
+	return _wind_blessing_time
+
+
+func pending_meteor_count() -> int:
+	return _pending_meteors.size()
+
+
+func set_skill_rng_seed(seed_value: int) -> void:
+	_skill_rng.seed = seed_value
+
+
+func _tick_buff_timers(delta: float) -> void:
+	if _bloodthirst_time > 0.0:
+		_bloodthirst_time = maxf(0.0, _bloodthirst_time - delta)
+		if _bloodthirst_time <= 0.0:
+			_bloodthirst_heal = 0
+	if _wind_blessing_time > 0.0:
+		_wind_blessing_time = maxf(0.0, _wind_blessing_time - delta)
+		if _wind_blessing_time <= 0.0:
+			_wind_blessing_def_pct = 0.0
+	if _barrier_time > 0.0:
+		_barrier_time = maxf(0.0, _barrier_time - delta)
+		if _barrier_time <= 0.0:
+			_barrier_hp = 0
+
+
+func _tick_skill_cooldowns(delta: float) -> void:
+	if _skill_cooldowns.is_empty():
+		return
+	var changed: bool = false
+	for sid in _skill_cooldowns.keys():
+		var remain: float = float(_skill_cooldowns[sid])
+		if remain > 0.0:
+			_skill_cooldowns[sid] = maxf(0.0, remain - delta)
+			changed = true
+	if changed:
+		_refresh_skill_bar()
 
 
 func _refresh_auto_hunt_button() -> void:

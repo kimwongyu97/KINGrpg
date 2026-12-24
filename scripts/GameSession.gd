@@ -1,6 +1,7 @@
 extends Node
 
 const CloudSaveScript := preload("res://scripts/CloudSave.gd")
+const SkillDataScript := preload("res://scripts/SkillData.gd")
 
 ## KINGrpg 세션 상태 (자동 로드).
 ## 타이틀에서 고른 로그인 모드와 계정당 3칸 캐릭터 슬롯을 보관한다.
@@ -63,23 +64,15 @@ const CLASS_INFO := {
 }
 
 ## ---------------------------------------------------------------------------
-## v17 직업별 스킬 — 스킬북으로 습득 · 1~4단
+## v18 직업별 스킬 — 21종(직업당 7개) · 스킬북 습득 · 1~4단 · 슬롯 2페이지(8칸)
 ## ---------------------------------------------------------------------------
-## 스킬 슬롯은 4칸(GDD 3장). 모든 스킬은 레벨업으로 자동 습득되지 않고
-## 가방의 스킬북 아이템을 사용해야 배워지며, 이미 배운 스킬의 더 높은 단 스킬북을 쓰면
-## 같은 스킬이 그 단으로 올라간다(4단이 가장 셈).
-## v17 에서는 1단(1레벨 스킬)만 구현되어 있고 2~4단 스킬북과 단계별 확정 수치는 미정이다.
-const SKILL_SLOT_COUNT := 4
-## 1레벨 스킬 3종 — 이름은 사용자 확정(워리어 슬래시 · 레인저 더블 샷 · 메이지 파이어볼).
-## tier 는 현재 구현된 1단 기준값이며, 2~4단 수치는 미정(추후 확정).
-## slot 은 스킬이 들어가는 슬롯 번호(0-based · 1번 슬롯 = 0).
-const SKILL_DEFS := {
-	"slash": {"name": "슬래시", "class": "warrior", "level": 1, "slot": 0, "tier": 1, "max_tier": 4, "desc": "앞의 적 하나를 크게 베는 기본기", "book": "skillbook_slash_t1"},
-	"double_shot": {"name": "더블 샷", "class": "ranger", "level": 1, "slot": 0, "tier": 1, "max_tier": 4, "desc": "가장 가까운 적에게 두 발을 빠르게 쏜다", "book": "skillbook_double_shot_t1"},
-	"fireball": {"name": "파이어볼", "class": "mage", "level": 1, "slot": 0, "tier": 1, "max_tier": 4, "desc": "가장 가까운 적에게 불덩이를 날린다", "book": "skillbook_fireball_t1"},
-}
-## 게임 시작 시 그 캐릭터 직업에 맞는 1레벨 스킬북 1개를 기본 지급한다(아래 ensure_game_data).
-## 스킬북의 추가 획득처(드랍 · 상점)는 아직 미정이라 어디에도 넣지 않았다.
+## 스킬 정의·밸런스·설명은 scripts/SkillDataScript.gd 한 곳에 모은다(SkillDataScript.DEFS · SkillDataScript.BALANCE).
+## 모든 스킬은 스킬북 아이템으로만 배워지며, 패시브 스킬은 슬롯 없이 즉시 자동 적용된다.
+## 스킬 슬롯은 4칸 단위 페이지 × 2페이지 = 8칸(액티브 스킬은 슬롯 1개씩, 소모품은 슬롯에 끼워 우선 사용).
+const SKILL_PAGE_SIZE := 4
+const SKILL_PAGE_COUNT := 2
+const SKILL_SLOT_COUNT := SKILL_PAGE_SIZE * SKILL_PAGE_COUNT
+var SKILL_DEFS: Dictionary = SkillDataScript.DEFS
 const STARTER_SKILLBOOK := {"warrior": "skillbook_slash_t1", "ranger": "skillbook_double_shot_t1", "mage": "skillbook_fireball_t1"}
 
 const STAT_ORDER := ["str", "vit", "int", "dex", "mp", "luk"]
@@ -252,10 +245,76 @@ const STARTER_GEAR := {
 const ITEM_INFO := {
 	"potion_hp": {"name": "체력 물약", "slot": "consumable", "stackable": true, "tier": "일반", "desc": "HP 50 회복", "effect": {"hp": 50}, "flavor": "붉게 빚어낸 체력 회복 물약. 한 병 마시면 상처가 아물고 기력이 돌아온다.", "price": 80, "color": Color(0.86, 0.27, 0.3, 1)},
 	"potion_mp": {"name": "마력 물약", "slot": "consumable", "stackable": true, "tier": "일반", "desc": "MP 30 회복", "effect": {"mp": 30}, "flavor": "푸른빛이 감도는 마력 회복 물약. 마나를 채워 마법을 이어 쓸 수 있게 한다.", "price": 100, "color": Color(0.27, 0.5, 0.9, 1)},
-	# --- v17 스킬북 — 1단 스킬북 3종만 구현(2~4단 스킬북은 미정). 추가 획득처(드랍·상점)는 미정 ---
-	"skillbook_slash_t1": {"name": "슬래시 스킬북 (1단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "warrior", "skill_id": "slash", "skill_tier": 1, "desc": "워리어 스킬 · 슬래시 1단 습득", "flavor": "검을 처음 쥔 모험가를 위한 낡은 기술서. 앞의 적 하나를 크게 베는 기본기 슬래시를 익힐 수 있다.", "price": 0, "color": Color(0.9, 0.42, 0.36, 1)},
-	"skillbook_double_shot_t1": {"name": "더블 샷 스킬북 (1단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "ranger", "skill_id": "double_shot", "skill_tier": 1, "desc": "레인저 스킬 · 더블 샷 1단 습득", "flavor": "활시위에 두 개의 화살을 재빠르게 거는 법을 적어 둔 기술서. 더블 샷을 익힐 수 있다.", "price": 0, "color": Color(0.4, 0.72, 0.44, 1)},
-	"skillbook_fireball_t1": {"name": "파이어볼 스킬북 (1단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "mage", "skill_id": "fireball", "skill_tier": 1, "desc": "메이지 스킬 · 파이어볼 1단 습득", "flavor": "손끝에 불꽃을 모아 던지는 주문이 담긴 기술서. 파이어볼을 익힐 수 있다.", "price": 0, "color": Color(0.92, 0.56, 0.22, 1)},
+	# --- v18 스킬북 — 21종 스킬 × 단계(1~4단 · 1·5레벨 스킬만 4단) = 69종. 획득처(드랍·상점·제작)는 미정 — 어디에도 배치하지 않는다 ---
+	"skillbook_slash_t1": {"name": "슬래시 스킬북 (1단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "warrior", "skill_id": "slash", "skill_tier": 1, "req_level": 1, "desc": "워리어 스킬 · 슬래시 1단 습득 (Lv.1)", "flavor": "앞의 적 하나를 크게 베는 기본기. 슬래시 1단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.9, 0.42, 0.36, 1)},
+	"skillbook_slash_t2": {"name": "슬래시 스킬북 (2단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "warrior", "skill_id": "slash", "skill_tier": 2, "req_level": 5, "desc": "워리어 스킬 · 슬래시 2단 습득 (Lv.5)", "flavor": "앞의 적 하나를 크게 베는 기본기. 슬래시 2단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.9, 0.42, 0.36, 1)},
+	"skillbook_slash_t3": {"name": "슬래시 스킬북 (3단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "warrior", "skill_id": "slash", "skill_tier": 3, "req_level": 10, "desc": "워리어 스킬 · 슬래시 3단 습득 (Lv.10)", "flavor": "앞의 적 하나를 크게 베는 기본기. 슬래시 3단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.9, 0.42, 0.36, 1)},
+	"skillbook_slash_t4": {"name": "슬래시 스킬북 (4단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "warrior", "skill_id": "slash", "skill_tier": 4, "req_level": 35, "desc": "워리어 스킬 · 슬래시 4단 습득 (Lv.35)", "flavor": "앞의 적 하나를 크게 베는 기본기. 슬래시 4단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.9, 0.42, 0.36, 1)},
+	"skillbook_mp_eater_t1": {"name": "MP 이터 스킬북 (1단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "warrior", "skill_id": "mp_eater", "skill_tier": 1, "req_level": 5, "desc": "워리어 스킬 · MP 이터 1단 습득 (Lv.5)", "flavor": "스킬 사용 시 마나 대신 체력을 소모한다. MP 이터 1단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.9, 0.42, 0.36, 1)},
+	"skillbook_mp_eater_t2": {"name": "MP 이터 스킬북 (2단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "warrior", "skill_id": "mp_eater", "skill_tier": 2, "req_level": 10, "desc": "워리어 스킬 · MP 이터 2단 습득 (Lv.10)", "flavor": "스킬 사용 시 마나 대신 체력을 소모한다. MP 이터 2단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.9, 0.42, 0.36, 1)},
+	"skillbook_mp_eater_t3": {"name": "MP 이터 스킬북 (3단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "warrior", "skill_id": "mp_eater", "skill_tier": 3, "req_level": 15, "desc": "워리어 스킬 · MP 이터 3단 습득 (Lv.15)", "flavor": "스킬 사용 시 마나 대신 체력을 소모한다. MP 이터 3단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.9, 0.42, 0.36, 1)},
+	"skillbook_mp_eater_t4": {"name": "MP 이터 스킬북 (4단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "warrior", "skill_id": "mp_eater", "skill_tier": 4, "req_level": 35, "desc": "워리어 스킬 · MP 이터 4단 습득 (Lv.35)", "flavor": "스킬 사용 시 마나 대신 체력을 소모한다. MP 이터 4단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.9, 0.42, 0.36, 1)},
+	"skillbook_dash_t1": {"name": "돌진 스킬북 (1단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "warrior", "skill_id": "dash", "skill_tier": 1, "req_level": 10, "desc": "워리어 스킬 · 돌진 1단 습득 (Lv.10)", "flavor": "앞으로 달려가 부딪히며 기절시킨다. 돌진 1단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.9, 0.42, 0.36, 1)},
+	"skillbook_dash_t2": {"name": "돌진 스킬북 (2단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "warrior", "skill_id": "dash", "skill_tier": 2, "req_level": 15, "desc": "워리어 스킬 · 돌진 2단 습득 (Lv.15)", "flavor": "앞으로 달려가 부딪히며 기절시킨다. 돌진 2단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.9, 0.42, 0.36, 1)},
+	"skillbook_dash_t3": {"name": "돌진 스킬북 (3단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "warrior", "skill_id": "dash", "skill_tier": 3, "req_level": 20, "desc": "워리어 스킬 · 돌진 3단 습득 (Lv.20)", "flavor": "앞으로 달려가 부딪히며 기절시킨다. 돌진 3단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.9, 0.42, 0.36, 1)},
+	"skillbook_iron_body_t1": {"name": "아이언 바디 스킬북 (1단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "warrior", "skill_id": "iron_body", "skill_tier": 1, "req_level": 15, "desc": "워리어 스킬 · 아이언 바디 1단 습득 (Lv.15)", "flavor": "최대 체력이 증가한다. 아이언 바디 1단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.9, 0.42, 0.36, 1)},
+	"skillbook_iron_body_t2": {"name": "아이언 바디 스킬북 (2단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "warrior", "skill_id": "iron_body", "skill_tier": 2, "req_level": 20, "desc": "워리어 스킬 · 아이언 바디 2단 습득 (Lv.20)", "flavor": "최대 체력이 증가한다. 아이언 바디 2단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.9, 0.42, 0.36, 1)},
+	"skillbook_iron_body_t3": {"name": "아이언 바디 스킬북 (3단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "warrior", "skill_id": "iron_body", "skill_tier": 3, "req_level": 25, "desc": "워리어 스킬 · 아이언 바디 3단 습득 (Lv.25)", "flavor": "최대 체력이 증가한다. 아이언 바디 3단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.9, 0.42, 0.36, 1)},
+	"skillbook_multi_slash_t1": {"name": "다중 베기 스킬북 (1단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "warrior", "skill_id": "multi_slash", "skill_tier": 1, "req_level": 20, "desc": "워리어 스킬 · 다중 베기 1단 습득 (Lv.20)", "flavor": "평타가 여러 마리를 동시에 타격한다. 다중 베기 1단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.9, 0.42, 0.36, 1)},
+	"skillbook_multi_slash_t2": {"name": "다중 베기 스킬북 (2단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "warrior", "skill_id": "multi_slash", "skill_tier": 2, "req_level": 25, "desc": "워리어 스킬 · 다중 베기 2단 습득 (Lv.25)", "flavor": "평타가 여러 마리를 동시에 타격한다. 다중 베기 2단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.9, 0.42, 0.36, 1)},
+	"skillbook_multi_slash_t3": {"name": "다중 베기 스킬북 (3단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "warrior", "skill_id": "multi_slash", "skill_tier": 3, "req_level": 30, "desc": "워리어 스킬 · 다중 베기 3단 습득 (Lv.30)", "flavor": "평타가 여러 마리를 동시에 타격한다. 다중 베기 3단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.9, 0.42, 0.36, 1)},
+	"skillbook_bloodthirst_t1": {"name": "피의 갈증 스킬북 (1단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "warrior", "skill_id": "bloodthirst", "skill_tier": 1, "req_level": 25, "desc": "워리어 스킬 · 피의 갈증 1단 습득 (Lv.25)", "flavor": "잠시 동안 적을 때리면 체력 회복. 피의 갈증 1단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.9, 0.42, 0.36, 1)},
+	"skillbook_bloodthirst_t2": {"name": "피의 갈증 스킬북 (2단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "warrior", "skill_id": "bloodthirst", "skill_tier": 2, "req_level": 30, "desc": "워리어 스킬 · 피의 갈증 2단 습득 (Lv.30)", "flavor": "잠시 동안 적을 때리면 체력 회복. 피의 갈증 2단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.9, 0.42, 0.36, 1)},
+	"skillbook_bloodthirst_t3": {"name": "피의 갈증 스킬북 (3단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "warrior", "skill_id": "bloodthirst", "skill_tier": 3, "req_level": 35, "desc": "워리어 스킬 · 피의 갈증 3단 습득 (Lv.35)", "flavor": "잠시 동안 적을 때리면 체력 회복. 피의 갈증 3단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.9, 0.42, 0.36, 1)},
+	"skillbook_whirlwind_t1": {"name": "회전 베기 스킬북 (1단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "warrior", "skill_id": "whirlwind", "skill_tier": 1, "req_level": 30, "desc": "워리어 스킬 · 회전 베기 1단 습득 (Lv.30)", "flavor": "주위를 한 바퀴 휘두르는 광역 공격. 회전 베기 1단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.9, 0.42, 0.36, 1)},
+	"skillbook_whirlwind_t2": {"name": "회전 베기 스킬북 (2단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "warrior", "skill_id": "whirlwind", "skill_tier": 2, "req_level": 35, "desc": "워리어 스킬 · 회전 베기 2단 습득 (Lv.35)", "flavor": "주위를 한 바퀴 휘두르는 광역 공격. 회전 베기 2단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.9, 0.42, 0.36, 1)},
+	"skillbook_whirlwind_t3": {"name": "회전 베기 스킬북 (3단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "warrior", "skill_id": "whirlwind", "skill_tier": 3, "req_level": 40, "desc": "워리어 스킬 · 회전 베기 3단 습득 (Lv.40)", "flavor": "주위를 한 바퀴 휘두르는 광역 공격. 회전 베기 3단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.9, 0.42, 0.36, 1)},
+	"skillbook_double_shot_t1": {"name": "더블 샷 스킬북 (1단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "ranger", "skill_id": "double_shot", "skill_tier": 1, "req_level": 1, "desc": "레인저 스킬 · 더블 샷 1단 습득 (Lv.1)", "flavor": "빠르게 두 발 쏜다. 더블 샷 1단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.4, 0.72, 0.44, 1)},
+	"skillbook_double_shot_t2": {"name": "더블 샷 스킬북 (2단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "ranger", "skill_id": "double_shot", "skill_tier": 2, "req_level": 5, "desc": "레인저 스킬 · 더블 샷 2단 습득 (Lv.5)", "flavor": "빠르게 두 발 쏜다. 더블 샷 2단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.4, 0.72, 0.44, 1)},
+	"skillbook_double_shot_t3": {"name": "더블 샷 스킬북 (3단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "ranger", "skill_id": "double_shot", "skill_tier": 3, "req_level": 10, "desc": "레인저 스킬 · 더블 샷 3단 습득 (Lv.10)", "flavor": "빠르게 두 발 쏜다. 더블 샷 3단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.4, 0.72, 0.44, 1)},
+	"skillbook_double_shot_t4": {"name": "더블 샷 스킬북 (4단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "ranger", "skill_id": "double_shot", "skill_tier": 4, "req_level": 35, "desc": "레인저 스킬 · 더블 샷 4단 습득 (Lv.35)", "flavor": "빠르게 두 발 쏜다. 더블 샷 4단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.4, 0.72, 0.44, 1)},
+	"skillbook_ankle_shot_t1": {"name": "발목 사격 스킬북 (1단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "ranger", "skill_id": "ankle_shot", "skill_tier": 1, "req_level": 5, "desc": "레인저 스킬 · 발목 사격 1단 습득 (Lv.5)", "flavor": "적을 느려지게 한다. 발목 사격 1단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.4, 0.72, 0.44, 1)},
+	"skillbook_ankle_shot_t2": {"name": "발목 사격 스킬북 (2단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "ranger", "skill_id": "ankle_shot", "skill_tier": 2, "req_level": 10, "desc": "레인저 스킬 · 발목 사격 2단 습득 (Lv.10)", "flavor": "적을 느려지게 한다. 발목 사격 2단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.4, 0.72, 0.44, 1)},
+	"skillbook_ankle_shot_t3": {"name": "발목 사격 스킬북 (3단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "ranger", "skill_id": "ankle_shot", "skill_tier": 3, "req_level": 15, "desc": "레인저 스킬 · 발목 사격 3단 습득 (Lv.15)", "flavor": "적을 느려지게 한다. 발목 사격 3단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.4, 0.72, 0.44, 1)},
+	"skillbook_ankle_shot_t4": {"name": "발목 사격 스킬북 (4단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "ranger", "skill_id": "ankle_shot", "skill_tier": 4, "req_level": 35, "desc": "레인저 스킬 · 발목 사격 4단 습득 (Lv.35)", "flavor": "적을 느려지게 한다. 발목 사격 4단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.4, 0.72, 0.44, 1)},
+	"skillbook_stun_shot_t1": {"name": "스턴 샷 스킬북 (1단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "ranger", "skill_id": "stun_shot", "skill_tier": 1, "req_level": 10, "desc": "레인저 스킬 · 스턴 샷 1단 습득 (Lv.10)", "flavor": "적을 완전 스턴 상태로 만든다. 스턴 샷 1단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.4, 0.72, 0.44, 1)},
+	"skillbook_stun_shot_t2": {"name": "스턴 샷 스킬북 (2단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "ranger", "skill_id": "stun_shot", "skill_tier": 2, "req_level": 15, "desc": "레인저 스킬 · 스턴 샷 2단 습득 (Lv.15)", "flavor": "적을 완전 스턴 상태로 만든다. 스턴 샷 2단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.4, 0.72, 0.44, 1)},
+	"skillbook_stun_shot_t3": {"name": "스턴 샷 스킬북 (3단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "ranger", "skill_id": "stun_shot", "skill_tier": 3, "req_level": 20, "desc": "레인저 스킬 · 스턴 샷 3단 습득 (Lv.20)", "flavor": "적을 완전 스턴 상태로 만든다. 스턴 샷 3단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.4, 0.72, 0.44, 1)},
+	"skillbook_weak_point_t1": {"name": "급소 간파 스킬북 (1단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "ranger", "skill_id": "weak_point", "skill_tier": 1, "req_level": 15, "desc": "레인저 스킬 · 급소 간파 1단 습득 (Lv.15)", "flavor": "크리티컬 확률이 증가한다. 급소 간파 1단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.4, 0.72, 0.44, 1)},
+	"skillbook_weak_point_t2": {"name": "급소 간파 스킬북 (2단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "ranger", "skill_id": "weak_point", "skill_tier": 2, "req_level": 20, "desc": "레인저 스킬 · 급소 간파 2단 습득 (Lv.20)", "flavor": "크리티컬 확률이 증가한다. 급소 간파 2단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.4, 0.72, 0.44, 1)},
+	"skillbook_weak_point_t3": {"name": "급소 간파 스킬북 (3단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "ranger", "skill_id": "weak_point", "skill_tier": 3, "req_level": 25, "desc": "레인저 스킬 · 급소 간파 3단 습득 (Lv.25)", "flavor": "크리티컬 확률이 증가한다. 급소 간파 3단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.4, 0.72, 0.44, 1)},
+	"skillbook_wind_blessing_t1": {"name": "바람의 가호 스킬북 (1단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "ranger", "skill_id": "wind_blessing", "skill_tier": 1, "req_level": 20, "desc": "레인저 스킬 · 바람의 가호 1단 습득 (Lv.20)", "flavor": "일정 시간 방어력이 증가한다. 바람의 가호 1단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.4, 0.72, 0.44, 1)},
+	"skillbook_wind_blessing_t2": {"name": "바람의 가호 스킬북 (2단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "ranger", "skill_id": "wind_blessing", "skill_tier": 2, "req_level": 25, "desc": "레인저 스킬 · 바람의 가호 2단 습득 (Lv.25)", "flavor": "일정 시간 방어력이 증가한다. 바람의 가호 2단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.4, 0.72, 0.44, 1)},
+	"skillbook_wind_blessing_t3": {"name": "바람의 가호 스킬북 (3단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "ranger", "skill_id": "wind_blessing", "skill_tier": 3, "req_level": 30, "desc": "레인저 스킬 · 바람의 가호 3단 습득 (Lv.30)", "flavor": "일정 시간 방어력이 증가한다. 바람의 가호 3단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.4, 0.72, 0.44, 1)},
+	"skillbook_poison_arrow_t1": {"name": "독화살 스킬북 (1단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "ranger", "skill_id": "poison_arrow", "skill_tier": 1, "req_level": 25, "desc": "레인저 스킬 · 독화살 1단 습득 (Lv.25)", "flavor": "맞으면 일정 시간 중독 지속 피해. 독화살 1단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.4, 0.72, 0.44, 1)},
+	"skillbook_poison_arrow_t2": {"name": "독화살 스킬북 (2단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "ranger", "skill_id": "poison_arrow", "skill_tier": 2, "req_level": 30, "desc": "레인저 스킬 · 독화살 2단 습득 (Lv.30)", "flavor": "맞으면 일정 시간 중독 지속 피해. 독화살 2단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.4, 0.72, 0.44, 1)},
+	"skillbook_poison_arrow_t3": {"name": "독화살 스킬북 (3단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "ranger", "skill_id": "poison_arrow", "skill_tier": 3, "req_level": 35, "desc": "레인저 스킬 · 독화살 3단 습득 (Lv.35)", "flavor": "맞으면 일정 시간 중독 지속 피해. 독화살 3단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.4, 0.72, 0.44, 1)},
+	"skillbook_follow_up_t1": {"name": "연속 사격 스킬북 (1단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "ranger", "skill_id": "follow_up", "skill_tier": 1, "req_level": 30, "desc": "레인저 스킬 · 연속 사격 1단 습득 (Lv.30)", "flavor": "평타 시 가끔 화살 한 발 더. 연속 사격 1단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.4, 0.72, 0.44, 1)},
+	"skillbook_follow_up_t2": {"name": "연속 사격 스킬북 (2단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "ranger", "skill_id": "follow_up", "skill_tier": 2, "req_level": 35, "desc": "레인저 스킬 · 연속 사격 2단 습득 (Lv.35)", "flavor": "평타 시 가끔 화살 한 발 더. 연속 사격 2단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.4, 0.72, 0.44, 1)},
+	"skillbook_follow_up_t3": {"name": "연속 사격 스킬북 (3단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "ranger", "skill_id": "follow_up", "skill_tier": 3, "req_level": 40, "desc": "레인저 스킬 · 연속 사격 3단 습득 (Lv.40)", "flavor": "평타 시 가끔 화살 한 발 더. 연속 사격 3단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.4, 0.72, 0.44, 1)},
+	"skillbook_fireball_t1": {"name": "파이어볼 스킬북 (1단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "mage", "skill_id": "fireball", "skill_tier": 1, "req_level": 1, "desc": "메이지 스킬 · 파이어볼 1단 습득 (Lv.1)", "flavor": "가장 가까운 적에게 불덩이를 날린다. 파이어볼 1단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.92, 0.56, 0.22, 1)},
+	"skillbook_fireball_t2": {"name": "파이어볼 스킬북 (2단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "mage", "skill_id": "fireball", "skill_tier": 2, "req_level": 5, "desc": "메이지 스킬 · 파이어볼 2단 습득 (Lv.5)", "flavor": "가장 가까운 적에게 불덩이를 날린다. 파이어볼 2단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.92, 0.56, 0.22, 1)},
+	"skillbook_fireball_t3": {"name": "파이어볼 스킬북 (3단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "mage", "skill_id": "fireball", "skill_tier": 3, "req_level": 10, "desc": "메이지 스킬 · 파이어볼 3단 습득 (Lv.10)", "flavor": "가장 가까운 적에게 불덩이를 날린다. 파이어볼 3단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.92, 0.56, 0.22, 1)},
+	"skillbook_fireball_t4": {"name": "파이어볼 스킬북 (4단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "mage", "skill_id": "fireball", "skill_tier": 4, "req_level": 35, "desc": "메이지 스킬 · 파이어볼 4단 습득 (Lv.35)", "flavor": "가장 가까운 적에게 불덩이를 날린다. 파이어볼 4단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.92, 0.56, 0.22, 1)},
+	"skillbook_flame_bind_t1": {"name": "화염 속박 스킬북 (1단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "mage", "skill_id": "flame_bind", "skill_tier": 1, "req_level": 5, "desc": "메이지 스킬 · 화염 속박 1단 습득 (Lv.5)", "flavor": "상대방을 못 움직이게 한다. 화염 속박 1단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.92, 0.56, 0.22, 1)},
+	"skillbook_flame_bind_t2": {"name": "화염 속박 스킬북 (2단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "mage", "skill_id": "flame_bind", "skill_tier": 2, "req_level": 10, "desc": "메이지 스킬 · 화염 속박 2단 습득 (Lv.10)", "flavor": "상대방을 못 움직이게 한다. 화염 속박 2단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.92, 0.56, 0.22, 1)},
+	"skillbook_flame_bind_t3": {"name": "화염 속박 스킬북 (3단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "mage", "skill_id": "flame_bind", "skill_tier": 3, "req_level": 15, "desc": "메이지 스킬 · 화염 속박 3단 습득 (Lv.15)", "flavor": "상대방을 못 움직이게 한다. 화염 속박 3단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.92, 0.56, 0.22, 1)},
+	"skillbook_flame_bind_t4": {"name": "화염 속박 스킬북 (4단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "mage", "skill_id": "flame_bind", "skill_tier": 4, "req_level": 35, "desc": "메이지 스킬 · 화염 속박 4단 습득 (Lv.35)", "flavor": "상대방을 못 움직이게 한다. 화염 속박 4단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.92, 0.56, 0.22, 1)},
+	"skillbook_teleport_t1": {"name": "텔레포트 스킬북 (1단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "mage", "skill_id": "teleport", "skill_tier": 1, "req_level": 10, "desc": "메이지 스킬 · 텔레포트 1단 습득 (Lv.10)", "flavor": "짧은 거리 순간이동. 텔레포트 1단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.92, 0.56, 0.22, 1)},
+	"skillbook_teleport_t2": {"name": "텔레포트 스킬북 (2단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "mage", "skill_id": "teleport", "skill_tier": 2, "req_level": 15, "desc": "메이지 스킬 · 텔레포트 2단 습득 (Lv.15)", "flavor": "짧은 거리 순간이동. 텔레포트 2단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.92, 0.56, 0.22, 1)},
+	"skillbook_teleport_t3": {"name": "텔레포트 스킬북 (3단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "mage", "skill_id": "teleport", "skill_tier": 3, "req_level": 20, "desc": "메이지 스킬 · 텔레포트 3단 습득 (Lv.20)", "flavor": "짧은 거리 순간이동. 텔레포트 3단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.92, 0.56, 0.22, 1)},
+	"skillbook_mana_spring_t1": {"name": "마력의 샘 스킬북 (1단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "mage", "skill_id": "mana_spring", "skill_tier": 1, "req_level": 15, "desc": "메이지 스킬 · 마력의 샘 1단 습득 (Lv.15)", "flavor": "최대 마나가 증가한다. 마력의 샘 1단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.92, 0.56, 0.22, 1)},
+	"skillbook_mana_spring_t2": {"name": "마력의 샘 스킬북 (2단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "mage", "skill_id": "mana_spring", "skill_tier": 2, "req_level": 20, "desc": "메이지 스킬 · 마력의 샘 2단 습득 (Lv.20)", "flavor": "최대 마나가 증가한다. 마력의 샘 2단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.92, 0.56, 0.22, 1)},
+	"skillbook_mana_spring_t3": {"name": "마력의 샘 스킬북 (3단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "mage", "skill_id": "mana_spring", "skill_tier": 3, "req_level": 25, "desc": "메이지 스킬 · 마력의 샘 3단 습득 (Lv.25)", "flavor": "최대 마나가 증가한다. 마력의 샘 3단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.92, 0.56, 0.22, 1)},
+	"skillbook_fire_ring_t1": {"name": "화염의 고리 스킬북 (1단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "mage", "skill_id": "fire_ring", "skill_tier": 1, "req_level": 20, "desc": "메이지 스킬 · 화염의 고리 1단 습득 (Lv.20)", "flavor": "몸 주변을 맴도는 화염구. 화염의 고리 1단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.92, 0.56, 0.22, 1)},
+	"skillbook_fire_ring_t2": {"name": "화염의 고리 스킬북 (2단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "mage", "skill_id": "fire_ring", "skill_tier": 2, "req_level": 25, "desc": "메이지 스킬 · 화염의 고리 2단 습득 (Lv.25)", "flavor": "몸 주변을 맴도는 화염구. 화염의 고리 2단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.92, 0.56, 0.22, 1)},
+	"skillbook_fire_ring_t3": {"name": "화염의 고리 스킬북 (3단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "mage", "skill_id": "fire_ring", "skill_tier": 3, "req_level": 30, "desc": "메이지 스킬 · 화염의 고리 3단 습득 (Lv.30)", "flavor": "몸 주변을 맴도는 화염구. 화염의 고리 3단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.92, 0.56, 0.22, 1)},
+	"skillbook_barrier_t1": {"name": "배리어 스킬북 (1단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "mage", "skill_id": "barrier", "skill_tier": 1, "req_level": 25, "desc": "메이지 스킬 · 배리어 1단 습득 (Lv.25)", "flavor": "일정량의 데미지를 흡수하는 보호막. 배리어 1단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.92, 0.56, 0.22, 1)},
+	"skillbook_barrier_t2": {"name": "배리어 스킬북 (2단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "mage", "skill_id": "barrier", "skill_tier": 2, "req_level": 30, "desc": "메이지 스킬 · 배리어 2단 습득 (Lv.30)", "flavor": "일정량의 데미지를 흡수하는 보호막. 배리어 2단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.92, 0.56, 0.22, 1)},
+	"skillbook_barrier_t3": {"name": "배리어 스킬북 (3단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "mage", "skill_id": "barrier", "skill_tier": 3, "req_level": 35, "desc": "메이지 스킬 · 배리어 3단 습득 (Lv.35)", "flavor": "일정량의 데미지를 흡수하는 보호막. 배리어 3단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.92, 0.56, 0.22, 1)},
+	"skillbook_meteor_t1": {"name": "메테오 스킬북 (1단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "mage", "skill_id": "meteor", "skill_tier": 1, "req_level": 30, "desc": "메이지 스킬 · 메테오 1단 습득 (Lv.30)", "flavor": "하늘에서 큰 화염 덩어리가 떨어져 넓게 터진다. 메테오 1단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.92, 0.56, 0.22, 1)},
+	"skillbook_meteor_t2": {"name": "메테오 스킬북 (2단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "mage", "skill_id": "meteor", "skill_tier": 2, "req_level": 35, "desc": "메이지 스킬 · 메테오 2단 습득 (Lv.35)", "flavor": "하늘에서 큰 화염 덩어리가 떨어져 넓게 터진다. 메테오 2단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.92, 0.56, 0.22, 1)},
+	"skillbook_meteor_t3": {"name": "메테오 스킬북 (3단)", "slot": "skillbook", "stackable": true, "tier": "일반", "class": "mage", "skill_id": "meteor", "skill_tier": 3, "req_level": 40, "desc": "메이지 스킬 · 메테오 3단 습득 (Lv.40)", "flavor": "하늘에서 큰 화염 덩어리가 떨어져 넓게 터진다. 메테오 3단을 익힐 수 있는 기술서. 가방에서 사용하면 배우거나 더 높은 단으로 올라간다.", "price": 0, "color": Color(0.92, 0.56, 0.22, 1)},
 	# --- v14 직업 전용 장비 카탈로그 — 상점 normal Lv.1·5·10·20·30·40·48 (전사·궁수·법사 전용) ---
 	# weapon — normal 상점 장비
 	"starter_sword": {"name": "초보자의 검", "slot": "weapon", "class": "warrior", "icon": "sword", "tier": "일반", "grade": "normal", "req_level": 1, "bonus": {"atk": 4}, "desc": "공격 +4", "flavor": "초보 모험가에게 어울리는 소박한 장비. 묵직한 검날이 단단한 위용을 뽐낸다.", "price": 350, "color": Color(0.95, 0.96, 0.98, 1)},
@@ -1482,7 +1541,7 @@ func ensure_game_data(character: Dictionary) -> void:
 
 
 ## ---------------------------------------------------------------------------
-## v17 스킬 — 스킬북 사용 · 슬롯 4칸 · 1~4단
+## v18 스킬 — 스킬북 습득 · 21종 · 1~4단 · 슬롯 2페이지(8칸) · 슬롯 소모품
 ## ---------------------------------------------------------------------------
 func skill_def(skill_id: String) -> Dictionary:
 	return SKILL_DEFS.get(skill_id, {})
@@ -1492,16 +1551,22 @@ func skill_name(skill_id: String) -> String:
 	return str(skill_def(skill_id).get("name", skill_id))
 
 
+func skill_required_level(skill_id: String, tier: int) -> int:
+	return SkillDataScript.required_level(skill_id, tier)
+
+
+## 스킬 설명란 — 확정 효과 + 임시 수치(피해 배율 · MP · 쿨타임 · 지속시간 · 회복량 등).
+func skill_description(skill_id: String, tier: int = 1) -> String:
+	return SkillDataScript.description(skill_id, tier)
+
+
 ## 직업별 1레벨 스킬 ID — 워리어 slash · 레인저 double_shot · 메이지 fireball.
 func skill_for_class(class_id: String) -> String:
-	var wanted: String = class_id
-	if wanted == "novice":
-		wanted = "warrior"
-	for skill_id in SKILL_DEFS:
-		var def: Dictionary = SKILL_DEFS[skill_id]
-		if str(def.get("class", "")) == wanted and int(def.get("level", 1)) == 1:
-			return str(skill_id)
-	return ""
+	return SkillDataScript.class_level_one_skill(class_id)
+
+
+func skills_for_class(class_id: String) -> Array:
+	return SkillDataScript.skills_for_class(class_id)
 
 
 func skill_name_for_class(class_id: String) -> String:
@@ -1515,7 +1580,17 @@ func skillbook_for_class(class_id: String) -> String:
 	return str(STARTER_SKILLBOOK.get(class_id, ""))
 
 
-## 캐릭터 스킬슬롯 4칸을 항상 보장한다. 칸은 null 또는 {"id": skill_id, "tier": 1~4}.
+func is_skillbook(item_id: String) -> bool:
+	return str(item_info(item_id).get("slot", "")) == "skillbook"
+
+
+func skillbook_required_level_for_item(item_id: String) -> int:
+	var info: Dictionary = item_info(item_id)
+	return SkillDataScript.required_level(str(info.get("skill_id", "")), int(info.get("skill_tier", 0)))
+
+
+## 캐릭터 스킬슬롯 8칸(2페이지 × 4칸)을 항상 보장한다.
+## 칸은 null · 스킬 {"id": skill_id, "tier": 1~4} · 소모품 {"item": item_id} 또는 둘 다(소모품 우선).
 func ensure_character_skills(character: Dictionary) -> void:
 	if character.is_empty():
 		return
@@ -1523,20 +1598,37 @@ func ensure_character_skills(character: Dictionary) -> void:
 	var out: Array = []
 	for i in range(SKILL_SLOT_COUNT):
 		var entry = source[i] if typeof(source) == TYPE_ARRAY and i < (source as Array).size() else null
-		if typeof(entry) == TYPE_DICTIONARY and not (entry as Dictionary).is_empty() and SKILL_DEFS.has(str(entry.get("id", ""))):
-			var tier: int = clampi(int(entry.get("tier", 1)), 1, int(skill_def(str(entry["id"])).get("max_tier", 4)))
-			out.append({"id": str(entry["id"]), "tier": tier})
-		else:
-			out.append(null)
+		var normalized = null
+		if typeof(entry) == TYPE_DICTIONARY and not (entry as Dictionary).is_empty():
+			var slot_dict: Dictionary = {}
+			var skill_id: String = str(entry.get("id", ""))
+			if SKILL_DEFS.has(skill_id) and bool(skill_def(skill_id).get("active", false)):
+				slot_dict["id"] = skill_id
+				slot_dict["tier"] = clampi(int(entry.get("tier", 1)), 1, SkillDataScript.max_tier(skill_id))
+			var slot_item: String = str(entry.get("item", ""))
+			if slot_item != "" and str(item_info(slot_item).get("slot", "")) == "consumable":
+				slot_dict["item"] = slot_item
+			if not slot_dict.is_empty():
+				normalized = slot_dict
+		out.append(normalized)
 	character["skills"] = out
+	# 패시브 스킬 — 슬롯 없이 {skill_id: tier} 로 보관한다.
+	var passives_source = character.get("passive_skills", null)
+	var passives: Dictionary = {}
+	if typeof(passives_source) == TYPE_DICTIONARY:
+		for raw_id in passives_source:
+			var pid: String = str(raw_id)
+			if SKILL_DEFS.has(pid) and not bool(skill_def(pid).get("active", true)):
+				passives[pid] = clampi(int(passives_source[raw_id]), 1, SkillDataScript.max_tier(pid))
+	character["passive_skills"] = passives
 
 
 func character_skill_slots(character = null) -> Array:
 	var ch: Dictionary = active_character() if character == null else character
 	if ch.is_empty():
-		return [null, null, null, null]
+		return [null, null, null, null, null, null, null, null]
 	ensure_character_skills(ch)
-	return ch.get("skills", [null, null, null, null])
+	return ch.get("skills", [])
 
 
 func character_slot_skill(slot_index: int, character = null) -> Dictionary:
@@ -1544,29 +1636,71 @@ func character_slot_skill(slot_index: int, character = null) -> Dictionary:
 	if slot_index < 0 or slot_index >= slots.size():
 		return {}
 	var entry = slots[slot_index]
-	if typeof(entry) == TYPE_DICTIONARY and not (entry as Dictionary).is_empty():
+	if typeof(entry) == TYPE_DICTIONARY and not (entry as Dictionary).is_empty() and str((entry as Dictionary).get("id", "")) != "":
 		return entry
 	return {}
 
 
-## 활성 캐릭터가 배운 첫 번째 스킬(1번 슬롯 우선) — 사냥터 스킬 버튼(1번)이 쓴다.
+func character_slot_item(slot_index: int, character = null) -> String:
+	var slots: Array = character_skill_slots(character)
+	if slot_index < 0 or slot_index >= slots.size():
+		return ""
+	var entry = slots[slot_index]
+	if typeof(entry) == TYPE_DICTIONARY and not (entry as Dictionary).is_empty():
+		return str((entry as Dictionary).get("item", ""))
+	return ""
+
+
+## 활성 캐릭터가 배운 첫 번째 스킬(1번 슬롯 우선).
 func active_skill() -> Dictionary:
-	var slots: Array = character_skill_slots(active_character())
-	for entry in slots:
-		if typeof(entry) == TYPE_DICTIONARY and not (entry as Dictionary).is_empty():
+	for entry in character_skill_slots(active_character()):
+		if typeof(entry) == TYPE_DICTIONARY and str(entry.get("id", "")) != "":
 			return entry
 	return {}
 
 
-func character_has_skill(skill_id: String, character = null) -> bool:
-	for entry in character_skill_slots(character):
+func passive_skill_tier(skill_id: String, character = null) -> int:
+	var ch: Dictionary = active_character() if character == null else character
+	if ch.is_empty():
+		return 0
+	ensure_character_skills(ch)
+	return int(ch.get("passive_skills", {}).get(skill_id, 0))
+
+
+func character_has_passive(skill_id: String, character = null) -> bool:
+	return passive_skill_tier(skill_id, character) > 0
+
+
+## 배운 스킬의 현재 단계(액티브 슬롯 또는 패시브 표) — 미습득이면 0.
+func character_skill_tier(skill_id: String, character = null) -> int:
+	var ch: Dictionary = active_character() if character == null else character
+	if ch.is_empty():
+		return 0
+	for entry in character_skill_slots(ch):
 		if typeof(entry) == TYPE_DICTIONARY and str(entry.get("id", "")) == skill_id:
-			return true
-	return false
+			return int(entry.get("tier", 1))
+	return passive_skill_tier(skill_id, ch)
 
 
-## 스킬 습득·단계 상승 규칙 — 직업 일치 · 같은 스킬이면 높은 단으로 덮어씀(4단이 가장 셈).
-## 스킬북 사용(use_item)과 테스트가 함께 쓴다. 아이템 소모는 호출한 쪽(use_item)이 처리한다.
+func character_has_skill(skill_id: String, character = null) -> bool:
+	return character_skill_tier(skill_id, character) > 0
+
+
+func _find_skill_slot(skill_id: String, character: Dictionary) -> int:
+	var slots: Array = character_skill_slots(character)
+	for i in range(slots.size()):
+		var entry = slots[i]
+		if typeof(entry) == TYPE_DICTIONARY and str(entry.get("id", "")) == skill_id:
+			return i
+	return -1
+
+
+## 스킬 습득·단계 상승 규칙
+##  - 직업 불일치 거부(미소모) · 레벨 미달 거부(미소모) · 같은/낮은 단 거부(미소모)
+##  - 같은 스킬의 더 높은 단이면 그 스킬을 해당 단으로 올린다(같은 스킬 1개를 덮어씀)
+##  - 패시브는 슬롯 없이 passive_skills 에 저장되고 즉시 자동 적용된다
+##  - 액티브는 빈 스킬 슬롯(1~8번) 중 첫 칸에 들어간다
+## 스킬북 아이템 소모는 호출한 쪽(use_item)이 처리한다.
 func learn_skill(skill_id: String, tier: int) -> Dictionary:
 	var character: Dictionary = active_character()
 	if character.is_empty():
@@ -1578,31 +1712,109 @@ func learn_skill(skill_id: String, tier: int) -> Dictionary:
 	var req_class: String = str(def.get("class", ""))
 	if req_class != class_id:
 		return {"ok": false, "wrong_class": true, "error": "다른 직업(%s)의 스킬북입니다." % str(CLASS_INFO.get(req_class, {}).get("name", req_class))}
-	var max_tier: int = int(def.get("max_tier", 4))
-	if tier < 1 or tier > max_tier:
-		return {"ok": false, "error": "스킬 단계는 1~%d단까지입니다." % max_tier}
+	var max_tier_value: int = SkillDataScript.max_tier(skill_id)
+	if tier < 1 or tier > max_tier_value:
+		return {"ok": false, "error": "스킬 단계는 1~%d단까지입니다." % max_tier_value}
 	var skill_label: String = str(def.get("name", skill_id))
+	var required_lv: int = SkillDataScript.required_level(skill_id, tier)
+	var level_now: int = int(character.get("level", 1))
+	if required_lv > 0 and level_now < required_lv:
+		return {"ok": false, "level_too_low": true, "required_level": required_lv, "error": "레벨이 부족합니다 — %s %d단은 Lv.%d부터 (현재 Lv.%d)" % [skill_label, tier, required_lv, level_now]}
 	ensure_character_skills(character)
+	var is_active_skill: bool = bool(def.get("active", false))
+	var current_tier: int = character_skill_tier(skill_id, character)
+	if current_tier > 0:
+		if tier <= current_tier:
+			return {"ok": false, "already": true, "error": "이미 %s %d단을 배웠습니다." % [skill_label, current_tier]}
+		if is_active_skill:
+			var slot_i: int = _find_skill_slot(skill_id, character)
+			(character["skills"][slot_i] as Dictionary)["tier"] = tier
+			return {"ok": true, "learned": false, "upgraded": true, "passive": false, "skill_id": skill_id, "skill_name": skill_label, "name": skill_label, "tier": tier, "slot": slot_i}
+		character["passive_skills"][skill_id] = tier
+		recompute_effective_vitals(character, false)
+		return {"ok": true, "learned": false, "upgraded": true, "passive": true, "skill_id": skill_id, "skill_name": skill_label, "name": skill_label, "tier": tier, "slot": -1}
+	if not is_active_skill:
+		character["passive_skills"][skill_id] = tier
+		recompute_effective_vitals(character, false)
+		return {"ok": true, "learned": true, "upgraded": false, "passive": true, "skill_id": skill_id, "skill_name": skill_label, "name": skill_label, "tier": tier, "slot": -1}
 	var slots: Array = character["skills"]
+	var target_slot: int = -1
 	for i in range(slots.size()):
 		var entry = slots[i]
-		if typeof(entry) == TYPE_DICTIONARY and str(entry.get("id", "")) == skill_id:
-			var current_tier: int = int(entry.get("tier", 1))
-			if tier <= current_tier:
-				return {"ok": false, "already": true, "error": "이미 %s %d단을 배웠습니다." % [skill_label, current_tier]}
-			entry["tier"] = tier
-			return {"ok": true, "learned": false, "upgraded": true, "skill_id": skill_id, "skill_name": skill_label, "name": skill_label, "tier": tier, "slot": i}
-	var target_slot: int = clampi(int(def.get("slot", 0)), 0, SKILL_SLOT_COUNT - 1)
-	if typeof(slots[target_slot]) == TYPE_DICTIONARY:
-		target_slot = -1
-		for i in range(slots.size()):
-			if slots[i] == null:
-				target_slot = i
-				break
+		if entry == null:
+			target_slot = i
+			break
+		if typeof(entry) == TYPE_DICTIONARY and str((entry as Dictionary).get("id", "")) == "":
+			target_slot = i
+			break
 	if target_slot < 0:
 		return {"ok": false, "error": "스킬 슬롯이 가득 찼습니다."}
-	slots[target_slot] = {"id": skill_id, "tier": tier}
-	return {"ok": true, "learned": true, "upgraded": false, "skill_id": skill_id, "skill_name": skill_label, "name": skill_label, "tier": tier, "slot": target_slot}
+	if typeof(slots[target_slot]) == TYPE_DICTIONARY:
+		(slots[target_slot] as Dictionary)["id"] = skill_id
+		(slots[target_slot] as Dictionary)["tier"] = tier
+	else:
+		slots[target_slot] = {"id": skill_id, "tier": tier}
+	return {"ok": true, "learned": true, "upgraded": false, "passive": false, "skill_id": skill_id, "skill_name": skill_label, "name": skill_label, "tier": tier, "slot": target_slot}
+
+
+## 슬롯에 소모품(물약 등)을 끼운다 — 스킬 칸이든 빈 칸이든 소모품을 붙일 수 있고, 터치 시 소모품이 우선이다.
+func assign_consumable_to_slot(slot_index: int, item_id: String) -> Dictionary:
+	var character: Dictionary = active_character()
+	if character.is_empty():
+		return {"ok": false, "error": "캐릭터 정보를 찾을 수 없습니다."}
+	if slot_index < 0 or slot_index >= SKILL_SLOT_COUNT:
+		return {"ok": false, "error": "없는 스킬 슬롯입니다."}
+	var info: Dictionary = item_info(item_id)
+	if str(info.get("slot", "")) != "consumable":
+		return {"ok": false, "error": "소모품만 슬롯에 장착할 수 있습니다."}
+	if inventory_item_count(item_id) <= 0:
+		return {"ok": false, "error": "가방에 %s이(가) 없습니다." % item_name(item_id)}
+	var slots: Array = character_skill_slots(character)
+	var entry = slots[slot_index]
+	if typeof(entry) == TYPE_DICTIONARY:
+		(entry as Dictionary)["item"] = item_id
+	else:
+		slots[slot_index] = {"item": item_id}
+	return {"ok": true, "slot": slot_index, "item_id": item_id, "name": item_name(item_id)}
+
+
+func clear_slot_consumable(slot_index: int) -> bool:
+	var character: Dictionary = active_character()
+	if character.is_empty():
+		return false
+	var slots: Array = character_skill_slots(character)
+	if slot_index < 0 or slot_index >= slots.size():
+		return false
+	var entry = slots[slot_index]
+	if typeof(entry) != TYPE_DICTIONARY:
+		return false
+	if not (entry as Dictionary).has("item"):
+		return false
+	(entry as Dictionary).erase("item")
+	if (entry as Dictionary).is_empty():
+		slots[slot_index] = null
+	return true
+
+
+## 슬롯의 소모품을 사용한다 — 가방의 같은 물약 스택 1개를 소모하고, 재고가 0이면 슬롯에서 해제한다.
+func use_slot_consumable(slot_index: int) -> Dictionary:
+	var item_id: String = character_slot_item(slot_index)
+	if item_id == "":
+		return {"ok": false, "error": "이 슬롯에는 소모품이 없습니다."}
+	var uid: int = -1
+	for item in active_inventory():
+		if typeof(item) == TYPE_DICTIONARY and str(item.get("id", "")) == item_id and int(item.get("count", 0)) > 0:
+			uid = int(item.get("uid", -1))
+			break
+	if uid < 0:
+		clear_slot_consumable(slot_index)
+		return {"ok": false, "error": "%s이(가) 가방에 없어 슬롯에서 해제했습니다." % item_name(item_id)}
+	var result: Dictionary = use_item(uid)
+	result["slot"] = slot_index
+	if bool(result.get("ok", false)) and inventory_item_count(item_id) <= 0:
+		clear_slot_consumable(slot_index)
+		result["slot_cleared"] = true
+	return result
 
 
 ## 기존 세이브(스킬북 지급 전) 첫 입장 시 직업에 맞는 1레벨 스킬북을 1번만 지급한다.
@@ -2098,6 +2310,21 @@ func recompute_effective_vitals(character: Dictionary, clamp_vitals: bool = true
 	var mp_exact: float = float(character.get("max_mana_exact", float(character.get("max_mana", 50))))
 	var max_hp: int = maxi(1, int(round(hp_exact)) + equipment_hp_bonus(character))
 	var max_mana: int = maxi(0, int(round(mp_exact)) + equipment_mp_bonus(character))
+	# v18 패시브 — 아이언 바디(최대 체력 %) · 마력의 샘(최대 마나 %). 미습득이면 0% 로 기존 값 그대로.
+	var hp_pct: int = 0
+	var mp_pct: int = 0
+	var passives = character.get("passive_skills", null)
+	if typeof(passives) == TYPE_DICTIONARY:
+		var iron_tier: int = int(passives.get("iron_body", 0))
+		if iron_tier > 0:
+			hp_pct = SkillDataScript.value_int("iron_body", iron_tier, "max_hp_pct")
+		var spring_tier: int = int(passives.get("mana_spring", 0))
+		if spring_tier > 0:
+			mp_pct = SkillDataScript.value_int("mana_spring", spring_tier, "max_mp_pct")
+	if hp_pct > 0:
+		max_hp = maxi(1, int(round(float(max_hp) * (1.0 + float(hp_pct) / 100.0))))
+	if mp_pct > 0:
+		max_mana = maxi(0, int(round(float(max_mana) * (1.0 + float(mp_pct) / 100.0))))
 	character["max_hp"] = max_hp
 	character["max_mana"] = max_mana
 	if clamp_vitals:
@@ -2385,10 +2612,10 @@ func use_item(uid: int) -> Dictionary:
 	var item: Dictionary = inventory[index]
 	var item_id: String = str(item.get("id", ""))
 	var info: Dictionary = item_info(item_id)
-	# v17 스킬북 — 사용하면 해당 스킬을 배우거나 더 높은 단으로 올린다(직업 불일치는 거부 · 미소모).
+	# v18 스킬북 — 사용하면 해당 스킬을 배우거나 더 높은 단으로 올린다(직업·레벨 미달 · 낮은 단 거부 · 미소모).
 	var skill_id: String = str(info.get("skill_id", ""))
 	if skill_id != "":
-		var book_tier: int = int(info.get("skill_tier", int(skill_def(skill_id).get("tier", 1))))
+		var book_tier: int = int(info.get("skill_tier", 1))
 		var learn_result: Dictionary = learn_skill(skill_id, book_tier)
 		if not bool(learn_result.get("ok", false)):
 			return learn_result

@@ -157,6 +157,14 @@ var monster_flash: float = 0.0
 var monster_dying_time: float = 0.0
 var monster_knock: Vector2 = Vector2.ZERO
 var monster_bob_phase: float = 0.0
+## v18 몬스터 상태이상 — 완전 기절 · 둔화 · 속박(이동 불가) · 중독(초당 지속 피해)
+var monster_stun_time: float = 0.0
+var monster_slow_time: float = 0.0
+var monster_slow_pct: float = 0.0
+var monster_root_time: float = 0.0
+var monster_poison_time: float = 0.0
+var monster_poison_tick: float = 0.0
+var monster_poison_dps: float = 0.0
 ## 포탈 이름표 둘째 줄(태그) — 사냥터 포탈은 "[이동]" 같은 라벨을 직접 지정한다.
 var portal_tag: String = ""
 ## 피격 플래시(플레이어 · 몬스터 공용) 남은 시간.
@@ -343,8 +351,34 @@ func configure_as_online_player(data: Dictionary) -> void:
 
 
 ## 사냥터 몬스터(슬라임)로 설정 — 2x 도트 몬스터 스프라이트를 그리고 빨간 타겟 링 대상이 된다.
+## 몬스터 상태이상(기절 · 둔화 · 속박 · 중독)을 모두 지운다 — 리스폰 · 사망 시.
+func clear_monster_statuses() -> void:
+	monster_stun_time = 0.0
+	monster_slow_time = 0.0
+	monster_slow_pct = 0.0
+	monster_root_time = 0.0
+	monster_poison_time = 0.0
+	monster_poison_tick = 0.0
+	monster_poison_dps = 0.0
+
+
+## 현재 걸려 있는 상태이상을 요약한 문자열(테스트 · 안내용).
+func monster_status_summary() -> String:
+	var parts: Array = []
+	if monster_stun_time > 0.0:
+		parts.append("기절 %.1f초" % monster_stun_time)
+	if monster_root_time > 0.0:
+		parts.append("속박 %.1f초" % monster_root_time)
+	if monster_slow_time > 0.0:
+		parts.append("둔화 %d%% %.1f초" % [int(round(monster_slow_pct)), monster_slow_time])
+	if monster_poison_time > 0.0:
+		parts.append("중독 초당 %d %.1f초" % [int(round(monster_poison_dps)), monster_poison_time])
+	return " · ".join(parts)
+
+
 func configure_as_monster(type_id: String, display_name: String, sprite_name: String, max_hp: int, sprite_scale: float = 1.0, named: bool = false) -> void:
 	actor_name = display_name
+	clear_monster_statuses()
 	monster_type_id = type_id
 	monster_sprite_name = sprite_name
 	monster_max_hp = maxi(max_hp, 1)
@@ -402,6 +436,7 @@ func flash_hit(duration: float = 0.16) -> void:
 func start_monster_death() -> void:
 	if not is_monster:
 		return
+	clear_monster_statuses()
 	monster_state = "dying"
 	monster_dying_time = 0.0
 	monster_aggro = 0.0
@@ -417,6 +452,7 @@ func revive_monster(max_hp: int = -1) -> void:
 	if max_hp > 0:
 		monster_max_hp = max_hp
 	monster_hp = monster_max_hp
+	clear_monster_statuses()
 	monster_state = "alive"
 	monster_dying_time = 0.0
 	monster_flash = 0.0

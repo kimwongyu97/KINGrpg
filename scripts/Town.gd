@@ -1,5 +1,7 @@
 extends Node2D
 
+const SkillDataScript := preload("res://scripts/SkillData.gd")
+
 ## KINGrpg 마을 광장(Town) — 〈아이모〉 감성의 광장 · 인벤토리(9칸 장비) · 1:1 거래.
 ## - 넓은 스크롤 광장(3200×3200 · 1600×1600 맵 PNG 를 2× 픽셀 스케일) 위를 가상 조이스틱으로 걸어 다니는 플레이어 SD 도트 캐릭터(30% 축소 0.7×)
 ## - NPC 4명(잡화상인 · 대장장이 · 거래소 관리인 · 사냥터 포탈) + Supabase 프레즌스로 동기화된 실제 접속자만 표시(가짜 AI 모험가 없음)
@@ -176,6 +178,8 @@ var _active_menu_tab: String = "bag"
 var _bag_tab: Control = null
 var _stats_tab: Control = null
 var _codex_tab: Control = null
+var _skills_tab: Control = null
+var _skills_list: VBoxContainer = null
 var _settings_tab: Control = null
 var _back_to_select_button: Button = null
 var _logout_button: Button = null
@@ -200,6 +204,8 @@ var _bag_info_qty_label: Label = null
 var _bag_info_desc_label: Label = null
 var _bag_info_status_label: Label = null
 var _bag_info_action_button: Button = null
+var _bag_info_slot_button: Button = null
+var _bag_slot_picker: GridContainer = null
 var _bag_info_close_button: Button = null
 var _bag_expand_slot: Button = null
 var _bag_expand_button: Button = null
@@ -2010,6 +2016,7 @@ func active_overlay() -> Control:
 const MENU_TABS := [
 	["bag", "🎒 가방"],
 	["stats", "📊 스탯"],
+	["skills", "⚔️ 스킬"],
 	["codex", "📖 도감"],
 	["settings", "⚙️ 안내·설정"],
 ]
@@ -2057,6 +2064,8 @@ func _build_menu_modal() -> void:
 	_menu_tab_pages["stats"] = _stats_tab
 	_codex_tab = _build_codex_tab(tab_host)
 	_menu_tab_pages["codex"] = _codex_tab
+	_skills_tab = _build_skills_tab(tab_host)
+	_menu_tab_pages["skills"] = _skills_tab
 	_settings_tab = _build_settings_tab(tab_host)
 	_menu_tab_pages["settings"] = _settings_tab
 
@@ -2101,6 +2110,8 @@ func _select_menu_tab(tab_id: String) -> void:
 			_refresh_stats_modal()
 		"codex":
 			_refresh_codex_tab()
+		"skills":
+			_refresh_skills_tab()
 		"settings":
 			_refresh_settings_tab()
 
@@ -2369,9 +2380,28 @@ func _build_bag_item_info_panel(parent: VBoxContainer) -> void:
 	_bag_info_action_button.pressed.connect(_on_bag_info_action_pressed)
 	action_row.add_child(_bag_info_action_button)
 
+	# v18 — 소모품을 스킬 슬롯에 장착하는 버튼(가방 정보창에서 1~8번 슬롯 선택)
+	_bag_info_slot_button = _make_light_button("BagInfoSlotButton", "슬롯 장착", 18, Vector2(150.0, 50.0))
+	_bag_info_slot_button.visible = false
+	_bag_info_slot_button.pressed.connect(_on_bag_info_slot_assign_pressed)
+	action_row.add_child(_bag_info_slot_button)
+
 	_bag_info_close_button = _make_light_button("BagInfoCloseButton", "닫기", 20, Vector2(130.0, 50.0))
 	_bag_info_close_button.pressed.connect(_close_bag_item_info)
 	action_row.add_child(_bag_info_close_button)
+
+	_bag_slot_picker = GridContainer.new()
+	_bag_slot_picker.name = "BagSlotPicker"
+	_bag_slot_picker.columns = 2
+	_bag_slot_picker.visible = false
+	_bag_slot_picker.add_theme_constant_override("h_separation", 6)
+	_bag_slot_picker.add_theme_constant_override("v_separation", 6)
+	info_box.add_child(_bag_slot_picker)
+	for i in range(GameSession.SKILL_SLOT_COUNT):
+		var pick_button: Button = _make_light_button("BagSlotPick_%d" % i, "%d번 슬롯" % (i + 1), 14, Vector2(0.0, 38.0))
+		pick_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pick_button.pressed.connect(_on_bag_slot_pick_pressed.bind(i))
+		_bag_slot_picker.add_child(pick_button)
 
 
 func _equip_slot_stylebox(bg: Color, border: Color, border_w: int = 2) -> StyleBoxFlat:
@@ -2673,6 +2703,8 @@ func _bag_selected_item() -> Dictionary:
 func _refresh_bag_item_info_panel() -> void:
 	if _bag_item_info_panel == null:
 		return
+	if _bag_slot_picker != null:
+		_bag_slot_picker.visible = false
 	var selected: Dictionary = _bag_selected_item()
 	if selected.is_empty():
 		_bag_selected = {}
@@ -2689,6 +2721,8 @@ func _refresh_bag_item_info_panel() -> void:
 	var enhancement: int = 0 if stackable else GameSession.item_enhance_level(item)
 	var character: Dictionary = GameSession.active_character()
 	var is_equip: bool = GameSession.is_equipment_item(item_id)
+	var is_skillbook: bool = GameSession.is_skillbook(item_id)
+	var is_consumable: bool = str(info.get("slot", "")) == "consumable"
 
 	_bag_info_icon.texture = ItemIcon.texture_for(item_id, 72)
 	_bag_info_icon_frame.add_theme_stylebox_override("panel", _stylebox(tier_style["bg"], tier_style["border"], 3, 12, 4.0, 4.0))
@@ -2703,10 +2737,22 @@ func _refresh_bag_item_info_panel() -> void:
 	_bag_info_tier_label.text = "등급 · %s" % (GameSession.item_grade_label(item_id) if is_equip else tier)
 	_bag_info_tier_label.add_theme_color_override("font_color", tier_style["label"])
 	_bag_info_type_label.text = "종류 · %s" % GameSession.item_slot_label_with_class(item_id)
-	_bag_info_stats_label.text = GameSession.item_stats_text(item)
-	if is_equip:
+	var level_now: int = int(character.get("level", 1))
+	if is_skillbook:
+		# v18 — 스킬북 정보에는 스킬 설명란(임시 수치 포함)과 사용 가능 레벨을 보여 준다.
+		var skill_id: String = str(info.get("skill_id", ""))
+		var skill_tier: int = int(info.get("skill_tier", 1))
+		_bag_info_stats_label.text = GameSession.skill_description(skill_id, skill_tier)
+		var req_level_book: int = GameSession.skillbook_required_level_for_item(item_id)
+		_bag_info_req_label.text = "사용 가능 레벨: Lv.%d" % req_level_book
+		_bag_info_req_label.visible = true
+		if level_now < req_level_book:
+			_bag_info_req_label.add_theme_color_override("font_color", Color(0.78, 0.12, 0.18, 1.0))
+		else:
+			_bag_info_req_label.add_theme_color_override("font_color", Color(0.18, 0.28, 0.5, 1.0))
+	elif is_equip:
+		_bag_info_stats_label.text = GameSession.item_stats_text(item)
 		var req_level: int = GameSession.item_required_level(item)
-		var level_now: int = int(character.get("level", 1))
 		_bag_info_req_label.text = "요구 레벨: Lv.%d" % req_level
 		_bag_info_req_label.visible = true
 		if level_now < req_level:
@@ -2714,6 +2760,7 @@ func _refresh_bag_item_info_panel() -> void:
 		else:
 			_bag_info_req_label.add_theme_color_override("font_color", Color(0.18, 0.28, 0.5, 1.0))
 	else:
+		_bag_info_stats_label.text = GameSession.item_stats_text(item)
 		_bag_info_req_label.text = ""
 		_bag_info_req_label.visible = false
 	if stackable:
@@ -2731,6 +2778,19 @@ func _refresh_bag_item_info_panel() -> void:
 	if source == "equip":
 		_bag_info_action_button.text = "장착 해제"
 		_bag_info_action_button.disabled = false
+	elif is_skillbook:
+		_bag_info_action_button.text = "사용하기"
+		_bag_info_action_button.disabled = false
+		var book_skill_id: String = str(info.get("skill_id", ""))
+		var book_tier: int = int(info.get("skill_tier", 1))
+		var learned_tier: int = GameSession.character_skill_tier(book_skill_id, character)
+		var req_lv_book: int = GameSession.skillbook_required_level_for_item(item_id)
+		if level_now < req_lv_book:
+			_bag_info_status_label.text = "레벨이 부족합니다 — Lv.%d부터 사용할 수 있습니다." % req_lv_book
+		elif learned_tier >= book_tier:
+			_bag_info_status_label.text = "이미 %s %d단을 배웠습니다." % [GameSession.skill_name(book_skill_id), learned_tier]
+		elif learned_tier > 0:
+			_bag_info_status_label.text = "현재 %d단 — 사용하면 %d단으로 강화됩니다." % [learned_tier, book_tier]
 	elif stackable:
 		_bag_info_action_button.text = "사용하기"
 		_bag_info_action_button.disabled = false
@@ -2740,7 +2800,57 @@ func _refresh_bag_item_info_panel() -> void:
 		_bag_info_action_button.disabled = block_reason != ""
 		if block_reason != "":
 			_bag_info_status_label.text = block_reason
+	if _bag_info_slot_button != null:
+		_bag_info_slot_button.visible = is_consumable and source == "bag"
 	_bag_item_info_panel.visible = true
+
+
+## v18 — 가방 정보창 [슬롯 장착] 토글: 1~8번 스킬 슬롯 중 어디에 끼울지 고른다(소모품 우선 사용).
+func _on_bag_info_slot_assign_pressed() -> void:
+	var selected: Dictionary = _bag_selected_item()
+	if selected.is_empty() or _bag_slot_picker == null:
+		return
+	if _bag_slot_picker.visible:
+		_bag_slot_picker.visible = false
+		return
+	_populate_bag_slot_picker(str(selected["item_id"]))
+	_bag_slot_picker.visible = true
+
+
+func _populate_bag_slot_picker(item_id: String) -> void:
+	if _bag_slot_picker == null:
+		return
+	var slots: Array = GameSession.character_skill_slots()
+	for i in range(_bag_slot_picker.get_child_count()):
+		var button: Button = _bag_slot_picker.get_child(i) as Button
+		if button == null:
+			continue
+		var entry = slots[i] if i < slots.size() else null
+		var parts: Array = []
+		if typeof(entry) == TYPE_DICTIONARY:
+			if str((entry as Dictionary).get("id", "")) != "":
+				var sid: String = str(entry["id"])
+				parts.append("%s %s %d단" % [str(GameSession.skill_def(sid).get("icon", "")), GameSession.skill_name(sid), int(entry.get("tier", 1))])
+			if str((entry as Dictionary).get("item", "")) != "":
+				parts.append(GameSession.item_name(str(entry["item"])))
+		var slot_desc: String = " · ".join(parts) if not parts.is_empty() else "빈 슬롯"
+		button.text = "%d번 · %s" % [i + 1, slot_desc]
+		button.set_meta("slot_index", i)
+		button.tooltip_text = "%s을(를) %d번 슬롯에 장착" % [GameSession.item_name(item_id), i + 1]
+
+
+func _on_bag_slot_pick_pressed(slot_index: int) -> void:
+	var selected: Dictionary = _bag_selected_item()
+	if selected.is_empty():
+		return
+	var item_id: String = str(selected["item_id"])
+	var result: Dictionary = GameSession.assign_consumable_to_slot(slot_index, item_id)
+	if bool(result.get("ok", false)):
+		_append_chat("[시스템] %s을(를) %d번 스킬 슬롯에 장착했습니다 — 사냥터에서 그 슬롯을 터치하면 바로 사용합니다." % [str(result.get("name", item_id)), slot_index + 1])
+		_refresh_hud()
+		_refresh_bag_modal()
+	else:
+		_bag_info_status_label.text = str(result.get("error", "슬롯에 장착할 수 없습니다."))
 
 
 func _close_bag_item_info() -> void:
@@ -2933,6 +3043,103 @@ func _refresh_stats_modal() -> void:
 			_stat_value_labels[stat_key].text = str(int(stats.get(stat_key, 0)))
 	if _fire_res_value_label != null:
 		_fire_res_value_label.text = str(GameSession.character_fire_resistance(character))
+
+
+# ---------------------------------------------------------------------------
+# ⚔️ 스킬 탭 (v18) — 직업 7스킬 · 습득 단계 · 임시 수치가 보이는 스킬 설명란
+# ---------------------------------------------------------------------------
+func _build_skills_tab(parent: VBoxContainer) -> Control:
+	var made: Array = _make_menu_page("SkillsTab", true)
+	var page: PanelContainer = made[0]
+	var body: VBoxContainer = made[1]
+	parent.add_child(page)
+
+	var title := _make_label("⚔️ 스킬", 30, C_GOLD)
+	title.name = "SkillsTitle"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body.add_child(title)
+
+	var hint := _make_label("스킬은 가방의 스킬북을 사용해 배웁니다 · 패시브는 슬롯 없이 자동 적용\n수치는 임시값(확정 시 변경)", 14, C_TEXT_DIM)
+	hint.name = "SkillsHintLabel"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_child(hint)
+
+	var scroll := ScrollContainer.new()
+	scroll.name = "SkillsScroll"
+	scroll.custom_minimum_size = Vector2(0.0, 280.0)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	body.add_child(scroll)
+
+	_skills_list = VBoxContainer.new()
+	_skills_list.name = "SkillsList"
+	_skills_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_skills_list.add_theme_constant_override("separation", 8)
+	scroll.add_child(_skills_list)
+	_setup_touch_scroll(scroll)
+	return page
+
+
+func _refresh_skills_tab() -> void:
+	if _skills_list == null:
+		return
+	var character: Dictionary = GameSession.active_character()
+	if character.is_empty():
+		return
+	var class_id: String = str(character.get("class", "warrior"))
+	_clear_container(_skills_list)
+	for skill_id in GameSession.skills_for_class(class_id):
+		var def: Dictionary = GameSession.skill_def(skill_id)
+		var learned_tier: int = GameSession.character_skill_tier(skill_id, character)
+		var show_tier: int = learned_tier if learned_tier > 0 else 1
+		var card := PanelContainer.new()
+		card.name = "SkillInfo_" + skill_id
+		card.add_theme_stylebox_override("panel", _stylebox(Color(0.13, 0.17, 0.32, 0.94), Color(0.45, 0.55, 0.82, 0.6), 2, 10, 10.0, 8.0))
+		_skills_list.add_child(card)
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 2)
+		card.add_child(col)
+		var state_text: String = ("습득 · %d단" % learned_tier) if learned_tier > 0 else "미습득"
+		var head := _make_label("Lv.%d %s %s · %s · %s" % [int(def.get("level", 1)), str(def.get("icon", "")), str(def.get("name", skill_id)), SkillDataScript.type_label(skill_id), state_text], 18, C_GOLD if learned_tier > 0 else C_TEXT)
+		head.name = "SkillInfoHead_" + skill_id
+		head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		col.add_child(head)
+		var desc := _make_label(GameSession.skill_description(skill_id, show_tier), 15, C_TEXT)
+		desc.name = "SkillInfoText_" + skill_id
+		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		col.add_child(desc)
+		var next_tier: int = learned_tier + 1 if learned_tier > 0 else 1
+		var next_text: String = ""
+		if next_tier <= SkillDataScript.max_tier(skill_id):
+			next_text = "다음: %d단 스킬북 (Lv.%d)" % [next_tier, SkillDataScript.required_level(skill_id, next_tier)]
+		else:
+			next_text = "최고 단계까지 습득"
+		var next_label := _make_label(next_text, 13, C_TEXT_DIM)
+		next_label.name = "SkillInfoNext_" + skill_id
+		col.add_child(next_label)
+
+
+func skills_tab() -> Control:
+	return _skills_tab
+
+
+func skill_info_label(skill_id: String) -> Label:
+	if _skills_list == null:
+		return null
+	return _skills_list.find_child("SkillInfoText_" + skill_id, true, false) as Label
+
+
+func skill_info_head_label(skill_id: String) -> Label:
+	if _skills_list == null:
+		return null
+	return _skills_list.find_child("SkillInfoHead_" + skill_id, true, false) as Label
+
+
+func skill_info_text(skill_id: String) -> String:
+	var label: Label = skill_info_label(skill_id)
+	return label.text if label != null else ""
 
 
 # ---------------------------------------------------------------------------
